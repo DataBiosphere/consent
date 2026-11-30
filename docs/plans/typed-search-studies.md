@@ -49,7 +49,7 @@ facets today; the server accepts them so that the Studies tab can show counts la
 | `phenotype` | `study.phenotype` | Ignored: default order |
 | `species` | `study.species` | Ignored: default order |
 | `piName` | `study.piName` | Ignored: default order |
-| `dataCustodianEmail` | `study.dataCustodianEmail`, a list: lowest value ascending, highest descending | Ignored: default order |
+| `dataCustodianEmail` | `study.dataCustodianEmail`, a list: lowest value ascending, highest descending. Only with a projection that returns the field (`submission`, `header`); another projection gets a 400, because an order by a withheld field reveals it | Ignored: default order |
 
 Without `sort`, and as the tie-breaker, the order is `studyId` ascending.
 
@@ -91,7 +91,7 @@ The `studies` view accepts three scopes. Another scope gets a 400: no caller sen
 | --- | --- | --- |
 | `library` | `studyId`, `studyName`, `studyDescription`, `piName`, `species`, `phenotype`, `dataTypes`, `dataUseCodes`, `accessTypes`, `datasetCount`, `totalParticipants`, `datasetIds`, `modelCount`, `workspaceCount` | Data Library cards (`StudyCard.tsx`), study selection (`studyAsset.ts`) |
 | `submission` | The `library` fields, and `dataCustodianEmail` | Submissions table (`studyColumns.tsx`), which shows the Data Custodian column |
-| `header` | `studyId`, `studyName`, `description`, `dataTypes`, `piName`, `phenotype`, `species`, `dataCustodianEmail`, `datasetCount`, `totalParticipants` | Study page header (`StudyDetails.tsx`) |
+| `header` | `studyId`, `studyName`, `studyDescription`, `dataTypes`, `piName`, `phenotype`, `species`, `dataCustodianEmail`, `datasetCount`, `totalParticipants` | Study page header (`StudyDetails.tsx`) |
 
 | Scope | Permitted projections | Default |
 | --- | --- | --- |
@@ -104,11 +104,13 @@ The fields of the `submission` projection are those of the study row that duos-u
 the cards do not show it (`useStudyDetailsData.ts` notes this), so the library scope does not
 return the emails of every study in bulk. This follows the rule of the dataset registry, section 5.
 
-- `studyName`, `studyDescription` (from `study.description`), `piName`, `species`, `phenotype`,
+- `studyName`, `studyDescription` (from `study.description`, in each projection), `piName`, `species`, `phenotype`,
   `dataCustodianEmail` (a list, in `submission` and `header`), and `dataTypes` (a list) come from the study.
 - `datasetCount`, `totalParticipants`, and `datasetIds` cover the matching datasets. `datasetIds`
   drives the study checkbox, which selects every dataset of the study. A row has 10,000 ids at
-  most, as ES returns today (`terms` size 10,000), so the size of a row has a limit.
+  most, as ES returns today (`terms` size 10,000), so the size of a row has a limit. A page has
+  no product of the two limits: a dataset belongs to one study, so the ids of all the rows of a
+  page together number at most the datasets that match, not 10,000 times 10,000.
 - `dataUseCodes` and `accessTypes` are the distinct `dataUse.primary` codes and `accessManagement`
   values of the matching datasets, by dataset count descending, then by value. ES returns 10 of each
   at most (`terms` size 10), and the server keeps that limit.
@@ -208,7 +210,7 @@ the scope is `submission`). A study without a PI name comes last.
     {
       "studyId": 42,
       "studyName": "Kidney Study",
-      "description": "A study of kidney function.",
+      "studyDescription": "A study of kidney function.",
       "dataTypes": ["WES"],
       "piName": "Example PI",
       "phenotype": "Chronic kidney disease",
@@ -223,7 +225,12 @@ the scope is `submission`). A study without a PI name comes last.
 
 A study without datasets has no row: `total` is 0 and `results` is empty. The page also reads the
 study with `Study.getById`, as today, and uses it for the name, description, data types, and PI name
-that the header lacks.
+that the header lacks. Today `Study.getById` (`DatasetService.canReadStudy`) lets only the creator,
+a data custodian, and an Admin read a study that is not public, while the `studyId` scope also
+grants the Chairperson, Data Submitter, and Signing Official roles and the DAC Member grant. The
+implementation moves `Study.getById` to the rule of contract section 3 (Q6), in its own ticket, so
+that one rule decides both requests of the page and a user with a grant does not get 200 from the
+search and 404 from the study read.
 
 For a study that is not public, a Researcher without a grant of contract section 3 gets 404, with
 the same body as a study that does not exist (Q6, Q13).
