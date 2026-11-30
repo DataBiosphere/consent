@@ -13,6 +13,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,6 +122,20 @@ class AssetDataUseSummaryTest extends DAOTestHelper {
             Map.of("dataUse", Map.of("notAField", true)),
             Map.of("dataUse", "not an object")),
         enriched);
+  }
+
+  @Test
+  void testNullDiseaseIdGetsNoSummaryRatherThanOneWithoutTheValidId() {
+    insertDiseaseTerm();
+    AssetDataUse assetDataUse = new AssetDataUse(new TranslationUtil(jdbi));
+    List<Object> diseases = new ArrayList<>();
+    diseases.add(DISEASE_ID);
+    diseases.add(null);
+    Map<String, Object> entry = Map.of("dataUse", Map.of("diseaseRestrictions", diseases));
+
+    List<Object> enriched = assetDataUse.withSummaries(StudyAssets.MODELS, List.of(entry));
+
+    assertSame(entry, enriched.getFirst());
   }
 
   @Test

@@ -212,6 +212,18 @@ public final class AssetDataUse implements ConsentLogger {
     }
     Gson gson = GsonUtil.getInstance();
     JsonObject sent = gson.toJsonTree(raw).getAsJsonObject();
+    // Gson keeps a null list element, but the ontology lookup fails on one and drops every
+    // disease restriction, so the summary would silently lose valid terms.
+    List<String> withNullElements =
+        sent.keySet().stream()
+            .filter(key -> sent.get(key).isJsonArray())
+            .filter(
+                key -> sent.getAsJsonArray(key).asList().stream().anyMatch(JsonElement::isJsonNull))
+            .toList();
+    if (!withNullElements.isEmpty()) {
+      return new ReadDataUse(
+          null, "null list elements in fields " + String.join(", ", withNullElements));
+    }
     try {
       DataUse dataUse = gson.fromJson(sent, DataUse.class);
       if (sent.equals(gson.toJsonTree(dataUse))) {
