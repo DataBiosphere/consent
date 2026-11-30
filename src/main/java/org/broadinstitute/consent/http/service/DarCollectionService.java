@@ -77,6 +77,8 @@ public class DarCollectionService implements ConsentLogger {
 
   public static final String CANCEL_ROLE_ERROR =
       "Only chairpersons and researchers can cancel a collection";
+  public static final String DRAFT_COLLECTION_CANCEL_ERROR =
+      "A draft collection cannot be canceled; delete the draft instead.";
   private static final String CREATE_ELECTION_ROLE_ERROR = "Only chairpersons can create elections";
   private static final String CREATE_ELECTION_DAC_ERROR =
       "User is not a chairperson for any dataset in this collection";
@@ -889,14 +891,24 @@ public class DarCollectionService implements ConsentLogger {
     if (!user.getUserId().equals(collection.getCreateUserId())) {
       throw new NotFoundException();
     }
+    Collection<DataAccessRequest> dars = collection.getDars().values();
+    // A resubmitted collection holds only drafts, which the researcher deletes rather than cancels.
+    if (dars.stream().allMatch(DataAccessRequest::getDraft)) {
+      throw new BadRequestException(DRAFT_COLLECTION_CANCEL_ERROR);
+    }
     DarCollectionSummary summary =
         darCollectionSummaryDAO.getDarCollectionSummaryByCollectionId(
             collection.getDarCollectionId());
-    if (summary.getProgressReport()) {
+    // The summary needs dar_dataset rows, which a DAC converted to external removes from submitted
+    // DARs too. Without it, the DARs themselves say whether a progress report was submitted.
+    boolean progressReport =
+        summary != null
+            ? summary.getProgressReport()
+            : dars.stream().anyMatch(d -> !d.getDraft() && d.getParentId() != null);
+    if (progressReport) {
       throw new BadRequestException("Cannot cancel a progress report");
     }
 
-    Collection<DataAccessRequest> dars = collection.getDars().values();
     List<String> referenceIds = dars.stream().map(DataAccessRequest::getReferenceId).toList();
 
     List<Election> elections = electionDAO.findLastElectionsByReferenceIds(referenceIds);
