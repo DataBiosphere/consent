@@ -269,6 +269,34 @@ class UserSessionTest extends DAOTestHelper {
   }
 
   // ---------------------------------------------------------------------------
+  // Column types (DT-4462)
+  // ---------------------------------------------------------------------------
+
+  /** The full changelog, with the triggers and the expire index, gives timestamptz columns. */
+  @Test
+  void dateColumnsAreTimestamptz() {
+    List<String> columns =
+        jdbi.withHandle(
+            h ->
+                h.createQuery(
+                        """
+                        SELECT table_name || '.' || column_name FROM information_schema.columns
+                        WHERE table_schema = current_schema()
+                          AND table_name IN ('user_sessions', 'user_session_audit')
+                          AND data_type = 'timestamp with time zone'
+                        ORDER BY 1
+                        """)
+                    .mapTo(String.class)
+                    .list());
+    assertEquals(
+        List.of(
+            "user_session_audit.created_at",
+            "user_session_audit.ended_at",
+            "user_sessions.expire"),
+        columns);
+  }
+
+  // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
 
