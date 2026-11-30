@@ -132,6 +132,7 @@ class DarCollectionServiceTest extends AbstractTestHelper {
   @Mock private Jdbi jdbi;
   @Mock private DACAutomationRuleService dacAutomationRuleService;
   @Mock private OntologyService ontologyService;
+  @Mock private DatasetService datasetService;
   @Mock private ContainerRequest request;
 
   @BeforeEach
@@ -148,7 +149,12 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     when(jdbi.onDemand(DaaDAO.class)).thenReturn(daaDAO);
     service =
         new DarCollectionService(
-            jdbi, darCollectionServiceDAO, emailService, dacAutomationRuleService, ontologyService);
+            jdbi,
+            darCollectionServiceDAO,
+            emailService,
+            dacAutomationRuleService,
+            ontologyService,
+            datasetService);
   }
 
   @Test
@@ -273,7 +279,7 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     when(datasetDAO.findDatasetsByIdListWithoutFiles(anyList())).thenReturn(List.copyOf(datasets));
     when(dataAccessRequestDAO.findAllDARDatasetRelations(any())).thenReturn(datasetIds);
 
-    collection = service.addDatasetsToCollection(collection);
+    collection = service.addDatasetsToCollection(new User(), collection);
     // Researchers read these datasets, so they must come without the NIH certification (DT-2259).
     verify(datasetDAO, never()).findDatasetsByIdList(anyList());
     assertNotNull(collection);
@@ -5178,11 +5184,65 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     verifyNoInteractions(dataAccessRequestDAO);
   }
 
+  /**
+   * A dataset that only a draft names is returned only when the viewer can see it. A dataset of a
+   * submitted DAR is returned whatever the viewer sees, and is not checked.
+   */
+  @Test
+  void testAddDatasetsToCollectionLeavesOutDraftDatasetsTheViewerCannotSee() {
+    User viewer = new User();
+    viewer.setUserId(7);
+    DataAccessRequest submitted = new DataAccessRequest();
+    submitted.setReferenceId("submitted");
+    submitted.setSubmissionDate(new Timestamp(1_000L));
+    submitted.addDatasetId(1);
+    DataAccessRequest draft = new DataAccessRequest();
+    draft.setReferenceId("draft");
+    draft.addDatasetId(1);
+    draft.addDatasetId(2);
+    draft.addDatasetId(3);
+    DarCollection collection = new DarCollection();
+    collection.addDar(submitted);
+    collection.addDar(draft);
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(any())).thenReturn(List.of(1, 2, 3));
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(anyList()))
+        .thenReturn(
+            List.of(
+                generateMockDatasetWithDataUse(1),
+                generateMockDatasetWithDataUse(2),
+                generateMockDatasetWithDataUse(3)));
+    when(datasetService.findDatasetIdsNotRequestable(viewer, Set.of(2, 3))).thenReturn(Set.of(3));
+
+    DarCollection result = service.addDatasetsToCollection(viewer, collection);
+
+    assertEquals(
+        List.of(1, 2), result.getDatasets().stream().map(Dataset::getDatasetId).sorted().toList());
+  }
+
+  /** A collection with no drafts reads no visibility. */
+  @Test
+  void testAddDatasetsToCollectionWithoutDraftsChecksNoVisibility() {
+    DataAccessRequest submitted = new DataAccessRequest();
+    submitted.setReferenceId("submitted");
+    submitted.setSubmissionDate(new Timestamp(1_000L));
+    submitted.addDatasetId(1);
+    DarCollection collection = new DarCollection();
+    collection.addDar(submitted);
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(any())).thenReturn(List.of(1));
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(anyList()))
+        .thenReturn(List.of(generateMockDatasetWithDataUse(1)));
+
+    DarCollection result = service.addDatasetsToCollection(new User(), collection);
+
+    assertEquals(1, result.getDatasets().size());
+    verifyNoInteractions(datasetService);
+  }
+
   @Test
   void testAddDatasetsToCollection_NoDars() {
     DarCollection collection = new DarCollection();
 
-    DarCollection result = service.addDatasetsToCollection(collection);
+    DarCollection result = service.addDatasetsToCollection(new User(), collection);
 
     assertNotNull(result);
     verifyNoInteractions(dataAccessRequestDAO);
