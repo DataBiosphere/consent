@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.db;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -269,6 +270,76 @@ class UserSessionTest extends DAOTestHelper {
   }
 
   // ---------------------------------------------------------------------------
+  // purge_expired_user_sessions — the hourly pg_cron job
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void purgeExpiredSessions_deletesOnlyExpiredRows() {
+    String expiredSid = UUID.randomUUID().toString();
+    String liveSid = UUID.randomUUID().toString();
+    insertSessionExpiring(expiredSid, "INTERVAL '-1 minute'");
+    insertSessionExpiring(liveSid, "INTERVAL '1 minute'");
+
+    assertEquals(1, purgeExpiredSessions());
+
+    assertTrue(querySession(expiredSid).isEmpty());
+    assertTrue(querySession(liveSid).isPresent());
+  }
+
+  @Test
+  void purgeExpiredSessions_closesTheAuditRowAsExpired() {
+    String sid = UUID.randomUUID().toString();
+    insertSessionExpiring(sid, "INTERVAL '-1 minute'");
+
+    purgeExpiredSessions();
+
+    Map<String, Object> audit = queryAuditBySid(sid).orElseThrow();
+    assertNotNull(audit.get("ended_at"));
+    assertEquals("expired", audit.get("end_reason"));
+  }
+
+  @Test
+  void purgeExpiredSessions_keepsTheLogoutReason() {
+    String sid = UUID.randomUUID().toString();
+    insertSessionExpiring(sid, "INTERVAL '-1 minute'");
+    stampAuditEndReason(sid);
+
+    purgeExpiredSessions();
+
+    assertEquals("logout", queryAuditBySid(sid).orElseThrow().get("end_reason"));
+  }
+
+  @Test
+  void purgeExpiredSessions_returnsZeroWhenNothingExpired() {
+    insertSessionExpiring(UUID.randomUUID().toString(), "INTERVAL '1 minute'");
+
+    assertEquals(0, purgeExpiredSessions());
+  }
+
+  // ---------------------------------------------------------------------------
+  // purge_user_session_audit — the weekly pg_cron job, 24 months retention
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void purgeAudit_deletesRowsThatEndedBeforeTheRetentionPeriod() {
+    insertAudit("INTERVAL '25 months'", "INTERVAL '24 months 1 day'");
+    long recent = insertAudit("INTERVAL '25 months'", "INTERVAL '23 months'");
+
+    assertEquals(1, purgeAudit());
+
+    assertEquals(List.of(recent), queryAuditIds());
+  }
+
+  @Test
+  void purgeAudit_keepsOpenRowsOfAnyAge() {
+    long open = insertAudit("INTERVAL '30 months'", null);
+
+    assertEquals(0, purgeAudit());
+
+    assertEquals(List.of(open), queryAuditIds());
+  }
+
+  // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
 
@@ -294,6 +365,57 @@ class UserSessionTest extends DAOTestHelper {
                 "INSERT INTO user_sessions (sid, sess, expire) VALUES (?, ?::json, NOW() + INTERVAL '8 hours')",
                 sid,
                 sessJson));
+  }
+
+  /** expireOffset is a SQL interval literal from this class, never input. */
+  private void insertSessionExpiring(String sid, String expireOffset) {
+    jdbi.useHandle(
+        h ->
+            h.execute(
+                "INSERT INTO user_sessions (sid, sess, expire) VALUES (?, ?::json, NOW() + "
+                    + expireOffset
+                    + ")",
+                sid,
+                "{\"idp\":\"google\",\"userId\":\"researcher@example.com\"}"));
+  }
+
+  /**
+   * Inserts an audit row directly. The offsets are SQL interval literals from this class; a null
+   * endedAgo leaves the row open.
+   */
+  private long insertAudit(String createdAgo, String endedAgo) {
+    String endedAt = endedAgo == null ? "NULL" : "NOW() - " + endedAgo;
+    return jdbi.withHandle(
+        h ->
+            h.createQuery(
+                    "INSERT INTO user_session_audit (sid_hash, created_at, ended_at, end_reason)"
+                        + " VALUES (:hash, NOW() - "
+                        + createdAgo
+                        + ", "
+                        + endedAt
+                        + ", :reason) RETURNING id")
+                .bind("hash", sha256Hex(UUID.randomUUID().toString()))
+                .bind("reason", endedAgo == null ? null : "expired")
+                .mapTo(Long.class)
+                .one());
+  }
+
+  private int purgeExpiredSessions() {
+    return jdbi.withHandle(
+        h -> h.createQuery("SELECT purge_expired_user_sessions()").mapTo(Integer.class).one());
+  }
+
+  private int purgeAudit() {
+    return jdbi.withHandle(
+        h -> h.createQuery("SELECT purge_user_session_audit()").mapTo(Integer.class).one());
+  }
+
+  private List<Long> queryAuditIds() {
+    return jdbi.withHandle(
+        h ->
+            h.createQuery("SELECT id FROM user_session_audit ORDER BY id")
+                .mapTo(Long.class)
+                .list());
   }
 
   private void updateSessionSess(String sid, String sessJson) {

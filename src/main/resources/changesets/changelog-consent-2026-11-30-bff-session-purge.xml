@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                   https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.33.xsd">
+  <changeSet id="changelog-consent-2026-11-30-bff-session-purge" author="grushton">
+    <!--
+      DT-4558: the purge functions for the BFF session tables.
+
+      Two pg_cron jobs call these functions. pg_cron is installed in the postgres
+      database, not in consent, so this changeset cannot make the jobs. The runbook
+      docs/plans/bff-session-purge-jobs-runbook.md makes them with
+      cron.schedule_in_database from the postgres database.
+
+      purge_expired_user_sessions: the hourly job. It deletes the user_sessions rows
+      where expire < NOW(). The BFF writes expire as NOW() + max age and reads with
+      expire > NOW(), so the purge uses the same clock. Each DELETE fires the
+      audit_session_end trigger, which closes the audit row with end_reason 'expired'
+      when no other reason is set.
+
+      purge_user_session_audit: the weekly job. It deletes the user_session_audit rows
+      that ended more than 24 months ago. Open rows (ended_at IS NULL) stay. The
+      hourly purge closes the row of each expired session, so open rows do not collect.
+      To change the retention period, replace this function in a new changeset.
+
+      Each function returns the number of rows that it deleted. pg_cron records the
+      result in cron.job_run_details.return_message.
+    -->
+    <sql splitStatements="false">
+      CREATE OR REPLACE FUNCTION purge_expired_user_sessions() RETURNS integer AS $$
+      DECLARE
+        deleted integer;
+      BEGIN
+        DELETE FROM user_sessions WHERE expire &lt; NOW();
+        GET DIAGNOSTICS deleted = ROW_COUNT;
+        RETURN deleted;
+      END;
+      $$ LANGUAGE plpgsql
+    </sql>
+    <sql splitStatements="false">
+      CREATE OR REPLACE FUNCTION purge_user_session_audit() RETURNS integer AS $$
+      DECLARE
+        deleted integer;
+      BEGIN
+        DELETE FROM user_session_audit WHERE ended_at &lt; NOW() - INTERVAL '24 months';
+        GET DIAGNOSTICS deleted = ROW_COUNT;
+        RETURN deleted;
+      END;
+      $$ LANGUAGE plpgsql
+    </sql>
+
+    <rollback>
+      <!-- Unschedule the two jobs first (see the runbook), or each run fails. -->
+      <sql>DROP FUNCTION IF EXISTS purge_user_session_audit()</sql>
+      <sql>DROP FUNCTION IF EXISTS purge_expired_user_sessions()</sql>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>
