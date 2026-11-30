@@ -1,7 +1,10 @@
 description: |
   Payload Too Large: the request is over the upload request limit (`uploads.maxRequestBytes`,
   100 MB by default), or a file is over the file limit (`googleStore.maxUploadBytes`, 25 MB by
-  default). The uploaded files are not stored.
+  default). A multipart request is also refused if it has more than 1000 parts, a part with more
+  than 16 KiB of headers or more than 1 MiB of headers in all, a boundary followed by more than
+  1000 spaces or tabs, a form field read as a value that is larger than 16 MiB, or no closing
+  boundary. The uploaded files are not stored.
 content:
   application/json:
     schema:

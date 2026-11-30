@@ -77,6 +77,17 @@ class BoundedUploadJettyTest {
     }
 
     @POST
+    @Path("field")
+    @UploadSizeLimited(maxBytes = 20_000_000)
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    public Response field(
+        @FormDataParam("dataset") String dataset, @FormDataParam("file") InputStream file)
+        throws IOException {
+      long fileBytes = file.transferTo(java.io.OutputStream.nullOutputStream());
+      return Response.ok(dataset.length() + "," + fileBytes).build();
+    }
+
+    @POST
     @Path("binary")
     @UploadSizeLimited
     @Consumes("application/binary")
@@ -231,6 +242,33 @@ class BoundedUploadJettyTest {
         "{\"message\":\"Upload boundaries must be followed by no more than 1000 spaces or tabs\","
             + "\"code\":413}",
         response.body());
+  }
+
+  @Test
+  void testAFormFieldPastItsLimitIsRefusedButAFileMayBeLarger() throws Exception {
+    String file = "x".repeat(17 * 1024 * 1024);
+
+    HttpResponse<String> large = sendChunked("field", withDataset("{}", file));
+    HttpResponse<String> refused =
+        sendChunked("field", withDataset("x".repeat(16 * 1024 * 1024 + 3), "a"));
+
+    assertEquals(Response.Status.OK.getStatusCode(), large.statusCode());
+    assertEquals("2," + file.length(), large.body());
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), refused.statusCode());
+    assertEquals(
+        "{\"message\":\"Upload form fields must be no larger than 16777216 bytes\","
+            + "\"code\":413}",
+        refused.body());
+    assertEquals(List.of(), temporaryFiles());
+  }
+
+  private static byte[] withDataset(String dataset, String file) {
+    return ("--b\r\nContent-Disposition: form-data; name=\"dataset\"\r\n\r\n"
+            + dataset
+            + "\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.csv\"\r\n\r\n"
+            + file
+            + "\r\n--b--\r\n")
+        .getBytes(StandardCharsets.US_ASCII);
   }
 
   /** A multipart body with one file part of the given size. */

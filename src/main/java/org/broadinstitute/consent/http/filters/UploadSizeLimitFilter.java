@@ -8,6 +8,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.broadinstitute.consent.http.mappers.TemplateTooLargeExceptionMapper;
 import org.broadinstitute.consent.http.models.Error;
@@ -31,15 +32,17 @@ public class UploadSizeLimitFilter implements ContainerRequestFilter {
 
   private final long maxBytes;
   private final MultipartLimits multipartLimits;
+  private final Set<String> fieldNames;
   private final String message;
 
   UploadSizeLimitFilter(long maxBytes) {
-    this(maxBytes, MultipartLimits.DEFAULT);
+    this(maxBytes, MultipartLimits.DEFAULT, Set.of());
   }
 
-  UploadSizeLimitFilter(long maxBytes, MultipartLimits multipartLimits) {
+  UploadSizeLimitFilter(long maxBytes, MultipartLimits multipartLimits, Set<String> fieldNames) {
     this.maxBytes = maxBytes;
     this.multipartLimits = multipartLimits;
+    this.fieldNames = fieldNames;
     this.message =
         "Request is too large. Max size is: %s MB"
             .formatted(BigDecimal.valueOf(maxBytes, 6).stripTrailingZeros().toPlainString());
@@ -70,7 +73,9 @@ public class UploadSizeLimitFilter implements ContainerRequestFilter {
     InputStream bounded =
         new BoundedEntityStream(requestContext.getEntityStream(), maxBytes, message);
     requestContext.setEntityStream(
-        boundary == null ? bounded : new MultipartLimitStream(bounded, multipartLimits, boundary));
+        boundary == null
+            ? bounded
+            : new MultipartLimitStream(bounded, multipartLimits, boundary, fieldNames));
   }
 
   /**
