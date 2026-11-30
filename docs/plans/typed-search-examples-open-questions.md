@@ -20,9 +20,11 @@ illustrative. Slice 5 turns each example into a JSON fixture in the folder of it
 ## 1. Q6: a study that is not public
 
 Design sections 7.4, 7.4a, and 7.5. Today the Data Library hides a study that is not public from
-each user without the Chairperson, Data Submitter, Admin, or Signing Official role, but the study
-page, the dataset page, and the dataset id requests have no rule: each signed-in user who has the id
-reads the study.
+each user without the Chairperson, Data Submitter, Admin, or Signing Official role. The
+Elasticsearch requests of the study page, the dataset page, and the dataset id requests have no
+rule: each signed-in user who has the id gets the study's rows from them. The relational study read
+(`Study.getById`, `DatasetService.canReadStudy`) already returns 404 for a study that is not public
+to each user but its creator, a data custodian, and an Admin.
 
 **The rule.** A study with `publicVisibility` not `true`, its datasets, and its assets are visible
 to a user who:
@@ -34,6 +36,13 @@ to a user who:
 | Created the study, or is one of its data custodians (the email equals a custodian email after trimming, with regard to case) | Each scope |
 | Created the dataset | Each scope, for that dataset only; the study row, the study page header, and the asset rows stay hidden |
 | Is the researcher of a submitted DAR that has the dataset (not a draft or a canceled DAR: the draft endpoint accepts any dataset id) | The two dataset scopes only (the DAR pages, the DUC addendum of a submitted DAR) |
+
+The submitted-DAR grant cannot be self-issued. A DAR can name only datasets that its researcher can
+see in the Data Library when it is submitted: `DataAccessRequestService.validateDar` answers 404,
+as for a dataset that does not exist, for each other dataset. The grant keeps the DAR pages working
+for a researcher whose dataset was visible at submission and is hidden later, for example when its
+study stops being public. Progress reports name only datasets of the parent DAR, so they need no
+check of their own.
 
 The rule applies to the library, the study scope, the two dataset scopes, the `assets` view, and
 the `counts` view. The DAC scope keeps its own rule (the DACs of the user), and the owned-by-the-user
@@ -57,7 +66,7 @@ The users of the examples:
 | Rana | Researcher | None |
 | Carl | Researcher | Data custodian of study 42 |
 | Ravi | Researcher | Created dataset 105 of study 42, and nothing else |
-| Dora | Researcher | Submitted a DAR on dataset 105 |
+| Dora | Researcher | Submitted a DAR on dataset 105 while study 42 was public |
 | Dana | Data Submitter | None |
 | Cleo | Chairperson | Chair of the DAC of dataset 105 |
 | Mo | Member | Member of the DAC of dataset 105 |
