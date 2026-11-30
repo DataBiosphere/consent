@@ -63,6 +63,7 @@ import org.broadinstitute.consent.http.enumeration.DarDocumentType;
 import org.broadinstitute.consent.http.enumeration.ElectionType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
+import org.broadinstitute.consent.http.exceptions.LibraryCardRequiredException;
 import org.broadinstitute.consent.http.exceptions.NIHComplianceRuleException;
 import org.broadinstitute.consent.http.exceptions.SubmittedDARCannotBeEditedException;
 import org.broadinstitute.consent.http.mail.message.DarExpirationReminderMessage;
@@ -1982,6 +1983,81 @@ institution or library cards issued: Internal Collaborator member:  \
     when(daaDAO.findDaaIdsByDatasetIds(List.of(d.getDatasetId()))).thenReturn(Set.of());
 
     assertDoesNotThrow(() -> service.hasAcknowledgedRequiredDaas(dar));
+  }
+
+  /** A draft's collection read returns its datasets, so a draft cannot hold a hidden one. */
+  @Test
+  void testInsertDraftDataAccessRequestRejectsADatasetTheResearcherCannotSee() {
+    User user = new User();
+    user.setUserId(1);
+    user.setLibraryCard(new LibraryCard());
+    DataAccessRequest draft = generateDataAccessRequest();
+    when(datasetService.findDatasetIdsNotRequestable(user, draft.getDatasetIds()))
+        .thenReturn(Set.of(draft.getDatasetIds().getFirst()));
+
+    assertThrows(NotFoundException.class, () -> service.insertDraftDataAccessRequest(user, draft));
+    verify(dataAccessRequestDAO, never()).insertDraftDataAccessRequest(any(), any(), any());
+    verify(dataAccessRequestDAO, never()).insertAllDarDatasets(any());
+  }
+
+  /** A draft save checks only the datasets it adds, and refuses a hidden one before saving. */
+  @Test
+  void testUpdateByReferenceIdRejectsAnAddedDatasetTheResearcherCannotSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    Integer held = dar.getDatasetIds().getFirst();
+    dar.setDatasetIds(List.of(held, 999));
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.of(held));
+    when(datasetService.findDatasetIdsNotRequestable(user, Set.of(999))).thenReturn(Set.of(999));
+
+    assertThrows(
+        NotFoundException.class, () -> service.updateByReferenceId(user, dar, List.of("status")));
+    verify(dataAccessRequestServiceDAO, never()).updateByReferenceId(any(), any(), any());
+  }
+
+  @Test
+  void testUpdateByReferenceIdSavesAnAddedDatasetTheResearcherCanSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    Integer held = dar.getDatasetIds().getFirst();
+    dar.setDatasetIds(List.of(held, 999));
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.of(held));
+    when(datasetService.findDatasetIdsNotRequestable(user, Set.of(999))).thenReturn(Set.of());
+    when(dataAccessRequestServiceDAO.updateByReferenceId(any(), any(), any()))
+        .thenReturn(new DraftSave(dar, List.of()));
+
+    assertEquals(dar, service.updateByReferenceId(user, dar, List.of("status")));
+  }
+
+  @Test
+  void testInsertDraftDataAccessRequestChecksTheLibraryCardFirst() {
+    User user = new User();
+    user.setUserId(1);
+    DataAccessRequest draft = generateDataAccessRequest();
+
+    assertThrows(
+        LibraryCardRequiredException.class,
+        () -> service.insertDraftDataAccessRequest(user, draft));
+    verifyNoInteractions(datasetService);
+  }
+
+  /**
+   * A dataset the draft already holds is not checked again, so a draft whose dataset was hidden
+   * after it was added can still be saved.
+   */
+  @Test
+  void testUpdateByReferenceIdDoesNotRecheckDatasetsTheDraftHolds() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.copyOf(dar.getDatasetIds()));
+    when(dataAccessRequestServiceDAO.updateByReferenceId(any(), any(), any()))
+        .thenReturn(new DraftSave(dar, List.of()));
+
+    assertEquals(dar, service.updateByReferenceId(user, dar, List.of("status")));
+    verifyNoInteractions(datasetService);
   }
 
   @Test

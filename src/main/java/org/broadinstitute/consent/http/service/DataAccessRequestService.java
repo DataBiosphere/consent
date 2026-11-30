@@ -193,6 +193,9 @@ public class DataAccessRequestService implements ConsentLogger {
     if (user.getLibraryCard() == null) {
       throw new LibraryCardRequiredException();
     }
+    // The draft's collection read returns its datasets, so a draft may hold only datasets the
+    // researcher can see.
+    validateRequestDatasetsAreVisible(user, dar);
 
     dataAccessRequestDAO.insertDraftDataAccessRequest(
         dar.getReferenceId(), user.getUserId(), dar.getData());
@@ -826,6 +829,23 @@ public class DataAccessRequestService implements ConsentLogger {
     }
   }
 
+  /**
+   * A draft save may add only datasets the researcher can see, with the same 404 as {@link
+   * #validateRequestDatasetsAreVisible}. Datasets the draft already holds are not checked again, so
+   * a draft whose dataset was hidden after it was added can still be saved; submission checks every
+   * dataset.
+   */
+  private void validateAddedDatasetsAreVisible(User user, DataAccessRequest dar) {
+    Set<Integer> added = new HashSet<>(dar.getDatasetIds());
+    if (added.isEmpty()) {
+      return;
+    }
+    added.removeAll(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())));
+    if (!added.isEmpty() && !datasetService.findDatasetIdsNotRequestable(user, added).isEmpty()) {
+      throw new NotFoundException("One or more datasets in the request were not found.");
+    }
+  }
+
   @VisibleForTesting
   protected void validateRequestDatasetsAreApproved(DataAccessRequest dar) {
     List<Integer> datasetIds = dar.getDatasetIds();
@@ -947,6 +967,7 @@ public class DataAccessRequestService implements ConsentLogger {
     if (!dar.getDraft()) {
       throw new SubmittedDARCannotBeEditedException();
     }
+    validateAddedDatasetsAreVisible(user, dar);
     try {
       DataAccessRequestServiceDAO.DraftSave saved =
           dataAccessRequestServiceDAO.updateByReferenceId(user, dar, keepFromRow);
