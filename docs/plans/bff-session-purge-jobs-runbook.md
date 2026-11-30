@@ -39,10 +39,9 @@ the `postgres` database with `cron.schedule_in_database`, which runs the command
   `ended_at` and sets `end_reason` to `'expired'` when no other reason is set. A `'logout'` reason
   stays.
 - The BFF writes `expire` as `NOW() + <max age>` and reads with `expire > NOW()`. The purge compares
-  with the same database `NOW()`, so it deletes only rows that the BFF already ignores. The column
-  is `timestamp` without a time zone. The comparison is correct while all sessions use the server
-  default time zone. [DT-4462](https://broadworkbench.atlassian.net/browse/DT-4462) changes the
-  column type.
+  with the same database `NOW()`, so it deletes only rows that the BFF already ignores.
+  [DT-4462](https://broadworkbench.atlassian.net/browse/DT-4462) changes `expire`, `created_at` and
+  `ended_at` to `timestamptz`, so the session time zone does not change the comparison.
 - The audit purge keeps open rows (`ended_at IS NULL`) of any age. The hourly purge closes the row
   of each expired session, so open rows do not collect.
 - The retention period is 24 months, from the `ended_at` value. To change it, replace
