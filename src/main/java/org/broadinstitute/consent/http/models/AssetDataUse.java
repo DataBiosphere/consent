@@ -101,11 +101,8 @@ public final class AssetDataUse implements ConsentLogger {
       return withoutSummary(entry);
     }
     JsonElement memoKey = GsonUtil.getInstance().toJsonTree(rawDataUse);
-    DataUseSummary summary = summaries.get(memoKey);
-    if (summary == null) {
-      summary = translator.translateSummary(dataUse.value());
-      summaries.put(memoKey, summary);
-    }
+    DataUseSummary summary =
+        summaries.computeIfAbsent(memoKey, key -> translator.translateSummary(dataUse.value()));
     Map<Object, Object> copy = new LinkedHashMap<>(entry);
     copy.remove(DATA_USE_SUMMARY);
     copy.put(DATA_USE_SUMMARY, summary);
