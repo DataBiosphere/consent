@@ -124,8 +124,10 @@ Choosing "sign in to see more" changes Task 2 only.
   `@Auth`, the same body parsing, request caps, service call, `unavailable` result and `no-store`
   response as `PublicShowcaseCatalogResource`. Share the code rather than copy it.
 - Date every dataset by `create_date` on this route: a bound `:datedByCreation` switch in the
-  existing `CASE` of `findShowcaseSummaries` and `findShowcaseNewestAliases`, like the
-  `:openAccessOnly` switch in `findShowcaseNewestAliases`, so each query stays one text block.
+  date `CASE` of `findShowcaseSummaries` and in both of `findShowcaseNewestAliases` (its null
+  filter and its `ORDER BY`), like the `:openAccessOnly` switch in `findShowcaseNewestAliases`, so
+  each query stays one text block. Legacy approved datasets with no `dac_approval_date` then enter
+  the ranking, dated by creation.
   `ShowcaseCatalogService` takes the date choice from the resource and passes it on every
   `findShowcaseSummaries` call (identifiers, ranking and page modes) and to
   `findShowcaseNewestAliases`. The anonymous route keeps its S2.1 date.
