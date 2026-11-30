@@ -38,7 +38,12 @@ public class DashboardSearchService {
           "publications",
           "presentations",
           "intellectualProperties");
-  private static final List<UserRoles> UNRESTRICTED_VISIBILITY_ROLES =
+
+  /**
+   * Roles that see every study in the Data Library, public or not. A Researcher sees only public
+   * studies there. DatasetService applies the same list to the datasets a DAR may name.
+   */
+  static final List<UserRoles> UNRESTRICTED_VISIBILITY_ROLES =
       List.of(
           UserRoles.CHAIRPERSON,
           UserRoles.DATASUBMITTER,
