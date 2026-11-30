@@ -22,8 +22,7 @@
                                end_reason to 'expired' (the Phase 2 logout handler sets
                                'logout' before calling session.destroy())
 
-      Retention is enforced by a weekly pg_cron job that calls purge_user_session_audit()
-      (changelog-consent-2026-11-30-bff-session-purge; runbook:
+      Retention is enforced by a weekly pg_cron job (runbook:
       docs/plans/bff-session-purge-jobs-runbook.md). It deletes rows that ended more
       than 24 months ago (DT-4558).
     -->

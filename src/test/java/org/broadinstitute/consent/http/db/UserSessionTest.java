@@ -5,13 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /* WARNING: This test class makes use of underlying Java Cryptographic functions.  If these cryptographic operations were to reach production code and customer requirements dictate, this code would need to be running in a FIPS compliant JVM.
@@ -270,7 +275,16 @@ class UserSessionTest extends DAOTestHelper {
   }
 
   // ---------------------------------------------------------------------------
-  // purge_expired_user_sessions — the hourly pg_cron job
+  // The pg_cron jobs. The commands come from the runbook, step 7.
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void runbook_schedulesExactlyTheTwoPurgeCommands() {
+    assertEquals(2, runbookCommands().size());
+  }
+
+  // ---------------------------------------------------------------------------
+  // consent-purge-expired-user-sessions — the hourly job
   // ---------------------------------------------------------------------------
 
   @Test
@@ -317,7 +331,7 @@ class UserSessionTest extends DAOTestHelper {
   }
 
   // ---------------------------------------------------------------------------
-  // purge_user_session_audit — the weekly pg_cron job, 24 months retention
+  // consent-purge-user-session-audit — the weekly job, 24 months retention
   // ---------------------------------------------------------------------------
 
   @Test
@@ -400,14 +414,34 @@ class UserSessionTest extends DAOTestHelper {
                 .one());
   }
 
+  private static final Path RUNBOOK = Path.of("docs/plans/bff-session-purge-jobs-runbook.md");
+
+  /** The dollar-quoted commands that the runbook passes to cron.schedule_in_database. */
+  private static List<String> runbookCommands() {
+    try {
+      return Pattern.compile("\\$\\$(.+?)\\$\\$")
+          .matcher(Files.readString(RUNBOOK))
+          .results()
+          .map(match -> match.group(1))
+          .toList();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static String runbookCommand(String table) {
+    return runbookCommands().stream()
+        .filter(command -> command.startsWith("DELETE FROM " + table + " "))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("No runbook command deletes from " + table));
+  }
+
   private int purgeExpiredSessions() {
-    return jdbi.withHandle(
-        h -> h.createQuery("SELECT purge_expired_user_sessions()").mapTo(Integer.class).one());
+    return jdbi.withHandle(h -> h.execute(runbookCommand("user_sessions")));
   }
 
   private int purgeAudit() {
-    return jdbi.withHandle(
-        h -> h.createQuery("SELECT purge_user_session_audit()").mapTo(Integer.class).one());
+    return jdbi.withHandle(h -> h.execute(runbookCommand("user_session_audit")));
   }
 
   private List<Long> queryAuditIds() {
