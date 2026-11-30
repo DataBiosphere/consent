@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -69,7 +70,7 @@ class PublicShowcaseCatalogResourceTest {
 
   @Test
   void testAnonymousLookup() {
-    when(service.lookup(LOOKUP))
+    when(service.lookup(LOOKUP, false))
         .thenReturn(
             new ShowcaseLookupResponse(
                 List.of(
@@ -110,7 +111,7 @@ class PublicShowcaseCatalogResourceTest {
   /** The last page still has the key, as null. */
   @Test
   void testLastPageHasNullCursor() {
-    when(service.lookup(new ShowcaseAllLookup(ShowcaseLookupLimits.DEFAULT_PAGE_SIZE, null)))
+    when(service.lookup(new ShowcaseAllLookup(ShowcaseLookupLimits.DEFAULT_PAGE_SIZE, null), false))
         .thenReturn(new ShowcasePageResponse(List.of(), null));
 
     Response response = post("{ \"mode\": \"all\" }");
@@ -125,7 +126,7 @@ class PublicShowcaseCatalogResourceTest {
   /** The duos-ui {@code lookupExamples} partner hero example. */
   @Test
   void testStats() {
-    when(service.lookup(new ShowcaseStatsLookup(new ShowcaseScope(List.of("Example DAC")))))
+    when(service.lookup(new ShowcaseStatsLookup(new ShowcaseScope(List.of("Example DAC"))), false))
         .thenReturn(new ShowcaseStatsResponse(14, 37));
 
     Response response = post("{ \"mode\": \"stats\", \"scope\": { \"dac\": [\"Example DAC\"] } }");
@@ -171,7 +172,7 @@ class PublicShowcaseCatalogResourceTest {
 
   @Test
   void testBodyAtTheCapIsRead() {
-    when(service.lookup(LOOKUP)).thenReturn(new ShowcaseLookupResponse(List.of()));
+    when(service.lookup(LOOKUP, false)).thenReturn(new ShowcaseLookupResponse(List.of()));
 
     Response response = post(padded(REQUEST, ShowcaseLookupLimits.MAX_BODY_BYTES));
 
@@ -242,7 +243,7 @@ class PublicShowcaseCatalogResourceTest {
 
   @Test
   void testServerErrorHidesTheExceptionText() {
-    when(service.lookup(any()))
+    when(service.lookup(any(), eq(false)))
         .thenThrow(new IllegalStateException("pi@example.org gs://bucket/location"));
 
     Response response = post(REQUEST);

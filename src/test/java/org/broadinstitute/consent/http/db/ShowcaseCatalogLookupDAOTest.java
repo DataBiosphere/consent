@@ -117,7 +117,8 @@ class ShowcaseCatalogLookupDAOTest extends DAOTestHelper {
                         privateStudy,
                         deletedDac)
                     .map(Dataset::parseIdentifierToAlias)
-                    .toList())
+                    .toList(),
+                false)
             .stream()
             .map(ShowcaseDatasetSummary::identifier)
             .toList();
