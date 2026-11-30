@@ -326,11 +326,13 @@ class PublicRateLimitFilterTest {
     verify(requestContext).abortWith(any());
   }
 
+  /** The signed-in showcase lookup has only the per-user limit of {@code RateLimitFilter}. */
   @Test
   void testOtherApiPathsAndAnApiSupportPrefixAreNotLimited() {
     PublicRateLimitFilter filter = buildFilter(1, 1, true, 1);
 
-    for (String path : List.of("api", "api/supporting", "api/dar/support")) {
+    for (String path :
+        List.of("api", "api/supporting", "api/dar/support", "api/showcase/datasets")) {
       mockPath(path);
       send(filter, 5);
     }
