@@ -5,7 +5,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.dropwizard.jdbi3.JdbiFactory;
@@ -14,7 +13,17 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.configurations.RateLimitConfiguration;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.db.UserRoleDAO;
@@ -74,8 +83,12 @@ class ShowcaseSignedInTests extends ContainerTests {
     UserDAO userDAO = jdbi.onDemand(UserDAO.class);
     UserRoleDAO userRoleDAO = jdbi.onDemand(UserRoleDAO.class);
     if (userDAO.findUserByEmail(RATE_LIMITED_RESEARCHER) == null) {
-      int userId = userDAO.insertUser(RATE_LIMITED_RESEARCHER, "CI Showcase Researcher", null);
-      userRoleDAO.insertSingleUserRole(userRoleDAO.findRoleIdByName(Resource.RESEARCHER), userId);
+      userDAO.insertUser(RATE_LIMITED_RESEARCHER, "CI Showcase Researcher", null);
+    }
+    int userId = userDAO.findUserByEmail(RATE_LIMITED_RESEARCHER).getUserId();
+    int roleId = userRoleDAO.findRoleIdByName(Resource.RESEARCHER);
+    if (userRoleDAO.findRoleByUserIdAndRoleId(userId, roleId) == null) {
+      userRoleDAO.insertSingleUserRole(roleId, userId);
     }
   }
 
@@ -110,43 +123,54 @@ class ShowcaseSignedInTests extends ContainerTests {
     assertFalse(response.body().contains("datasetCount"), response.body());
   }
 
-  /** The limit is per user: when one user's bucket is empty, another user still gets through. */
+  /**
+   * The limit is per user: when one user's bucket is empty, another user still gets through. The
+   * requests go out 8 at a time, so the bucket refills fewer than 50 tokens unless a request takes
+   * about 2 seconds. More at once would use up the test database's connections, because
+   * authentication reads the database before the rate limit runs.
+   */
   @Test
   void testRequestsOverThePerUserLimitGet429() throws Exception {
     RateLimitConfiguration config = APPLICATION.getConfiguration().getRateLimitConfiguration();
     int capacityPerPod =
         (int) Math.ceil(config.getRequestsPerMinute() / (double) config.getPodCount());
 
-    // Each request authenticates and reads the database, so the bucket refills while the loop
-    // runs. Send until the first 429, within a bound, and check that only 200s came before it.
-    HttpResponse<String> limited = null;
-    for (int i = 0; i < 2 * capacityPerPod && limited == null; i++) {
-      HttpResponse<String> response = post(RATE_LIMITED_RESEARCHER);
-      if (response.statusCode() == 429) {
-        limited = response;
-      } else {
-        assertEquals(200, response.statusCode());
+    Callable<HttpResponse<String>> call = () -> post(RATE_LIMITED_RESEARCHER);
+    List<HttpResponse<String>> responses = new ArrayList<>();
+    try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+      for (Future<HttpResponse<String>> future :
+          pool.invokeAll(Collections.nCopies(capacityPerPod + capacityPerPod / 2, call))) {
+        responses.add(future.get());
       }
     }
-    assertNotNull(limited, "No 429 within %d requests".formatted(2 * capacityPerPod));
-    assertTrue(limited.headers().firstValue("Retry-After").isPresent());
+
+    Map<Integer, Long> statusCounts =
+        responses.stream()
+            .collect(Collectors.groupingBy(HttpResponse::statusCode, Collectors.counting()));
+    assertEquals(Set.of(200, 429), statusCounts.keySet(), "Status counts: " + statusCounts);
+    assertTrue(
+        responses.stream()
+            .filter(response -> response.statusCode() == 429)
+            .allMatch(response -> response.headers().firstValue("Retry-After").isPresent()));
 
     assertEquals(200, post("ci-member@example.com").statusCode());
   }
 
   /** The OAUTH2_CLAIM_* headers that the proxy sets on an authenticated /api request. */
   private HttpResponse<String> post(String email) throws Exception {
+    return HTTP.send(request(email), BodyHandlers.ofString());
+  }
+
+  private static HttpRequest request(String email) {
     String bearer = UUID.randomUUID().toString();
-    HttpRequest request =
-        HttpRequest.newBuilder(URI.create(serviceUrl(PATH)))
-            .header("Content-Type", "application/json")
-            .header("Authorization", "Bearer " + bearer)
-            .header("OAUTH2_CLAIM_email", email)
-            .header("OAUTH2_CLAIM_name", "CI Showcase User")
-            .header("OAUTH2_CLAIM_access_token", bearer)
-            .header("OAUTH2_CLAIM_aud", "test-aud")
-            .POST(HttpRequest.BodyPublishers.ofString(STATS_REQUEST))
-            .build();
-    return HTTP.send(request, BodyHandlers.ofString());
+    return HttpRequest.newBuilder(URI.create(serviceUrl(PATH)))
+        .header("Content-Type", "application/json")
+        .header("Authorization", "Bearer " + bearer)
+        .header("OAUTH2_CLAIM_email", email)
+        .header("OAUTH2_CLAIM_name", "CI Showcase User")
+        .header("OAUTH2_CLAIM_access_token", bearer)
+        .header("OAUTH2_CLAIM_aud", "test-aud")
+        .POST(HttpRequest.BodyPublishers.ofString(STATS_REQUEST))
+        .build();
   }
 }

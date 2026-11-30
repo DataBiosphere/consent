@@ -130,6 +130,21 @@ class ShowcaseCatalogQueriesDAOTest extends DAOTestHelper {
         datasetDAO.findShowcaseNewestAliases(false, null, null, 12, false));
   }
 
+  /** The switch changes only the date: the open-access filter and the DAC scope still apply. */
+  @Test
+  void testDatedByCreationKeepsTheFilters() {
+    Integer controlledInX = approvedDataset("2026-10-05T12:00:00Z", "2026-09-01 12:00:00", dacX);
+    approvedDataset("2026-10-07T12:00:00Z", "2026-09-02 12:00:00", dacY);
+    Integer openInX = dataset("open", "2026-10-03T12:00:00Z", dacX);
+    Integer open = dataset("open", "2026-10-04T12:00:00Z", null);
+
+    assertEquals(
+        List.of(open, openInX), datasetDAO.findShowcaseNewestAliases(true, null, null, 12, true));
+    assertEquals(
+        List.of(controlledInX, openInX),
+        datasetDAO.findShowcaseNewestAliases(false, List.of("Example DAC X"), null, 12, true));
+  }
+
   /** The summary date follows the same switch as the ranking, and eligibility does not change. */
   @Test
   void testDatedByCreationDatesTheSummaryByCreation() {
