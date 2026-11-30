@@ -24,7 +24,7 @@
       "modelCount", "workspaceCount", "dataCustodianEmail"
     ],
     "header": [
-      "studyId", "studyName", "description", "dataTypes", "piName", "phenotype", "species",
+      "studyId", "studyName", "studyDescription", "dataTypes", "piName", "phenotype", "species",
       "dataCustodianEmail", "datasetCount", "totalParticipants"
     ]
   },

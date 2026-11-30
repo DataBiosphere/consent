@@ -13,7 +13,7 @@
         {
           "studyId": 42,
           "studyName": "Kidney Study",
-          "description": "A study of kidney function.",
+          "studyDescription": "A study of kidney function.",
           "dataTypes": [ "WES" ],
           "piName": "Example PI",
           "phenotype": "Chronic kidney disease",
