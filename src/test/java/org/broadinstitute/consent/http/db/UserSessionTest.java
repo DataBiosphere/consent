@@ -290,9 +290,7 @@ class UserSessionTest extends DAOTestHelper {
                     .list());
     assertEquals(
         List.of(
-            "user_session_audit.created_at",
-            "user_session_audit.ended_at",
-            "user_sessions.expire"),
+            "user_session_audit.created_at", "user_session_audit.ended_at", "user_sessions.expire"),
         columns);
   }
 
