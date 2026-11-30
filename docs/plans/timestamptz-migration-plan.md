@@ -156,23 +156,18 @@ No code reads the values back. The BFF compares `expire` with `NOW()` in SQL, an
 tests `ended_at IS NULL`. These comparisons give the same result after the change, so no BFF
 release has to come first. No `pg_cron` purge job exists in dev, staging or prod, so no job changes.
 
-Do these checks in each environment before you deploy. The Consent checks above do not cover the
-BFF, because the BFF writes through node-postgres, not pgjdbc.
+The BFF is not enabled in any environment yet (2026-11-30). The 2 tables hold no live sessions, so
+the conversion has no stored values to move, and the `ALTER` on `user_sessions` is fast.
 
-1. **Confirm that the BFF wrote the values in UTC.** The BFF pool sets no zone, so `NOW()` used the
-   default zone of the server, the database or the role. Check the live database, not an export:
-    - Run `SHOW timezone;` as the BFF database user.
-    - Run `SELECT * FROM pg_db_role_setting;` and look for a `timezone` setting.
-    - Read the Cloud SQL `timezone` flag and its change history.
+If the BFF is enabled before these changesets deploy, confirm first that the BFF wrote its values in
+UTC. The Consent checks above do not cover the BFF, because the BFF writes through node-postgres,
+not pgjdbc. The BFF pool sets no zone, so `NOW()` uses the default zone of the server, the database
+or the role:
 
-   If a zone is not UTC, stop. The UTC conversion moves each stored `expire` by the offset. For
-   example, a 5-hour offset ends most live 8-hour sessions at deploy.
-2. **Measure `user_sessions`.** Each BFF request reads or writes this table. The `ALTER` locks the
-   table while PostgreSQL rebuilds `idx_session_expire`. With no purge job, the table keeps every
-   session. On the export, run
-   `SELECT count(*), pg_size_pretty(pg_relation_size('idx_session_expire')) FROM user_sessions;`.
-   Time the changeset on a scratch copy of the export. If the time is more than a few seconds,
-   deploy in a quiet period.
+- Run `SHOW timezone;` as the BFF database user.
+- Run `SELECT * FROM pg_db_role_setting;` and look for a `timezone` setting.
+
+If a zone is not UTC, stop. The UTC conversion moves each stored `expire` by the offset.
 
 ## Behavior changes after the changeset PRs
 
