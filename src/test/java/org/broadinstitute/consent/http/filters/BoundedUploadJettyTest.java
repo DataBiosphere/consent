@@ -175,6 +175,16 @@ class BoundedUploadJettyTest {
         response.body());
   }
 
+  @Test
+  void testAnUploadWithNoBoundaryIsRefused() throws Exception {
+    HttpResponse<String> response = sendChunked("upload", "multipart/form-data", multipart(10));
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.statusCode());
+    assertEquals(
+        "{\"message\":\"The multipart boundary is missing or invalid\",\"code\":400}",
+        response.body());
+  }
+
   /** A multipart body with one file part of the given size. */
   static byte[] multipart(int fileBytes) {
     byte[] head =
