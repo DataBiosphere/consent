@@ -126,7 +126,11 @@ datasets, and its assets are visible to a user who:
   hidden from that user;
 - in the two dataset scopes only, is the researcher of a submitted DAR that has the dataset
   (the DAR pages and the DUC addendum of a submitted DAR). A draft or a canceled DAR gives no
-  grant: the draft endpoint accepts any dataset id.
+  grant: the draft endpoint accepts any dataset id. A researcher cannot give themselves this
+  grant: a DAR can name only datasets that the researcher can see in the Data Library when it is
+  submitted, and `DataAccessRequestService.validateDar` answers 404 for any other dataset, as for
+  one that does not exist. The grant keeps the DAR pages working when a dataset is hidden after
+  the DAR was submitted.
 
 A dataset without a study stays visible to each user, as `DatasetService.readBasis` has it today.
 The rule applies to the library, the study scope, the two dataset scopes, the `assets` view, and
@@ -233,7 +237,8 @@ response gives `total`, the number of rows that match without the page.
 
 ## 6. Limits
 
-No current caller loses a request that works now, and each kind of work in a request has a limit.
+No current caller loses a request that works now, and each kind of work in a request has a limit,
+except `page.offset`: a caller pages through a result of any size, as the `page.limit` row says.
 Some limits come from ES; the others are limits that this service chooses. Each limit is a
 server configuration value with the default below.
 
