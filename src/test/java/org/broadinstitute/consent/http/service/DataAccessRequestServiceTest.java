@@ -134,6 +134,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
   @Mock private ElectionDAO electionDAO;
   @Mock private EmailService emailService;
   @Mock private DacService dacService;
+  @Mock private DatasetService datasetService;
   @Mock private VoteDAO voteDAO;
   @Mock private MatchDAO matchDAO;
   @Mock private DataAccessRequestServiceDAO dataAccessRequestServiceDAO;
@@ -207,6 +208,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
             dataAccessRequestServiceDAO,
             counterService,
             dacService,
+            datasetService,
             userService,
             institutionService,
             emailService,
@@ -1461,6 +1463,8 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(userService.findUserById(2)).thenReturn(signingOfficial);
 
     assertDoesNotThrow(() -> service.validateProgressReport(user, progressReport, parentDar));
+    // A progress report names only datasets of its parent, so it skips the visibility check.
+    verifyNoInteractions(datasetService);
   }
 
   @Test
@@ -1698,6 +1702,44 @@ library card) eve@yetanotherdomain.org\
     mockApprovedDatasets(dar.getDatasetIds());
     when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
     assertDoesNotThrow(() -> service.validateDar(user, dar));
+  }
+
+  @Test
+  void validateDarChecksThatTheResearcherCanSeeEachDataset() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = createUserWithPrerequisites();
+    mockApprovedDatasets(dar.getDatasetIds());
+    when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
+
+    assertDoesNotThrow(() -> service.validateDar(user, dar));
+    verify(datasetService).findDatasetIdsNotRequestable(user, dar.getDatasetIds());
+  }
+
+  /**
+   * A dataset the researcher cannot see gets the 404 of a missing dataset, before the approval
+   * check could answer 400 for it.
+   */
+  @Test
+  void validateDarRejectsADatasetTheResearcherCannotSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = createUserWithPrerequisites();
+    when(datasetService.findDatasetIdsNotRequestable(user, dar.getDatasetIds()))
+        .thenReturn(Set.of(dar.getDatasetIds().getFirst()));
+
+    NotFoundException exception =
+        assertThrows(NotFoundException.class, () -> service.validateDar(user, dar));
+    assertEquals("One or more datasets in the request were not found.", exception.getMessage());
+    verify(dataSetDAO, never()).findDatasetsByIdList(any());
+  }
+
+  /** A user without a library card is refused before any dataset is read. */
+  @Test
+  void validateDarChecksTheLibraryCardBeforeTheDatasets() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+
+    assertThrows(NIHComplianceRuleException.class, () -> service.validateDar(user, dar));
+    verifyNoInteractions(datasetService);
   }
 
   @Test

@@ -224,6 +224,59 @@ public class DatasetService implements ConsentLogger {
     return canReadStudy(user, study) ? DatasetReadBasis.STUDY_READABLE : null;
   }
 
+  /**
+   * Roles that see each study in the Data Library, public or not. A Researcher sees only public
+   * studies there (duos-ui {@code isRestrictedToPublicVisibility}).
+   */
+  private static final List<UserRoles> LIBRARY_SEES_EVERY_STUDY =
+      List.of(
+          UserRoles.ADMIN,
+          UserRoles.CHAIRPERSON,
+          UserRoles.DATASUBMITTER,
+          UserRoles.SIGNINGOFFICIAL);
+
+  /**
+   * The ids of {@code datasetIds} that this user may not name in a data access request: each id
+   * with no dataset, and each dataset the user cannot see in the Data Library. A user sees a
+   * dataset there when they hold a role in {@link #LIBRARY_SEES_EVERY_STUDY}, or when {@link
+   * #readBasis(Dataset, User)} lets them read it (its study is public, it has no study, or they
+   * created it or its study, or are a custodian of its study).
+   *
+   * <p>A submitted DAR lets its researcher see its datasets, so without this check a researcher
+   * could see a hidden study by naming one of its datasets in a DAR. Callers report a missing
+   * dataset and a hidden one the same way, so a hidden dataset cannot be told from one that does
+   * not exist. A null id names no dataset, so it is not requestable.
+   *
+   * <p>Each study is read once, however many of its datasets the request names.
+   */
+  public Set<Integer> findDatasetIdsNotRequestable(User user, Collection<Integer> datasetIds) {
+    if (CollectionUtils.isEmpty(datasetIds)) {
+      return Set.of();
+    }
+    Set<Integer> notRequestable = new HashSet<>(datasetIds);
+    Set<Integer> ids = new HashSet<>(datasetIds);
+    ids.remove(null);
+    if (ids.isEmpty()) {
+      return notRequestable;
+    }
+    boolean seesEveryStudy = LIBRARY_SEES_EVERY_STUDY.stream().anyMatch(user::hasUserRole);
+    Map<Integer, Study> studies = new HashMap<>();
+    for (Dataset dataset : datasetDAO.findDatasetsByIdListWithoutFiles(ids)) {
+      if (!seesEveryStudy
+          && dataset.getStudy() == null
+          && dataset.getStudyId() != null
+          && !Objects.equals(dataset.getCreateUserId(), user.getUserId())) {
+        // readBasis reuses a study already attached to the dataset.
+        dataset.setStudy(
+            studies.computeIfAbsent(dataset.getStudyId(), studyDAO::findStudyDetailsById));
+      }
+      if (seesEveryStudy || readBasis(dataset, user) != null) {
+        notRequestable.remove(dataset.getDatasetId());
+      }
+    }
+    return notRequestable;
+  }
+
   /** The dataset, and the rule that let this caller read it. */
   public record DatasetRead(Dataset dataset, DatasetReadBasis basis) {}
 

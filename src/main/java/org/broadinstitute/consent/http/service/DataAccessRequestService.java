@@ -104,6 +104,7 @@ public class DataAccessRequestService implements ConsentLogger {
   private final CountryValidator countryValidator;
 
   private final DacService dacService;
+  private final DatasetService datasetService;
   private final DACAutomationRuleService ruleService;
   private final String serverUrl;
   private final GCSService gcsService;
@@ -114,6 +115,7 @@ public class DataAccessRequestService implements ConsentLogger {
       DataAccessRequestServiceDAO dataAccessRequestServiceDAO,
       CounterService counterService,
       DacService dacService,
+      DatasetService datasetService,
       UserService userService,
       InstitutionService institutionService,
       EmailService emailService,
@@ -131,6 +133,7 @@ public class DataAccessRequestService implements ConsentLogger {
     this.userDAO = jdbi.onDemand(UserDAO.class);
     this.daaDAO = jdbi.onDemand(DaaDAO.class);
     this.dacService = dacService;
+    this.datasetService = datasetService;
     this.dataAccessRequestServiceDAO = dataAccessRequestServiceDAO;
     this.ruleService = ruleService;
     this.userService = userService;
@@ -759,6 +762,15 @@ public class DataAccessRequestService implements ConsentLogger {
 
   @VisibleForTesting
   protected void validateCommonDarAndProgressReportElements(User user, DataAccessRequest dar) {
+    validateCommonDarAndProgressReportElements(user, dar, false);
+  }
+
+  /**
+   * @param checkVisibility whether each dataset must be visible to the user, which an original DAR
+   *     needs and a progress report does not (it names only datasets of its parent DAR)
+   */
+  private void validateCommonDarAndProgressReportElements(
+      User user, DataAccessRequest dar, boolean checkVisibility) {
     if (Objects.isNull(user)
         || Objects.isNull(dar)
         || Objects.isNull(dar.getReferenceId())
@@ -767,6 +779,9 @@ public class DataAccessRequestService implements ConsentLogger {
     }
     if (user.getLibraryCard() == null) {
       throw new NIHComplianceRuleException();
+    }
+    if (checkVisibility) {
+      validateRequestDatasetsAreVisible(user, dar);
     }
     // Closing existing grants must remain possible if a dataset's registration approval changes.
     if (!dar.getIsCloseoutProgressReport()) {
@@ -797,6 +812,20 @@ public class DataAccessRequestService implements ConsentLogger {
     return userDaas.containsAll(datasetDaas);
   }
 
+  /**
+   * A DAR may name only datasets that its researcher can see in the Data Library. Its submission
+   * lets the researcher see those datasets, so naming a hidden one would reveal it. A hidden
+   * dataset gets the same 404 as one that does not exist. Runs after the library card check and
+   * before the approval check, which would otherwise answer 400 for a missing dataset. A progress
+   * report is exempt: it names only datasets of its parent DAR.
+   */
+  @VisibleForTesting
+  protected void validateRequestDatasetsAreVisible(User user, DataAccessRequest dar) {
+    if (!datasetService.findDatasetIdsNotRequestable(user, dar.getDatasetIds()).isEmpty()) {
+      throw new NotFoundException("One or more datasets in the request were not found.");
+    }
+  }
+
   @VisibleForTesting
   protected void validateRequestDatasetsAreApproved(DataAccessRequest dar) {
     List<Integer> datasetIds = dar.getDatasetIds();
@@ -812,7 +841,7 @@ public class DataAccessRequestService implements ConsentLogger {
   }
 
   public void validateDar(User user, DataAccessRequest dar) {
-    validateCommonDarAndProgressReportElements(user, dar);
+    validateCommonDarAndProgressReportElements(user, dar, true);
 
     // Closeout queries key on the supplement, so only a progress report may carry one.
     if (dar.getData().getCloseoutSupplement() != null) {
