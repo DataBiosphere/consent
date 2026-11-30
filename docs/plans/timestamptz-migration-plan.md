@@ -77,7 +77,8 @@ columns and no `date` columns. PRs B1 to B3 change 50 columns in 30 tables:
 
 The other 3 columns belong to the DUOS BFF session store: `user_sessions.expire`,
 `user_session_audit.created_at` and `user_session_audit.ended_at`. The BFF writes them, not
-Consent Java, so this change does not include them. The BFF owners can convert them separately.
+Consent Java, so this change does not include them. DT-4462 converts them. Refer to
+[The BFF session store columns (DT-4462)](#the-bff-session-store-columns-dt-4462).
 
 ## How the changesets work
 
@@ -141,6 +142,33 @@ Consent Java, so this change does not include them. The BFF owners can convert t
       Read the `git log` of the Consent values in terra-helmfile and the change history of the
       Cloud SQL flags and the base image. If a writer used a zone other than UTC at any time, stop.
       The rows from that time need their own conversion plan before you merge.
+
+## The BFF session store columns (DT-4462)
+
+Two changesets convert the 3 BFF columns with the same pattern:
+
+- `changelog-consent-2026-11-30-timestamptz-user-sessions.xml`: `user_sessions.expire`.
+- `changelog-consent-2026-11-30-timestamptz-user-session-audit.xml`: `user_session_audit.created_at`
+  and `user_session_audit.ended_at`.
+
+Only `NOW()` writes these columns: the BFF `pgStore`, the column default and the session triggers.
+No code reads the values back. The BFF compares `expire` with `NOW()` in SQL, and the logout handler
+tests `ended_at IS NULL`. These comparisons give the same result after the change, so no BFF
+release has to come first. No `pg_cron` purge job exists in dev, staging or prod, so no job changes.
+[DT-4558](https://broadworkbench.atlassian.net/browse/DT-4558) creates the purge jobs.
+
+The BFF is not enabled in any environment yet (2026-11-30). The 2 tables hold no live sessions, so
+the conversion has no stored values to move, and the `ALTER` on `user_sessions` is fast.
+
+If the BFF is enabled before these changesets deploy, confirm first that the BFF wrote its values in
+UTC. The Consent checks above do not cover the BFF, because the BFF writes through node-postgres,
+not pgjdbc. The BFF pool sets no zone, so `NOW()` uses the default zone of the server, the database
+or the role:
+
+- Run `SHOW timezone;` as the BFF database user.
+- Run `SELECT * FROM pg_db_role_setting;` and look for a `timezone` setting.
+
+If a zone is not UTC, stop. The UTC conversion moves each stored `expire` by the offset.
 
 ## Behavior changes after the changeset PRs
 
