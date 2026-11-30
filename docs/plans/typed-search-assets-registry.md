@@ -238,7 +238,10 @@ Design section 4.2 gives the PostgreSQL match.
 
 Each signed-in user can read these fields today through the ES endpoints, and the `row` projections
 return them, as decided for this migration (2026-11-25). Design section 3.1a does not list them yet.
-DT-3844, which enforces the field rules, decides whether a projection leaves them out.
+DT-3844, which enforces the field rules, decides whether a projection leaves them out. **The
+`assets` view does not ship to any environment before DT-3844's field rule is in place:** without
+it, each signed-in user would read the donor fields of each biospecimen and the contact emails of
+the rows below through one request. DT-3844 blocks the release of the `assets` view.
 
 | `assetType` | Personal data in the row | Also a search field | Shown today |
 | --- | --- | --- | --- |
