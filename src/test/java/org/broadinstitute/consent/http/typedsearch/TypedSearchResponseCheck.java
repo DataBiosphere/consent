@@ -61,17 +61,27 @@ final class TypedSearchResponseCheck {
         errors);
     long offset = request.path("page").path("offset").asLong(0);
     int limit = request.path("page").path("limit").asInt(DEFAULT_LIMIT);
-    if (body.path("page").path("offset").asLong(-1) != offset
-        || body.path("page").path("limit").asInt(-1) != limit) {
+    JsonNode page = body.path("page");
+    if (!page.isObject()
+        || !names(page).equals(Set.of("offset", "limit"))
+        || !isLong(page.path("offset"))
+        || !isLong(page.path("limit"))
+        || page.path("offset").asLong() != offset
+        || page.path("limit").asLong() != limit) {
       errors.add("body.page must be the page of the request");
     }
     JsonNode total = body.path("total");
     JsonNode results = body.path("results");
-    if (!total.canConvertToExactIntegral() || total.asLong() < 0) {
+    if (!isLong(total) || total.asLong() < 0) {
       errors.add("body.total must be a whole number, 0 or more");
-    } else if (!results.isArray()
-        || results.size() > limit
-        || results.size() > Math.max(0, total.asLong() - offset)) {
+    }
+    if (!results.isArray()) {
+      errors.add("results must be a list");
+      return;
+    }
+    if (isLong(total)
+        && total.asLong() >= 0
+        && (results.size() > limit || results.size() > Math.max(0, total.asLong() - offset))) {
       errors.add("results must hold at most limit rows, and at most total minus offset");
     }
     Set<String> allowed = rowFields(request, view, roles);
@@ -87,13 +97,20 @@ final class TypedSearchResponseCheck {
       if (!paths.isEmpty()) {
         errors.add("row fields outside the projection: " + paths);
       }
-      if (hasNull(row)) {
-        errors.add("a field without a value is absent, not null (contract section 7)");
+      if (hasNoValue(row, "")) {
+        errors.add(
+            "a field without a value is absent, not null, empty text, or an empty list or object"
+                + " (contract section 7)");
       }
       JsonNode dataUse = row.path("dataUse");
       if (allowed.contains("dataUse")
-          && !(dataUse.path("primary").isArray() && dataUse.path("secondary").isArray())) {
-        errors.add("dataUse is always { primary: [...], secondary: [...] } (contract section 7)");
+          && !(dataUse.isObject()
+              && names(dataUse).equals(Set.of("primary", "secondary"))
+              && isCodeList(dataUse.path("primary"))
+              && isCodeList(dataUse.path("secondary")))) {
+        errors.add(
+            "dataUse is always { primary: [...], secondary: [...] } of { code, description }"
+                + " (contract section 7)");
       }
       if (assetType != null) {
         checkAssetKey(row, view.path("assetTypes").get(assetType), errors);
@@ -102,18 +119,59 @@ final class TypedSearchResponseCheck {
     checkFacetBody(request.path("facets"), body.path("facets"), errors);
   }
 
+  /** A whole JSON number that fits in a long, so that asLong does not wrap. */
+  private static boolean isLong(JsonNode node) {
+    return node.isIntegralNumber() && node.canConvertToLong();
+  }
+
+  /** A list of data use codes: each item is { code, description } with code as text. */
+  private static boolean isCodeList(JsonNode list) {
+    if (!list.isArray()) {
+      return false;
+    }
+    for (JsonNode item : list) {
+      if (!item.isObject()
+          || !Set.of("code", "description").containsAll(names(item))
+          || !item.path("code").isTextual()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** The value of a bucket as UTF-8 bytes, which the contract compares unsigned ("C"). */
   private static byte[] bytes(JsonNode bucket) {
     return bucket.path("value").asText().getBytes(StandardCharsets.UTF_8);
   }
 
-  private static boolean hasNull(JsonNode node) {
-    if (node.isNull()) {
+  /**
+   * Whether a value under {@code node} stands in for a missing value: {@code null}, empty text, or
+   * an empty list or object. The two lists of {@code dataUse} are the one exception (contract
+   * section 7), so they may be empty; the items in them may not. A list item has the path of its
+   * list with {@code []} added.
+   */
+  private static boolean hasNoValue(JsonNode node, String path) {
+    if (node.isNull() || node.isTextual() && node.asText().isEmpty()) {
       return true;
     }
-    for (JsonNode child : node) {
-      if (hasNull(child)) {
-        return true;
+    if (node.isContainerNode()
+        && node.isEmpty()
+        && !path.equals("dataUse.primary")
+        && !path.equals("dataUse.secondary")) {
+      return true;
+    }
+    if (node.isObject()) {
+      for (var e : node.properties()) {
+        String child = path.isEmpty() ? e.getKey() : path + "." + e.getKey();
+        if (hasNoValue(e.getValue(), child)) {
+          return true;
+        }
+      }
+    } else {
+      for (JsonNode child : node) {
+        if (hasNoValue(child, path + "[]")) {
+          return true;
+        }
       }
     }
     return false;
@@ -138,6 +196,10 @@ final class TypedSearchResponseCheck {
   private static void checkFacetBody(JsonNode requested, JsonNode facets, List<String> errors) {
     Set<String> keys = new HashSet<>();
     requested.forEach(f -> keys.add(f.path("key").asText()));
+    if (!facets.isMissingNode() && !facets.isObject()) {
+      errors.add("body.facets must be an object");
+      return;
+    }
     if (!keys.equals(names(facets))) {
       errors.add("body.facets must have one entry for each requested facet key");
       return;
@@ -145,17 +207,25 @@ final class TypedSearchResponseCheck {
     for (JsonNode facet : requested) {
       JsonNode buckets = facets.get(facet.path("key").asText());
       int size = facet.path("size").asInt(TypedSearchFixtures.DEFAULT_FACET_SIZE);
-      if (buckets == null || !buckets.isArray() || buckets.size() > size) {
+      if (buckets == null || !buckets.isArray()) {
+        errors.add("facet " + facet.path("key").asText() + " must be a list of buckets");
+        continue;
+      }
+      if (buckets.size() > size) {
         errors.add("facet " + facet.path("key").asText() + " has more buckets than its size");
         continue;
       }
       JsonNode previous = null;
+      Set<String> values = new HashSet<>();
       for (JsonNode bucket : buckets) {
         fields(bucket, Set.of("value", "count"), Set.of("value", "count"), "bucket", errors);
-        if (bucket.path("value").isNull()
+        if (!bucket.path("value").isTextual()
+            || bucket.path("value").asText().isEmpty()
             || !bucket.path("count").isInt()
             || bucket.path("count").asInt() < 1) {
-          errors.add("a bucket has a value that is not null and a count of 1 or more");
+          errors.add("a bucket has a value that is non-empty text and a count of 1 or more");
+        } else if (!values.add(bucket.path("value").asText())) {
+          errors.add("facet " + facet.path("key").asText() + " has a bucket value more than once");
         }
         if (previous != null
             && (previous.path("count").asInt() < bucket.path("count").asInt()

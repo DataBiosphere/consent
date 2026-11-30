@@ -1,7 +1,7 @@
 package org.broadinstitute.consent.http.typedsearch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /** Checks the body of each typed search fixture with status 200 against the contract. */
 class TypedSearchResponseTest {
@@ -18,6 +18,12 @@ class TypedSearchResponseTest {
   private static final String REQUEST =
       "{'view':'datasets','scope':{'library':null},'facets':[{'key':'dac'}],"
           + "'page':{'offset':0,'limit':2}}";
+
+  private static final String NO_FACETS =
+      "{'view':'datasets','scope':{'library':null},'page':{'offset':0,'limit':2}}";
+
+  /** A row of the library projection that follows the contract. */
+  private static final String ROW = "{'datasetId':1,'dataUse':{'primary':[],'secondary':[]}}";
 
   static Stream<String> successes() throws Exception {
     return TypedSearchFixtures.fixtures()
@@ -45,33 +51,183 @@ class TypedSearchResponseTest {
     assertEquals(List.of(), errors, name);
   }
 
-  /** Each body breaks one rule for {@link #REQUEST}, so the check must reject it. */
-  @ParameterizedTest(name = "{0}")
-  @ValueSource(
-      strings = {
-        "{'view':'studies','total':0,'page':{'offset':0,'limit':2},'results':[],'facets':{'dac':[]}}",
-        "{'view':'datasets','total':0,'page':{'offset':0,'limit':25},'results':[],'facets':{'dac':[]}}",
-        "{'view':'datasets','total':'3','page':{'offset':0,'limit':2},'results':[],'facets':{'dac':[]}}",
-        "{'view':'datasets','total':1,'page':{'offset':0,'limit':2},'results':[{},{}],'facets':{'dac':[]}}",
-        "{'view':'datasets','total':1,'page':{'offset':0,'limit':2},'results':[1],'facets':{'dac':[]}}",
-        "{'view':'datasets','total':1,'page':{'offset':0,'limit':2},'results':[{'deletable':true}],'facets':{'dac':[]}}",
-        "{'view':'datasets','total':0,'page':{'offset':0,'limit':2},'results':[]}",
-        "{'view':'datasets','total':1,'page':{'offset':0,'limit':2},'facets':{'dac':[]},"
-            + "'results':[{'datasetId':1,'datasetName':null,'dataUse':{'primary':[],'secondary':[]}}]}",
-        "{'view':'datasets','total':1,'page':{'offset':0,'limit':2},'facets':{'dac':[]},"
-            + "'results':[{'datasetId':1}]}",
-        "{'view':'datasets','total':0,'page':{'offset':0,'limit':2},'results':[],"
-            + "'facets':{'dac':[{'value':'A','count':1},{'value':'B','count':2}]}}",
-        "{'view':'datasets','total':0,'page':{'offset':0,'limit':2},'results':[],"
-            + "'facets':{'dac':[{'value':'A','count':1.5}]}}"
-      })
-  void checkRejectsABodyThatBreaksTheContract(String body) throws Exception {
+  /** The library page of {@link #REQUEST} with the given total, results and facets. */
+  private static String page(String total, String results, String facets) {
+    return "{'view':'datasets','total':"
+        + total
+        + ",'page':{'offset':0,'limit':2},'results':"
+        + results
+        + (facets == null ? "" : ",'facets':" + facets)
+        + "}";
+  }
+
+  /** {@link #ROW} with one more field. */
+  private static String row(String field) {
+    return "{" + field + "," + ROW.substring(1);
+  }
+
+  private static String rows(String... rows) {
+    return "[" + String.join(",", rows) + "]";
+  }
+
+  /**
+   * Each case breaks exactly one rule: the request, a body, and the start of the one error the
+   * check must report. A body that broke a second rule would fail with two errors, so each case
+   * tests the rule it names.
+   */
+  static Stream<Arguments> bodiesThatBreakOneRule() {
+    String noFacets = "{'dac':[]}";
+    return Stream.of(
+        Arguments.of(
+            REQUEST,
+            "{'view':'studies','total':0,'page':{'offset':0,'limit':2},'results':[],"
+                + "'facets':{'dac':[]}}",
+            "body.view must be"),
+        Arguments.of(
+            REQUEST,
+            "{'view':'datasets','total':0,'page':{'offset':0,'limit':25},'results':[],"
+                + "'facets':{'dac':[]}}",
+            "body.page must be"),
+        Arguments.of(
+            REQUEST,
+            "{'view':'datasets','total':0,'page':{'offset':'0','limit':2},'results':[],"
+                + "'facets':{'dac':[]}}",
+            "body.page must be"),
+        Arguments.of(
+            REQUEST,
+            "{'view':'datasets','total':0,'page':{'offset':0,'limit':2.0},'results':[],"
+                + "'facets':{'dac':[]}}",
+            "body.page must be"),
+        Arguments.of(
+            REQUEST,
+            "{'view':'datasets','total':0,'page':{'offset':0,'limit':2,'next':2},'results':[],"
+                + "'facets':{'dac':[]}}",
+            "body.page must be"),
+        Arguments.of(REQUEST, page("'3'", "[]", noFacets), "body.total must be"),
+        Arguments.of(REQUEST, page("3.0", "[]", noFacets), "body.total must be"),
+        Arguments.of(REQUEST, page("-18446744073709551616", "[]", noFacets), "body.total must be"),
+        Arguments.of(
+            REQUEST,
+            "{'view':'datasets','total':0,'page':{'offset':0,'limit':18446744073709551618},"
+                + "'results':[],'facets':{'dac':[]}}",
+            "body.page must be"),
+        Arguments.of(REQUEST, page("1", "{}", noFacets), "results must be a list"),
+        Arguments.of(REQUEST, page("1", rows(ROW, ROW), noFacets), "results must hold"),
+        Arguments.of(REQUEST, page("3", rows(ROW, ROW, ROW), noFacets), "results must hold"),
+        Arguments.of(REQUEST, page("1", "[1]", noFacets), "each row must be an object"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(row("'deletable':true")), noFacets),
+            "row fields outside the projection"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(row("'datasetName':null")), noFacets),
+            "a field without a value"),
+        Arguments.of(
+            REQUEST, page("1", rows(row("'datasetName':''")), noFacets), "a field without a value"),
+        Arguments.of(
+            REQUEST, page("1", rows(row("'url':[]")), noFacets), "a field without a value"),
+        Arguments.of(
+            REQUEST, page("1", rows(row("'study':{}")), noFacets), "a field without a value"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(row("'study':{'studyName':''}")), noFacets),
+            "a field without a value"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(row("'url':['https://a.org','']")), noFacets),
+            "a field without a value"),
+        Arguments.of(
+            REQUEST, page("1", rows(row("'url':[null]")), noFacets), "a field without a value"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(ROW.replace("'primary':[]", "'primary':[{'code':''}]")), noFacets),
+            "a field without a value"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(ROW.replace("'primary':[]", "'primary':['GRU']")), noFacets),
+            "dataUse is always"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(ROW.replace("'secondary':[]", "'secondary':[{'code':1}]")), noFacets),
+            "dataUse is always"),
+        Arguments.of(REQUEST, page("1", rows("{'datasetId':1}"), noFacets), "dataUse is always"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(ROW.replace("'secondary':[]", "'secondary':[],'extra':1")), noFacets),
+            "dataUse is always"),
+        Arguments.of(REQUEST, page("0", "[]", null), "body.facets must have one entry"),
+        Arguments.of(REQUEST, page("0", "[]", "[]"), "body.facets must be an object"),
+        Arguments.of(NO_FACETS, page("0", "[]", "[]"), "body.facets must be an object"),
+        Arguments.of(NO_FACETS, page("0", "[]", "null"), "body.facets must be an object"),
+        Arguments.of(REQUEST, page("0", "[]", "{'dac':{}}"), "facet dac must be a list"),
+        Arguments.of(
+            REQUEST.replace("{'key':'dac'}", "{'key':'dac','size':1}"),
+            page("0", "[]", "{'dac':[{'value':'B','count':2},{'value':'A','count':1}]}"),
+            "facet dac has more buckets than its size"),
+        Arguments.of(
+            REQUEST,
+            page("0", "[]", "{'dac':[{'value':'A','count':1},{'value':'B','count':2}]}"),
+            "buckets must be by count descending"),
+        Arguments.of(
+            REQUEST,
+            page("0", "[]", "{'dac':[{'value':'A','count':1.5}]}"),
+            "a bucket has a value"),
+        Arguments.of(
+            REQUEST,
+            page("0", "[]", "{'dac':[{'value':{'name':'A'},'count':1}]}"),
+            "a bucket has a value"),
+        Arguments.of(
+            REQUEST, page("0", "[]", "{'dac':[{'value':5,'count':1}]}"), "a bucket has a value"),
+        Arguments.of(
+            REQUEST, page("0", "[]", "{'dac':[{'value':'','count':1}]}"), "a bucket has a value"),
+        Arguments.of(
+            REQUEST,
+            page("0", "[]", "{'dac':[{'value':'A','count':1},{'value':'A','count':1}]}"),
+            "facet dac has a bucket value more than once"));
+  }
+
+  @ParameterizedTest(name = "{2}: {1}")
+  @MethodSource("bodiesThatBreakOneRule")
+  void checkReportsTheOneRuleABodyBreaks(String request, String body, String error)
+      throws Exception {
     List<String> errors = new ArrayList<>();
     TypedSearchResponseCheck.checkBody(
-        TypedSearchFixtures.MAPPER.readTree(REQUEST.replace('\'', '"')),
+        TypedSearchFixtures.MAPPER.readTree(request.replace('\'', '"')),
         Set.of("RESEARCHER"),
         TypedSearchFixtures.MAPPER.readTree(body.replace('\'', '"')),
         errors);
-    assertFalse(errors.isEmpty(), body);
+    assertEquals(1, errors.size(), body + " -> " + errors);
+    assertTrue(errors.get(0).startsWith(error), body + " -> " + errors);
+  }
+
+  /** The contract allows empty dataUse lists, so a row with no data use codes passes. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("validBodies")
+  void checkAcceptsAValidBody(String request, String body) throws Exception {
+    List<String> errors = new ArrayList<>();
+    TypedSearchResponseCheck.checkBody(
+        TypedSearchFixtures.MAPPER.readTree(request.replace('\'', '"')),
+        Set.of("RESEARCHER"),
+        TypedSearchFixtures.MAPPER.readTree(body.replace('\'', '"')),
+        errors);
+    assertEquals(List.of(), errors, body);
+  }
+
+  static Stream<Arguments> validBodies() {
+    return Stream.of(
+        Arguments.of(REQUEST, page("2", rows(ROW, ROW), "{'dac':[]}")),
+        Arguments.of(
+            REQUEST,
+            page("3", rows(ROW, ROW), "{'dac':[{'value':'B','count':2},{'value':'A','count':1}]}")),
+        Arguments.of(NO_FACETS, page("0", "[]", null)),
+        Arguments.of(
+            REQUEST,
+            page(
+                "1",
+                rows(
+                    ROW.replace(
+                        "'primary':[]", "'primary':[{'code':'GRU','description':'General use'}]")),
+                "{'dac':[]}")));
   }
 }
