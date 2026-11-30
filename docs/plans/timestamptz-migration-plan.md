@@ -155,6 +155,7 @@ Only `NOW()` writes these columns: the BFF `pgStore`, the column default and the
 No code reads the values back. The BFF compares `expire` with `NOW()` in SQL, and the logout handler
 tests `ended_at IS NULL`. These comparisons give the same result after the change, so no BFF
 release has to come first. No `pg_cron` purge job exists in dev, staging or prod, so no job changes.
+[DT-4558](https://broadworkbench.atlassian.net/browse/DT-4558) creates the purge jobs.
 
 The BFF is not enabled in any environment yet (2026-11-30). The 2 tables hold no live sessions, so
 the conversion has no stored values to move, and the `ALTER` on `user_sessions` is fast.
