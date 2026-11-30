@@ -6,6 +6,11 @@
 changeset `changelog-consent-2026-11-30-bff-session-purge.xml`. No environment has the jobs yet.
 Record each environment in [Results](#results).
 
+On 2026-11-30, the procedure was rehearsed on a local PostgreSQL 18 container with `pg_cron` 1.6
+in the `postgres` database and a `consent` role that is not a superuser. See
+[Rehearsal](#rehearsal). The rehearsal does not prove the privileges on Cloud SQL, so do the
+privilege checks in each environment.
+
 Do this procedure in each environment before the BFF is enabled there. Do it again after a restore
 of an instance from a backup that was taken before the jobs existed, and for a new instance.
 
@@ -19,8 +24,9 @@ session. Two `pg_cron` jobs keep the tables small:
 | `consent-purge-expired-user-sessions` | `0 * * * *` (each hour, at minute 0) | `SELECT purge_expired_user_sessions()` | Deletes the `user_sessions` rows where `expire < NOW()`. |
 | `consent-purge-user-session-audit` | `30 3 * * 0` (Sunday, 03:30) | `SELECT purge_user_session_audit()` | Deletes the `user_session_audit` rows that ended more than 24 months ago. |
 
-The two functions are in the `consent` database. Liquibase makes them, so every environment has
-them, BEEs and local databases included. Each function returns the number of rows that it deleted.
+The two functions are in the `consent` database. Liquibase makes them: the migration Job in live
+environments, and the app at startup in BEEs and local databases. Each function returns the number
+of rows that it deleted.
 
 The jobs themselves are not in Liquibase. `pg_cron` installs in one database only. On these
 instances, that database is `postgres`, because the Terraform does not set `cron.database_name`.
@@ -44,9 +50,11 @@ the `postgres` database with `cron.schedule_in_database`, which runs the command
 
 ### Role
 
-The `consent` role owns the jobs, and the jobs run as `consent`. That role owns the two tables, so
-it can delete from them. The `cron.job` table has row-level security: a role sees only its own
-jobs. Thus do all `cron` queries in this runbook as `consent`.
+The `consent` role owns the jobs, and the jobs run as `consent`. That role must be able to delete
+from the two tables (step 3). It also needs `USAGE` on the `cron` schema and `EXECUTE` on
+`cron.schedule_in_database`, because the extension revokes that function from `PUBLIC` (step 5).
+The `cron.job` table has row-level security: a role sees only its own jobs. Thus do all `cron`
+queries in this runbook as `consent`.
 
 ## What You Need
 
@@ -88,13 +96,15 @@ Do one environment at a time: dev, then staging, then prod.
    CRON="host=127.0.0.1 port=5434 dbname=postgres user=consent sslmode=disable"
    ```
 
-3. **Check that the functions exist.** Expect two rows:
+3. **Check that the functions exist and that `consent` can delete.** Expect two rows, then `t|t`:
 
    ```shell
    psql -X "$CONSENT" -c "SELECT proname FROM pg_proc WHERE proname IN ('purge_expired_user_sessions', 'purge_user_session_audit')"
+   psql -X "$CONSENT" -tAc "SELECT has_table_privilege('consent', 'user_sessions', 'DELETE'), has_table_privilege('consent', 'user_session_audit', 'DELETE')"
    ```
 
-   If a row is missing, the release with the changeset is not deployed. Stop.
+   If a row is missing, the release with the changeset is not deployed. Stop. If a privilege is
+   `f`, stop: find the owner of the table before you continue.
 
 4. **Check `pg_cron`.** [DT-3626](https://broadworkbench.atlassian.net/browse/DT-3626) enabled it on
    PostgreSQL 16. The upgrade to 18 kept it (`postgres-18-upgrade-plan.md`). Check again:
@@ -103,26 +113,36 @@ Do one environment at a time: dev, then staging, then prod.
    gcloud sql instances describe <instance> --project <project> \
      --format='value(settings.databaseFlags)' | tr ';' '\n' | grep cron
    psql -X "$CRON" -c "SELECT extname, extversion FROM pg_extension WHERE extname = 'pg_cron'"
-   psql -X "$CRON" -c "SHOW cron.database_name"
    ```
 
-   Expect `cloudsql.enable_pg_cron` with the value `on`, one `pg_cron` row, and `postgres`. If the
-   flag is off or the extension is missing, stop. Turning on the flag restarts the instance.
+   Expect `cloudsql.enable_pg_cron` with the value `on`, and one `pg_cron` row. The extension can
+   only be made in the database that `cron.database_name` names, so the row in `postgres` also
+   proves that setting. (`SHOW cron.database_name` fails for `consent`: it needs
+   `pg_read_all_settings`.) If the flag is off or the extension is missing, stop. Turning on the
+   flag restarts the instance.
 
-5. **Check that `consent` can use the `cron` schema.** Expect `t`:
+5. **Check the `cron` privileges of `consent`.** Expect `t`:
 
    ```shell
    psql -X "$CRON" -tAc "SELECT has_schema_privilege('consent', 'cron', 'USAGE')"
    ```
 
-   If the result is `f`, a member of `cloudsqlsuperuser` (for example the `postgres` user) must
+   If the result is `t`, also run this check. Expect `t|t`:
+
+   ```shell
+   psql -X "$CRON" -tAc "SELECT has_function_privilege('consent', 'cron.schedule_in_database(text,text,text,text,text,boolean)', 'EXECUTE'), has_function_privilege('consent', 'cron.unschedule(text)', 'EXECUTE')"
+   ```
+
+   If a result is `f`, a member of `cloudsqlsuperuser` (for example the `postgres` user) must
    connect to the `postgres` database and run:
 
    ```sql
    GRANT USAGE ON SCHEMA cron TO consent;
+   GRANT EXECUTE ON FUNCTION cron.schedule_in_database(text, text, text, text, text, boolean) TO consent;
    ```
 
-   Then do this step again.
+   Then do this step again. If a `GRANT` fails with `permission denied`, stop. The owner of the
+   extension must make the grant.
 
 6. **Look for existing jobs.** Expect no rows:
 
@@ -130,9 +150,9 @@ Do one environment at a time: dev, then staging, then prod.
    psql -X "$CRON" -c "SELECT jobid, jobname, schedule, command, database, active FROM cron.job"
    ```
 
-   If a job with one of the two names exists, compare it with the table in the
-   [Summary](#summary). If it is different, remove it with `SELECT cron.unschedule('<job name>');`.
-   If it is the same, skip that job in the next step.
+   A job with one of the two names is not a problem. In the next step, a call with the same name
+   and owner updates that job and keeps its job ID. Remove only a job that you do not expect, with
+   `SELECT cron.unschedule(<jobid>);`.
 
 7. **Make the two jobs:**
 
@@ -169,7 +189,7 @@ Do one environment at a time: dev, then staging, then prod.
    ```
 
    Expect a `consent-purge-expired-user-sessions` row with `status` = `succeeded`. The
-   `return_message` is `SELECT 1`. The function result (the number of rows that it deleted) is not
+   `return_message` is `1 row`. The function result (the number of rows that it deleted) is not
    in the message.
 
 10. **Check the weekly run** on the Monday after the procedure, with the same query. Expect a
@@ -206,13 +226,30 @@ BEEs and local databases have the functions but no `pg_cron`. To purge by hand, 
 `pg_cron` does not delete old `cron.job_run_details` rows. The two jobs add about 8,800 rows each
 year, so no cleanup job is necessary now.
 
+## Rehearsal
+
+On 2026-11-30, a local container ran `postgres:18` with `postgresql-18-cron` (`pg_cron` 1.6),
+`shared_preload_libraries=pg_cron` and `cron.database_name=postgres`. Liquibase applied all
+changesets to `consent` as the `consent` role, which is not a superuser. The steps gave these
+results:
+
+| Step | Result |
+| --- | --- |
+| 3 | Two functions. |
+| 4 | `SHOW cron.database_name` failed for `consent` with `permission denied`. This runbook no longer uses it. |
+| 5 | Before the grants: no `USAGE` on `cron`, and `permission denied for function schedule_in_database`. After the two grants: `t`, `t|t`. `cron.unschedule(text)` needs no grant. |
+| 7 | Job IDs 1 and 2. A second call with the name of job 2 and a new schedule updated job 2 and returned 2. |
+| 8 | Two rows, `database` = `consent`, `username` = `consent`, `active` = `t`. |
+| 9 | With a schedule of each minute: `succeeded`, `return_message` = `1 row`. The expired `user_sessions` row was deleted, and its audit row had `end_reason` = `expired`. |
+| Rollback | Each `cron.unschedule` returned `t`. Then a Liquibase rollback of the new changeset removed the two functions. |
+
 ## Results
 
 | Check | Dev | Staging | Prod |
 | --- | --- | --- | --- |
 | 3. Functions | | | |
-| 4. `pg_cron` flag, extension, database | | | |
-| 5. `cron` schema usage | | | |
+| 4. `pg_cron` flag and extension | | | |
+| 5. `cron` privileges of `consent` | | | |
 | 6. Existing jobs | | | |
 | 7–8. Jobs made | | | |
 | 9. Hourly run succeeded | | | |

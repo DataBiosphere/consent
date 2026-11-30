@@ -23,8 +23,8 @@
       hourly purge closes the row of each expired session, so open rows do not collect.
       To change the retention period, replace this function in a new changeset.
 
-      Each function returns the number of rows that it deleted. pg_cron records the
-      result in cron.job_run_details.return_message.
+      Each function returns the number of rows that it deleted, for a call by hand.
+      pg_cron does not record that number: cron.job_run_details.return_message is '1 row'.
     -->
     <sql splitStatements="false">
       CREATE OR REPLACE FUNCTION purge_expired_user_sessions() RETURNS integer AS $$
