@@ -185,6 +185,54 @@ class BoundedUploadJettyTest {
         response.body());
   }
 
+  @Test
+  void testAnUploadOfTooManyPartsIsRefusedAndLeavesNoTemporaryFile() throws Exception {
+    String part = "--b\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\nx\r\n";
+    byte[] body = (part.repeat(1001) + "--b--\r\n").getBytes(StandardCharsets.US_ASCII);
+
+    HttpResponse<String> response = sendChunked("upload", body);
+
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), response.statusCode());
+    assertEquals(
+        "{\"message\":\"Uploads must have no more than 1000 parts\",\"code\":413}",
+        response.body());
+    assertEquals(List.of(), temporaryFiles());
+  }
+
+  @Test
+  void testAnUploadWithAnOversizePartHeaderIsRefused() throws Exception {
+    byte[] body =
+        ("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.csv\"\r\nX-Pad: "
+                + "x".repeat(16 * 1024)
+                + "\r\n\r\na\r\n--b--\r\n")
+            .getBytes(StandardCharsets.US_ASCII);
+
+    HttpResponse<String> response = sendChunked("upload", body);
+
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), response.statusCode());
+    assertEquals(
+        "{\"message\":\"Upload part headers must be no larger than 16384 bytes\",\"code\":413}",
+        response.body());
+  }
+
+  // Mimepull allocates without end while it waits for this padding to end, so it never sees it.
+  @Test
+  void testAnUploadWithLongPaddingAfterABoundaryIsRefused() throws Exception {
+    byte[] body =
+        ("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.csv\"\r\n\r\na\r\n--b"
+                + " ".repeat(9_300)
+                + "\r\n\r\nb\r\n--b--\r\n")
+            .getBytes(StandardCharsets.US_ASCII);
+
+    HttpResponse<String> response = sendChunked("upload", body);
+
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), response.statusCode());
+    assertEquals(
+        "{\"message\":\"Upload boundaries must be followed by no more than 1000 spaces or tabs\","
+            + "\"code\":413}",
+        response.body());
+  }
+
   /** A multipart body with one file part of the given size. */
   static byte[] multipart(int fileBytes) {
     byte[] head =
