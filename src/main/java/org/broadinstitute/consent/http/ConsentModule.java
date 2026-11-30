@@ -51,6 +51,7 @@ import org.broadinstitute.consent.http.matching.DataUseMatcherV4;
 import org.broadinstitute.consent.http.matching.DataUseMatcherV5;
 import org.broadinstitute.consent.http.matching.DataUseUtil;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.dto.registration.RegistrationRequestMapper;
 import org.broadinstitute.consent.http.models.support.TicketFactory;
 import org.broadinstitute.consent.http.service.AcknowledgementService;
@@ -447,9 +448,21 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
       DatasetServiceDAO datasetServiceDAO,
       RestClient esClient,
       ElasticSearchConfiguration elasticSearchConfiguration,
-      OntologyService ontologyService) {
+      OntologyService ontologyService,
+      AssetDataUse assetDataUse) {
     return new ElasticSearchService(
-        jdbi, datasetServiceDAO, esClient, elasticSearchConfiguration, ontologyService);
+        jdbi,
+        datasetServiceDAO,
+        esClient,
+        elasticSearchConfiguration,
+        ontologyService,
+        assetDataUse);
+  }
+
+  @Provides
+  @Singleton
+  private AssetDataUse providesAssetDataUse(TranslationUtil translationUtil) {
+    return new AssetDataUse(translationUtil);
   }
 
   @Provides

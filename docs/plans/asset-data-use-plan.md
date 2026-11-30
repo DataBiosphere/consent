@@ -115,7 +115,7 @@ Rules for the module:
 - Unknown keys in an entry stay, in their order. No input is changed.
 - `stored` never contains `dataUseSummary`. `withSummaries` removes any stored summary before it adds a fresh one.
 - A missing `dataUse` or `accessManagement` is valid. On update, an entry whose access management and data use pair is already stored is not re-checked; each stored pair excuses one sent entry, matched by pair rather than identity. `violations` never throws. It returns messages such as `models[2].accessManagement: must be one of open, controlled, external`.
-- A malformed stored `dataUse` gets no summary and a `logWarn`. An ontology database error propagates, as it does for datasets.
+- A malformed stored `dataUse` gets no summary and a `logWarn`. The module catches no translation error. An ontology database error behaves as it does for datasets: `TranslationUtil` logs it and the summary has no DS term.
 - `withSummaries` memoises within one call, so identical `dataUse` values cost one ontology lookup.
 - Other asset types can use the module later. To add a type, add its key to the list of asset types that the module handles. The callers do not change. Each new type still needs its own UI work, and Biospecimen first needs a decision on its free-text `optionalDataUse` field.
 
@@ -155,5 +155,5 @@ The team must answer questions 1 and 2 before ticket 5 starts.
 
 1. **Existing `Workspace.access` values.** Do we map them to the enum, show them read-only, or drop them? Free text cannot map to the enum without a manual review.
 2. **Secondary terms for models.** The `DataUse` object includes `aiLlmUse`. Product must confirm which secondary terms make sense for a model and for a workspace.
-3. **Index mapping.** Consent code does not set an explicit mapping for the `dataset` index. If the index is dynamic, the new fields need no change. If not, ticket 3 must update the mapping and run a reindex.
-4. **Index size.** Each dataset document repeats its study's assets. A study with many datasets and many models stores each summary many times. The extra size is small, but we must confirm it on a large study.
+3. **Index mapping.** Resolved in ticket 3 (DT-4300). Consent code sets no mapping for the `dataset` index, and the index uses dynamic mapping (see `elasticsearch-to-postgresql-plan.md`). `study.assets.models` and `study.assets.workspaces` are already dynamic maps, so `dataUseSummary` needs no mapping change. A normal reindex adds the field.
+4. **Index size.** Estimated in ticket 3 (DT-4300), not measured on real data. One summary is about 150 to 400 bytes of JSON; a disease restriction with long ontology labels is at the top of that range. Each dataset document repeats its study's assets, so one study adds about entries × 250 bytes to each of its dataset documents. For example, 50 models in a study with 100 datasets add about 12 KB to each document and about 1.2 MB in total. `toStudyTerm` runs once for each dataset, and the memo lasts for one call, so a study with many datasets translates the same summary once for each dataset. Only disease restrictions query the database; the other terms are fixed strings. Measure the index size before and after the first reindex in staging.
