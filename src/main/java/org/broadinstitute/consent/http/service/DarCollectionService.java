@@ -891,7 +891,14 @@ public class DarCollectionService implements ConsentLogger {
     if (!user.getUserId().equals(collection.getCreateUserId())) {
       throw new NotFoundException();
     }
-    Collection<DataAccessRequest> dars = collection.getDars().values();
+    // Read the DARs again under the collection lock: the caller's copy was read before it, and a
+    // resubmit that committed while this request waited has turned them back into drafts.
+    DarCollection locked =
+        darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId());
+    if (locked == null) {
+      throw new NotFoundException();
+    }
+    Collection<DataAccessRequest> dars = locked.getDars().values();
     // A resubmitted collection holds only drafts, which the researcher deletes rather than cancels.
     if (dars.stream().allMatch(DataAccessRequest::getDraft)) {
       throw new BadRequestException(DRAFT_COLLECTION_CANCEL_ERROR);

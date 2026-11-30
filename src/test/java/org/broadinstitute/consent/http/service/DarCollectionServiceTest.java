@@ -493,6 +493,8 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     user.setUserId(1);
     collection.setCreateUserId(user.getUserId());
 
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
     BadRequestException exception =
         assertThrows(
             BadRequestException.class,
@@ -500,6 +502,31 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     assertEquals(DarCollectionService.DRAFT_COLLECTION_CANCEL_ERROR, exception.getMessage());
     verify(dataAccessRequestDAO, never()).cancelByReferenceIds(any());
     verifyNoInteractions(darCollectionSummaryDAO, electionDAO);
+  }
+
+  /**
+   * The caller read the collection before the lock. A resubmit that committed while the cancel
+   * waited turned its DARs back into drafts, so the check reads them again under the lock and
+   * cancels nothing.
+   */
+  @Test
+  void testCancelDarCollectionAsResearcherReadsTheDarsUnderTheLock() {
+    Set<Dataset> datasets = new HashSet<>();
+    DarCollection stale = generateMockDarCollection(datasets);
+    stale.getDars().values().forEach(d -> d.setSubmissionDate(new Timestamp(1_000L)));
+    DarCollection resubmitted = generateMockDarCollection(datasets);
+    User user = new User();
+    user.setUserId(1);
+    stale.setCreateUserId(user.getUserId());
+    when(darCollectionDAO.findDARCollectionByCollectionId(stale.getDarCollectionId()))
+        .thenReturn(resubmitted);
+
+    BadRequestException exception =
+        assertThrows(
+            BadRequestException.class,
+            () -> service.cancelDarCollectionByRole(user, stale, UserRoles.RESEARCHER));
+    assertEquals(DarCollectionService.DRAFT_COLLECTION_CANCEL_ERROR, exception.getMessage());
+    verify(dataAccessRequestDAO, never()).cancelByReferenceIds(any());
   }
 
   /**
@@ -533,6 +560,8 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     user.setUserId(1);
     collection.setCreateUserId(user.getUserId());
 
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
     BadRequestException exception =
         assertThrows(
             BadRequestException.class,
@@ -578,6 +607,8 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     User user = new User();
     user.setUserId(1);
     collection.setCreateUserId(user.getUserId());
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
     assertThrows(
         BadRequestException.class,
         () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
@@ -653,6 +684,8 @@ class DarCollectionServiceTest extends AbstractTestHelper {
             collection.getDarCollectionId()))
         .thenReturn(new DarCollectionSummary());
 
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
     assertThrows(
         BadRequestException.class,
         () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
@@ -747,6 +780,8 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     User user = new User();
     user.setUserId(1);
     collection.setCreateUserId(user.getUserId());
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
     assertThrows(
         BadRequestException.class,
         () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
