@@ -126,7 +126,8 @@ This keeps names and email addresses in the responses of the pages that show the
   endpoint is a server decision (DT-3849).
 
 The table controls the fields that a response returns, not the fields that the `search` text
-matches. The `library` search matches `study.piName` and `study.dataCustodianEmail` (section 2), so
+matches, except for a row seen only through the submitted DAR grant, whose search matches only the
+`dataUse` fields (section 2). The `library` search matches `study.piName` and `study.dataCustodianEmail` (section 2), so
 a caller can test whether a name or an email belongs to a dataset from the results, as today. The
 Studies tab shows both fields today. Slice 3 and DT-3844 decide the search fields of each scope.
 
