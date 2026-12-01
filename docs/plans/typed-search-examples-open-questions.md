@@ -35,7 +35,7 @@ to a user who:
 | Is a Member of the DAC of a dataset of the study, for the datasets of that DAC | The study scope and the two dataset scopes (the study page, DAR review); not the library |
 | Created the study, or is one of its data custodians (the email equals a custodian email after trimming, with regard to case) | Each scope |
 | Created the dataset | Each scope, for that dataset only; the study row, the study page header, and the asset rows stay hidden |
-| Is the researcher of a submitted DAR that has the dataset (not a draft or a canceled DAR: the draft endpoint accepts any dataset id) | The two dataset scopes only (the DAR pages, the DUC addendum of a submitted DAR) |
+| Is the researcher of a submitted DAR that has the dataset (not a draft or a canceled DAR: the draft endpoint accepts any dataset id) | The two dataset scopes with the `dataUse` projection only (the DAR pages, the DUC addendum of a submitted DAR); `detail` gets 404 |
 
 The submitted-DAR grant cannot be self-issued. A DAR can name only datasets that its researcher can
 see in the Data Library when it is submitted: `DataAccessRequestService.validateDar` answers 404,
@@ -118,14 +118,16 @@ The DAR review page asks for the datasets of a DAR. Dataset 105 is in study 42.
 | Rana | **404** for the whole request (a change: 200 today) |
 | Carl | 200, both rows |
 | Ravi | 200, both rows: Ravi created dataset 105 |
-| Dora | 200, both rows: the submitted DAR grant (a draft DAR on dataset 105 gives no grant) |
+| Dora | 200, both rows: the submitted DAR grant, with the default `dataUse` projection (a draft DAR on dataset 105 gives no grant) |
 | Cleo | 200, both rows: the Chairperson role |
 | Mo | 200, both rows: the DAC Member grant |
 | Max | **404** (a change: 200 today) |
 
 The server checks each id before it runs the query. It does not drop an id that the user cannot
 see: a smaller result would hide the failure from the page. The `datasetIdentifiers` scope (the
-dataset page) works the same way.
+dataset page) works the same way, except for Dora: the dataset page asks for the `detail`
+projection, which the submitted DAR grant does not cover, so Dora gets 404 for dataset 105 there.
+The PI name and custodian emails of `detail` stay with the other grants.
 
 ### 1.4 The approved rule
 
