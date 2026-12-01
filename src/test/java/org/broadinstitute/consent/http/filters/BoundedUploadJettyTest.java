@@ -77,6 +77,17 @@ class BoundedUploadJettyTest {
     }
 
     @POST
+    @Path("field")
+    @UploadSizeLimited(maxBytes = 20_000_000)
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    public Response field(
+        @FormDataParam("dataset") String dataset, @FormDataParam("file") InputStream file)
+        throws IOException {
+      long fileBytes = file.transferTo(java.io.OutputStream.nullOutputStream());
+      return Response.ok(dataset.length() + "," + fileBytes).build();
+    }
+
+    @POST
     @Path("binary")
     @UploadSizeLimited
     @Consumes("application/binary")
@@ -183,6 +194,81 @@ class BoundedUploadJettyTest {
     assertEquals(
         "{\"message\":\"The multipart boundary is missing or invalid\",\"code\":400}",
         response.body());
+  }
+
+  @Test
+  void testAnUploadOfTooManyPartsIsRefusedAndLeavesNoTemporaryFile() throws Exception {
+    String part = "--b\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\nx\r\n";
+    byte[] body = (part.repeat(1001) + "--b--\r\n").getBytes(StandardCharsets.US_ASCII);
+
+    HttpResponse<String> response = sendChunked("upload", body);
+
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), response.statusCode());
+    assertEquals(
+        "{\"message\":\"Uploads must have no more than 1000 parts\",\"code\":413}",
+        response.body());
+    assertEquals(List.of(), temporaryFiles());
+  }
+
+  @Test
+  void testAnUploadWithAnOversizePartHeaderIsRefused() throws Exception {
+    byte[] body =
+        ("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.csv\"\r\nX-Pad: "
+                + "x".repeat(16 * 1024)
+                + "\r\n\r\na\r\n--b--\r\n")
+            .getBytes(StandardCharsets.US_ASCII);
+
+    HttpResponse<String> response = sendChunked("upload", body);
+
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), response.statusCode());
+    assertEquals(
+        "{\"message\":\"Upload part headers must be no larger than 16384 bytes\",\"code\":413}",
+        response.body());
+  }
+
+  // Mimepull allocates without end while it waits for this padding to end, so it never sees it.
+  @Test
+  void testAnUploadWithLongPaddingAfterABoundaryIsRefused() throws Exception {
+    byte[] body =
+        ("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.csv\"\r\n\r\na\r\n--b"
+                + " ".repeat(9_300)
+                + "\r\n\r\nb\r\n--b--\r\n")
+            .getBytes(StandardCharsets.US_ASCII);
+
+    HttpResponse<String> response = sendChunked("upload", body);
+
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), response.statusCode());
+    assertEquals(
+        "{\"message\":\"Upload boundaries must be followed by no more than 1000 spaces or tabs\","
+            + "\"code\":413}",
+        response.body());
+  }
+
+  @Test
+  void testAFormFieldPastItsLimitIsRefusedButAFileMayBeLarger() throws Exception {
+    String file = "x".repeat(17 * 1024 * 1024);
+
+    HttpResponse<String> large = sendChunked("field", withDataset("{}", file));
+    HttpResponse<String> refused =
+        sendChunked("field", withDataset("x".repeat(16 * 1024 * 1024 + 3), "a"));
+
+    assertEquals(Response.Status.OK.getStatusCode(), large.statusCode());
+    assertEquals("2," + file.length(), large.body());
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), refused.statusCode());
+    assertEquals(
+        "{\"message\":\"Upload form fields must be no larger than 16777216 bytes\","
+            + "\"code\":413}",
+        refused.body());
+    assertEquals(List.of(), temporaryFiles());
+  }
+
+  private static byte[] withDataset(String dataset, String file) {
+    return ("--b\r\nContent-Disposition: form-data; name=\"dataset\"\r\n\r\n"
+            + dataset
+            + "\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.csv\"\r\n\r\n"
+            + file
+            + "\r\n--b--\r\n")
+        .getBytes(StandardCharsets.US_ASCII);
   }
 
   /** A multipart body with one file part of the given size. */

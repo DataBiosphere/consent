@@ -6,7 +6,9 @@ import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.io.InputStream;
 import java.math.BigDecimal;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.broadinstitute.consent.http.mappers.TemplateTooLargeExceptionMapper;
 import org.broadinstitute.consent.http.models.Error;
@@ -20,7 +22,8 @@ import org.broadinstitute.consent.http.util.ContentLength;
  * <p>Two guards, as for templates ({@link TemplateSizeLimitFilter}): a {@code Content-Length} past
  * the limit is refused before a byte is read, and the entity stream is bounded, so a chunked body,
  * or one whose length understates it, stops at the limit. Either way the client gets a 413, from
- * {@code RequestTooLargeExceptionMapper} when the read was stopped.
+ * {@code RequestTooLargeExceptionMapper} when the read was stopped. A multipart body is also held
+ * to {@link MultipartLimits} as it is read.
  */
 public class UploadSizeLimitFilter implements ContainerRequestFilter {
 
@@ -28,10 +31,18 @@ public class UploadSizeLimitFilter implements ContainerRequestFilter {
       Pattern.compile("[0-9A-Za-z'()+_,\\-./:=? ]{0,69}[0-9A-Za-z'()+_,\\-./:=?]");
 
   private final long maxBytes;
+  private final MultipartLimits multipartLimits;
+  private final Set<String> fieldNames;
   private final String message;
 
   UploadSizeLimitFilter(long maxBytes) {
+    this(maxBytes, MultipartLimits.DEFAULT, Set.of());
+  }
+
+  UploadSizeLimitFilter(long maxBytes, MultipartLimits multipartLimits, Set<String> fieldNames) {
     this.maxBytes = maxBytes;
+    this.multipartLimits = multipartLimits;
+    this.fieldNames = fieldNames;
     this.message =
         "Request is too large. Max size is: %s MB"
             .formatted(BigDecimal.valueOf(maxBytes, 6).stripTrailingZeros().toPlainString());
@@ -48,8 +59,9 @@ public class UploadSizeLimitFilter implements ContainerRequestFilter {
       requestContext.abortWith(TemplateTooLargeExceptionMapper.tooLarge(message));
       return;
     }
+    String boundary;
     try {
-      boundary(requestContext.getMediaType());
+      boundary = boundary(requestContext.getMediaType());
     } catch (BadRequestException e) {
       requestContext.abortWith(
           Response.status(Response.Status.BAD_REQUEST)
@@ -58,8 +70,12 @@ public class UploadSizeLimitFilter implements ContainerRequestFilter {
               .build());
       return;
     }
+    InputStream bounded =
+        new BoundedEntityStream(requestContext.getEntityStream(), maxBytes, message);
     requestContext.setEntityStream(
-        new BoundedEntityStream(requestContext.getEntityStream(), maxBytes, message));
+        boundary == null
+            ? bounded
+            : new MultipartLimitStream(bounded, multipartLimits, boundary, fieldNames));
   }
 
   /**
