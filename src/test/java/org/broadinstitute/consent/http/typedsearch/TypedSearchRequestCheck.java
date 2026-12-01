@@ -39,6 +39,22 @@ final class TypedSearchRequestCheck {
   static void checkRequest(
       JsonNode request, Set<String> roles, List<String> shape, List<String> access)
       throws Exception {
+    checkRequest(request, roles, null, shape, access);
+  }
+
+  /**
+   * Checks a request as {@link #checkRequest(JsonNode, Set, List, List)} for a user who chairs
+   * {@code chairDacIds}. Roles are per DAC, so {@code dacTable} needs a Chairperson of one of the
+   * requested DACs, or an Admin (registry section 5). Null means the DACs are not known, and the
+   * role decides alone.
+   */
+  static void checkRequest(
+      JsonNode request,
+      Set<String> roles,
+      Set<String> chairDacIds,
+      List<String> shape,
+      List<String> access)
+      throws Exception {
     String viewName = request.path("view").asText();
     JsonNode view = TypedSearchFixtures.registry().get(viewName);
     if (view == null) {
@@ -83,8 +99,10 @@ final class TypedSearchRequestCheck {
     if (request.has("sort")) {
       JsonNode sort = request.get("sort");
       fields(sort, Set.of("key", "order"), Set.of("key"), "sort", shape);
-      if (!strings(asset != null ? asset.get("sorts") : view.get("sorts"))
-          .contains(sort.path("key").asText())) {
+      // A sort without a key reports that once, not as an unknown key as well.
+      if (sort.has("key")
+          && !strings(asset != null ? asset.get("sorts") : view.get("sorts"))
+              .contains(sort.path("key").asText())) {
         shape.add("unknown sort key: " + sort.path("key").asText());
       }
       if (sort.has("order") && !Set.of("asc", "desc").contains(sort.get("order").asText())) {
@@ -109,7 +127,7 @@ final class TypedSearchRequestCheck {
       }
     }
     if (scope != null && view.has("scopeProjections")) {
-      String projection = projection(request, view, scope, roles);
+      String projection = projection(request, view, scope, roles, chairDacIds);
       JsonNode rule = view.path("scopeProjections").get(scope);
       if (rule == null) {
         throw new IllegalStateException(
@@ -121,6 +139,10 @@ final class TypedSearchRequestCheck {
       Set<String> projectionRoles = strings(view.path("projectionRoles").get(projection));
       if (!projectionRoles.isEmpty() && projectionRoles.stream().noneMatch(roles::contains)) {
         shape.add("roles " + roles + " cannot use projection " + projection);
+      } else if ("dacTable".equals(projection)
+          && !roles.contains("ADMIN")
+          && !TypedSearchFixtures.chairsARequestedDac(request, scope, chairDacIds)) {
+        shape.add("dacTable needs a DAC that the user chairs");
       }
       if (strings(view.get("singleIdProjections")).contains(projection)
           && request.path("scope").path(scope).size() != 1) {
@@ -259,7 +281,7 @@ final class TypedSearchRequestCheck {
     for (JsonNode facet : facets) {
       String key = facet.path("key").asText();
       fields(facet, Set.of("key", "size"), Set.of("key"), "facet " + key, shape);
-      if (!keys.contains(key)) {
+      if (facet.has("key") && !keys.contains(key)) {
         shape.add("unknown facet key: " + key);
       }
       if (!seen.add(key)) {

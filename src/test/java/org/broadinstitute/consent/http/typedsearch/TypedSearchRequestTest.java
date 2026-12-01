@@ -31,7 +31,11 @@ class TypedSearchRequestTest {
     List<String> shape = new ArrayList<>();
     List<String> access = new ArrayList<>();
     TypedSearchRequestCheck.checkRequest(
-        fixture.get("request"), TypedSearchFixtures.roles(fixture), shape, access);
+        fixture.get("request"),
+        TypedSearchFixtures.roles(fixture),
+        TypedSearchFixtures.chairDacIds(fixture),
+        shape,
+        access);
 
     if (!access.isEmpty()) {
       assertEquals(403, status, name + ": a scope the roles cannot use gets 403 before any 400");
