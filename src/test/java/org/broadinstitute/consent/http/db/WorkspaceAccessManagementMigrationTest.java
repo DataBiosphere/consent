@@ -156,6 +156,23 @@ class WorkspaceAccessManagementMigrationTest extends DAOTestHelper {
     assertWorkspaces(studyId, "[{\"access\": \"open\", \"accessManagement\": \"open\"}]");
   }
 
+  /**
+   * study_property.value is text, so a `workspaces` row can hold something that is not JSON at all.
+   * A cast on it would fail the whole migration, so such a row must be skipped.
+   */
+  @Test
+  void testSkipsMalformedWorkspacesValues() throws Exception {
+    Integer emptyStudyId = insertStudyWithWorkspaces("");
+    Integer brokenStudyId = insertStudyWithWorkspaces("[{\"access\": \"open\"");
+    Integer studyId = insertStudyWithWorkspaces("[{\"access\": \"open\"}]");
+
+    runMigration();
+
+    assertEquals("", property(emptyStudyId, StudyAssets.WORKSPACES));
+    assertEquals("[{\"access\": \"open\"", property(brokenStudyId, StudyAssets.WORKSPACES));
+    assertWorkspaces(studyId, "[{\"access\": \"open\", \"accessManagement\": \"open\"}]");
+  }
+
   @Test
   void testIsIdempotent() throws Exception {
     Integer studyId = insertStudyWithWorkspaces("[{\"access\": \"open\"}]");

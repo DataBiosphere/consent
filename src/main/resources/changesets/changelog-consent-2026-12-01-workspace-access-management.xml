@@ -33,6 +33,11 @@
     `workspaces` value that is not an array raises in jsonb_array_elements. Either would fail the
     whole migration. MATERIALIZED, because Postgres 12 and later inline a plain CTE.
 
+    The array check is IS JSON ARRAY (Postgres 16 and later), not a cast. study_property.value is
+    text, so a `workspaces` row can hold an empty string or broken JSON, and a cast on that would
+    also fail the whole migration. IS JSON accepts the escape \u0000, which jsonb rejects, so that
+    row is filtered out by its own check first.
+
     Only rows whose JSON changes are written. A row with nothing to copy keeps its stored text,
     and an empty array aggregates to null, which the inequality skips. The SQL has no question
     mark, which Jdbi reads as a parameter in the migration test, and no left angle bracket, which
@@ -49,7 +54,7 @@
       array_rows AS MATERIALIZED (
         SELECT w.study_property_id, w.value::jsonb AS old_value
         FROM workspace_rows w
-        WHERE jsonb_typeof(w.value::jsonb) = 'array'
+        WHERE w.value IS JSON ARRAY
       ),
       migrated AS MATERIALIZED (
         SELECT a.study_property_id, a.old_value,
