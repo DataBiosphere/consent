@@ -45,6 +45,8 @@ import org.broadinstitute.consent.http.cloudstore.GCSService;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
+import org.broadinstitute.consent.http.matching.TranslationUtil;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.AuthUser;
 import org.broadinstitute.consent.http.models.DataUse;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
@@ -111,7 +113,8 @@ class DatasetResourceTest extends AbstractTestHelper {
             elasticSearchService,
             tdrService,
             gcsService,
-            new ObjectMapper());
+            new ObjectMapper(),
+            new AssetDataUse(mock(TranslationUtil.class)));
   }
 
   @Test

@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.service.studytemplate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -12,6 +13,8 @@ import jakarta.ws.rs.core.Response;
 import java.io.InputStream;
 import java.util.List;
 import org.broadinstitute.consent.http.cloudstore.GCSService;
+import org.broadinstitute.consent.http.matching.TranslationUtil;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.AuthUser;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DraftInterface;
@@ -80,7 +83,8 @@ class StudyDatasetTemplateRegistrationContractTest {
             elasticSearchService,
             tdrService,
             gcsService,
-            objectMapper);
+            objectMapper,
+            new AssetDataUse(mock(TranslationUtil.class)));
 
     try (Response response =
         registrationResource.createDatasetRegistration(duosUser, null, document)) {

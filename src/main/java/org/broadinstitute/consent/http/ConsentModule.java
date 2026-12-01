@@ -700,8 +700,9 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
-  private StudyAssetService providesStudyAssetService(DatasetService datasetService) {
-    return new StudyAssetService(datasetService);
+  private StudyAssetService providesStudyAssetService(
+      DatasetService datasetService, AssetDataUse assetDataUse) {
+    return new StudyAssetService(datasetService, assetDataUse);
   }
 
   @Provides

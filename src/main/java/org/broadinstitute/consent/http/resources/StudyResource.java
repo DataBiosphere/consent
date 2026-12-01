@@ -37,6 +37,7 @@ import java.util.Objects;
 import org.apache.commons.validator.routines.EmailValidator;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.filters.UploadSizeLimited;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DuosUser;
 import org.broadinstitute.consent.http.models.Study;
@@ -66,12 +67,16 @@ public class StudyResource extends Resource {
   private final DatasetRegistrationService datasetRegistrationService;
   private final ObjectMapper objectMapper = RegistrationRequestMapper.requestObjectMapper();
   private final StudyUpdateRequestValidator studyUpdateRequestValidator;
+  private final DatasetRegistrationSchemaV1Builder registrationSchemaBuilder;
 
   @Inject
   public StudyResource(
-      DatasetService datasetService, DatasetRegistrationService datasetRegistrationService) {
+      DatasetService datasetService,
+      DatasetRegistrationService datasetRegistrationService,
+      AssetDataUse assetDataUse) {
     this.datasetService = datasetService;
     this.datasetRegistrationService = datasetRegistrationService;
+    this.registrationSchemaBuilder = new DatasetRegistrationSchemaV1Builder(assetDataUse);
     this.studyUpdateRequestValidator = new StudyUpdateRequestValidator(datasetService);
   }
 
@@ -297,8 +302,7 @@ public class StudyResource extends Resource {
       User user = duosUser.getUser();
       Study study = datasetService.findStudyByIdForRead(user, studyId);
       List<Dataset> datasets = datasetService.findStudyDatasets(user, study);
-      DatasetRegistrationSchemaV1 registration =
-          new DatasetRegistrationSchemaV1Builder().build(study, datasets);
+      DatasetRegistrationSchemaV1 registration = registrationSchemaBuilder.build(study, datasets);
       String entity = GsonUtil.getRegistrationInstance().toJson(registration);
       return Response.ok().entity(entity).build();
     } catch (Exception e) {
