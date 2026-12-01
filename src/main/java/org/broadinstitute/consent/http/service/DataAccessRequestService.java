@@ -297,8 +297,7 @@ public class DataAccessRequestService implements ConsentLogger {
                           .insertDarCollection(
                               "DAR-"
                                   + counterService.getNextDarSequence(transactionDAOs.counterDAO()),
-                              user.getUserId(),
-                              now);
+                              user.getUserId());
               String transactionReferenceId;
               Integer darId;
               if (Objects.nonNull(existingDar)) {

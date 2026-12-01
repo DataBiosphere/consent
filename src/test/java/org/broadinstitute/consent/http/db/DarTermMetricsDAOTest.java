@@ -170,8 +170,7 @@ class DarTermMetricsDAOTest extends DAOTestHelper {
   @Test
   void countsALegacySubmissionSavedAsOneDarPerDatasetOnce() {
     Integer legacy =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), IN_RANGE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     for (int i = 0; i < 3; i++) {
       dar(legacy, IN_RANGE, null, term(ASTHMA, "asthma"));
     }
@@ -196,8 +195,7 @@ class DarTermMetricsDAOTest extends DAOTestHelper {
 
   private String dar(Date submitted, String status, OntologyEntry... terms) {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), submitted);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     return dar(collectionId, submitted, status, terms);
   }
 

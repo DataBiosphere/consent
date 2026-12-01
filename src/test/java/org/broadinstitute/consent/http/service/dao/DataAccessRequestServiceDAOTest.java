@@ -104,6 +104,9 @@ class DataAccessRequestServiceDAOTest extends DAOTestHelper {
     // Within the last minute, not near the epoch.
     long age = System.currentTimeMillis() - targetCollection.getUpdateDate().getTime();
     assertTrue(age >= 0 && age < 60_000, "collection update date is " + age + " ms old");
+    // One transaction writes both rows with NOW(), so the two update dates are equal.
+    assertEquals(
+        updatedDar.getUpdateDate().toInstant(), targetCollection.getUpdateDate().toInstant());
   }
 
   @Test
@@ -347,6 +350,10 @@ class DataAccessRequestServiceDAOTest extends DAOTestHelper {
     DataAccessRequestData stored = dataAccessRequestDAO.findByReferenceId(referenceId).getData();
     assertEquals("new-letter", stored.getCollaborationLetterLocation());
     assertEquals("own-irb", stored.getIrbDocumentLocation());
+    // One transaction writes both rows with NOW(), so the two update dates are equal.
+    DarCollection collection =
+        darCollectionDAO.findDARCollectionByCollectionId(saved.dar().getCollectionId());
+    assertEquals(saved.dar().getUpdateDate().toInstant(), collection.getUpdateDate().toInstant());
   }
 
   @Test
@@ -518,7 +525,7 @@ class DataAccessRequestServiceDAOTest extends DAOTestHelper {
                   Integer collectionId =
                       transactionDAOs
                           .darCollectionDAO()
-                          .insertDarCollection("DAR-ROLLBACK", user.getUserId(), new Date());
+                          .insertDarCollection("DAR-ROLLBACK", user.getUserId());
                   transactionDAOs
                       .dataAccessRequestDAO()
                       .insertDataAccessRequest(
@@ -562,8 +569,7 @@ class DataAccessRequestServiceDAOTest extends DAOTestHelper {
   private DarCollection createDarCollection() {
     User user = createUserWithInstitution();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     Dataset dataset = createDataset();
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), dataset.getDatasetId());

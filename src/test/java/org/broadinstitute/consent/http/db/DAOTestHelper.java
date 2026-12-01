@@ -213,8 +213,7 @@ public class DAOTestHelper extends AbstractTestHelper implements TestExecutionLi
   protected DataAccessRequest createDataAccessRequestV3() {
     User user = createUserWithInstitution();
     String darCode = uniqueDarCode();
-    Integer collection_id =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collection_id = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     for (int i = 0; i < 4; i++) {
       createDataAccessRequest(user.getUserId(), collection_id);
     }

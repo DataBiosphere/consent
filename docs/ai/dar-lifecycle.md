@@ -82,6 +82,9 @@ failure to record is logged and doesn't fail the request.
   `updateDraftToSubmittedForCollection` when submitting an existing draft, or
   `insertDataAccessRequest` when there is no draft. It also syncs `dar_dataset`, snapshots DAAs,
   and flags `requires_so_approval` when needed.
+- `DarCollectionDAO` writes the collection's `create_date` and `update_date` with `NOW()`. A draft
+  edit or document upload (`DataAccessRequestServiceDAO`) writes the DAR's and the collection's
+  `update_date` in one transaction, so the two dates are equal.
 - Every write to `submission_date`: those two and `insertProgressReport` write `NOW()`, and
   `updateDataToDraftByReferenceId`, which resubmit calls, writes `NULL`. No `DataAccessRequestDAO`
   write binds a create, update or submission date from Java, so `submission_date` is on the

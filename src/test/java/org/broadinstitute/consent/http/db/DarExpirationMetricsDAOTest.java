@@ -342,7 +342,7 @@ class DarExpirationMetricsDAOTest extends DAOTestHelper {
   private String createDar(DataAccessRequestData data, Instant submitted, Integer... datasetIds) {
     Date on = Date.from(submitted);
     Integer collectionId =
-        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId(), on);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     String referenceId = UUID.randomUUID().toString();
     dataAccessRequestDAO.insertDataAccessRequest(
         collectionId, referenceId, user.getUserId(), data, "era");

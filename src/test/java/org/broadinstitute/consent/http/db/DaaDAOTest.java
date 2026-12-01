@@ -653,8 +653,7 @@ class DaaDAOTest extends DAOTestHelper {
 
     daaDAO.createDacDaaRelation(dacId1, daa1, userId);
     daaDAO.createDacDaaRelation(dacId2, daa2, userId);
-    Date now = new Date();
-    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId, now);
+    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId);
     Integer darId =
         dataAccessRequestDAO.insertDataAccessRequest(
             darCollectionId,
@@ -676,8 +675,7 @@ class DaaDAOTest extends DAOTestHelper {
 
     daaDAO.createDacDaaRelation(dacId1, daa1, userId);
     daaDAO.createDacDaaRelation(dacId2, daa2, userId);
-    Date now = new Date();
-    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId, now);
+    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId);
     String darUUID = UUID.randomUUID().toString();
     Integer darId =
         dataAccessRequestDAO.insertDataAccessRequest(
@@ -738,8 +736,7 @@ class DaaDAOTest extends DAOTestHelper {
     Dataset dataset2 = createRandomDataset(userDAO.findUserById(userId), dacDAO.findById(dacId2));
     Integer daa1 = daaDAO.createDaa(userId, userId, dacId1);
     Integer daa2 = daaDAO.createDaa(userId, userId, dacId2);
-    Date now = new Date();
-    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId, now);
+    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId);
     String referenceId = UUID.randomUUID().toString();
     Integer darId =
         dataAccessRequestDAO.insertDataAccessRequest(
@@ -777,8 +774,7 @@ class DaaDAOTest extends DAOTestHelper {
     Integer dacId = dacDAO.createDac("dac", randomAlphabetic(5), "", userId);
     Dataset dataset = createRandomDataset(userDAO.findUserById(userId), dacDAO.findById(dacId));
     Integer daaId = daaDAO.createDaa(userId, userId, dacId);
-    Date now = new Date();
-    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId, now);
+    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId);
     Integer parentDarId =
         dataAccessRequestDAO.insertDataAccessRequest(
             darCollectionId,
@@ -818,7 +814,7 @@ class DaaDAOTest extends DAOTestHelper {
     Dataset dataset = createRandomDataset(userDAO.findUserById(userId), dacDAO.findById(dacId));
     Integer daaId = daaDAO.createDaa(userId, userId, dacId);
     Date now = new Date();
-    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId, now);
+    Integer darCollectionId = darCollectionDAO.insertDarCollection("ABC", userId);
 
     String targetReferenceId = UUID.randomUUID().toString();
     Integer targetDarId =
