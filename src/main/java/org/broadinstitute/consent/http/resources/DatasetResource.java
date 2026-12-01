@@ -41,6 +41,7 @@ import org.broadinstitute.consent.http.cloudstore.GCSService;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
 import org.broadinstitute.consent.http.filters.UploadSizeLimited;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.DataUse;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetPatch;
@@ -76,6 +77,7 @@ public class DatasetResource extends Resource {
 
   private final GCSService gcsService;
   private final ObjectMapper objectMapper;
+  private final DatasetRegistrationSchemaV1Builder registrationSchemaBuilder;
   private final StudyRegistrationRequestValidator createValidator =
       new StudyRegistrationRequestValidator();
 
@@ -87,7 +89,8 @@ public class DatasetResource extends Resource {
       ElasticSearchService elasticSearchService,
       TDRService tdrService,
       GCSService gcsService,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      AssetDataUse assetDataUse) {
     this.datasetService = datasetService;
     this.userService = userService;
     this.datasetRegistrationService = datasetRegistrationService;
@@ -95,6 +98,7 @@ public class DatasetResource extends Resource {
     this.elasticSearchService = elasticSearchService;
     this.tdrService = tdrService;
     this.objectMapper = objectMapper;
+    this.registrationSchemaBuilder = new DatasetRegistrationSchemaV1Builder(assetDataUse);
   }
 
   @POST
@@ -132,8 +136,8 @@ public class DatasetResource extends Resource {
           datasetRegistrationService.createDatasetsFromRegistration(request, user, files);
       Integer studyId = datasets.getFirst().getStudyId();
       Study study = datasetService.findStudy(studyId);
-      DatasetRegistrationSchemaV1Builder builder = new DatasetRegistrationSchemaV1Builder();
-      DatasetRegistrationSchemaV1 createdRegistration = builder.build(study, datasets);
+      DatasetRegistrationSchemaV1 createdRegistration =
+          registrationSchemaBuilder.build(study, datasets);
       if (study == null) {
         Exception entityException =
             new UnprocessableEntityException("Study was not found after it was created");
@@ -298,7 +302,7 @@ public class DatasetResource extends Resource {
         throw new NotFoundException("No study exists for dataset identifier: " + datasetIdentifier);
       }
       DatasetRegistrationSchemaV1 registration =
-          new DatasetRegistrationSchemaV1Builder().build(dataset.getStudy(), List.of(dataset));
+          registrationSchemaBuilder.build(dataset.getStudy(), List.of(dataset));
       String entity = GsonUtil.getRegistrationInstance().toJson(registration);
       return Response.ok().entity(entity).build();
     } catch (Exception e) {

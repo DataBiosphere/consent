@@ -2,6 +2,7 @@ package org.broadinstitute.consent.http.models.dataset_registration_v1.builder;
 
 import java.util.List;
 import java.util.Objects;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup;
@@ -79,8 +80,14 @@ public class DatasetRegistrationSchemaV1Builder {
   public static final String externalIdentifier = "externalIdentifier";
   public static final String externalIdentifierType = "externalIdentifierType";
 
+  private final AssetDataUse assetDataUse;
+
+  public DatasetRegistrationSchemaV1Builder(AssetDataUse assetDataUse) {
+    this.assetDataUse = assetDataUse;
+  }
+
   public DatasetRegistrationSchemaV1 build(Study study, List<Dataset> datasets) {
-    DatasetRegistrationSchemaV1 schema = new SchemaFromStudy().build(study);
+    DatasetRegistrationSchemaV1 schema = new SchemaFromStudy(assetDataUse).build(study);
     if (!datasets.isEmpty()) {
       ConsentGroupFromDataset consentGroupFromDataset = new ConsentGroupFromDataset();
       List<ConsentGroup> consentGroups =

@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.StudyAssetIdentifiers;
 import org.broadinstitute.consent.http.models.StudyAssets;
@@ -56,6 +57,11 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 public class SchemaFromStudy {
 
   private final StudyAssets studyAssets = new StudyAssets();
+  private final AssetDataUse assetDataUse;
+
+  public SchemaFromStudy(AssetDataUse assetDataUse) {
+    this.assetDataUse = assetDataUse;
+  }
 
   public DatasetRegistrationSchemaV1 build(Study study) {
     DatasetRegistrationSchemaV1 schemaV1 = new DatasetRegistrationSchemaV1();
@@ -159,14 +165,20 @@ public class SchemaFromStudy {
           AlternativeDataSharingPlanAccessManagement.fromValue(
               alternativeDataSharingPlanAccessManagementVal));
     }
+    // Each model and workspace that has a data use gets its summary, as in the index. A save of
+    // this payload drops the summary again, so only the raw data use is stored.
     schemaV1.setModels(
         StudyAssetIdentifiers.strip(
             StudyAssets.MODELS,
-            studyAssets.findAssetList(study.getProperties(), StudyAssets.MODELS)));
+            assetDataUse.withSummaries(
+                StudyAssets.MODELS,
+                studyAssets.findAssetList(study.getProperties(), StudyAssets.MODELS))));
     schemaV1.setWorkspaces(
         StudyAssetIdentifiers.strip(
             StudyAssets.WORKSPACES,
-            studyAssets.findAssetList(study.getProperties(), StudyAssets.WORKSPACES)));
+            assetDataUse.withSummaries(
+                StudyAssets.WORKSPACES,
+                studyAssets.findAssetList(study.getProperties(), StudyAssets.WORKSPACES))));
     schemaV1.setPresentations(
         studyAssets.findAssetList(study.getProperties(), StudyAssets.PRESENTATIONS));
     schemaV1.setPublications(
@@ -182,7 +194,9 @@ public class SchemaFromStudy {
     schemaV1.setFunding(studyAssets.findAssetList(study.getProperties(), StudyAssets.FUNDING));
     // The deprecated assets object still round-trips every promoted list alongside whatever
     // unpromoted keys remain, so a client editing this payload does not lose them.
-    schemaV1.setAssets(StudyAssetIdentifiers.strip(studyAssets.assemble(study.getProperties())));
+    schemaV1.setAssets(
+        StudyAssetIdentifiers.strip(
+            assetDataUse.withSummaries(studyAssets.assemble(study.getProperties()))));
     schemaV1.setData(findMapPropValue(study.getProperties(), data));
     schemaV1.setExternalIdentifier(findStringPropValue(study.getProperties(), externalIdentifier));
     schemaV1.setExternalIdentifierType(

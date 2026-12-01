@@ -44,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -54,6 +55,7 @@ import java.util.UUID;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.lang3.RandomUtils;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
+import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.AlternativeDataSharingPlanReason;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup.AccessManagement;
@@ -77,7 +79,8 @@ class DatasetRegistrationSchemaV1BuilderTest {
 
   @Test
   void testBuildEmptySchema() {
-    DatasetRegistrationSchemaV1Builder builder = new DatasetRegistrationSchemaV1Builder();
+    DatasetRegistrationSchemaV1Builder builder =
+        new DatasetRegistrationSchemaV1Builder(new AssetDataUse(mock(TranslationUtil.class)));
     Study study = new Study();
     DatasetRegistrationSchemaV1 schemaV1 = builder.build(study, List.of());
     assertNotNull(schemaV1);
@@ -90,7 +93,8 @@ class DatasetRegistrationSchemaV1BuilderTest {
    */
   @Test
   void testBuildSchemaWithNullStudy() {
-    DatasetRegistrationSchemaV1Builder builder = new DatasetRegistrationSchemaV1Builder();
+    DatasetRegistrationSchemaV1Builder builder =
+        new DatasetRegistrationSchemaV1Builder(new AssetDataUse(mock(TranslationUtil.class)));
 
     DatasetRegistrationSchemaV1 schemaV1 = builder.build(null, List.of());
 
@@ -113,14 +117,16 @@ class DatasetRegistrationSchemaV1BuilderTest {
     study.addProperties(planProperty);
 
     DatasetRegistrationSchemaV1 schemaV1 =
-        new DatasetRegistrationSchemaV1Builder().build(study, List.of());
+        new DatasetRegistrationSchemaV1Builder(new AssetDataUse(mock(TranslationUtil.class)))
+            .build(study, List.of());
 
     assertEquals(Boolean.TRUE, schemaV1.getAlternativeDataSharingPlan());
   }
 
   @Test
   void testBuildSchemaWithStudyProps() {
-    DatasetRegistrationSchemaV1Builder builder = new DatasetRegistrationSchemaV1Builder();
+    DatasetRegistrationSchemaV1Builder builder =
+        new DatasetRegistrationSchemaV1Builder(new AssetDataUse(mock(TranslationUtil.class)));
     Study study = createMockStudy();
     addAllStudyProperties(study);
 
@@ -169,7 +175,8 @@ class DatasetRegistrationSchemaV1BuilderTest {
 
   @Test
   void testBuildSchemaWithDatasetProps() {
-    DatasetRegistrationSchemaV1Builder builder = new DatasetRegistrationSchemaV1Builder();
+    DatasetRegistrationSchemaV1Builder builder =
+        new DatasetRegistrationSchemaV1Builder(new AssetDataUse(mock(TranslationUtil.class)));
     Study study = createMockStudy();
     Dataset dataset = createMockDataset();
     addAllDatasetProperties(dataset);
@@ -191,7 +198,8 @@ class DatasetRegistrationSchemaV1BuilderTest {
 
   @Test
   void testBuildSchemaWithDataUse() {
-    DatasetRegistrationSchemaV1Builder builder = new DatasetRegistrationSchemaV1Builder();
+    DatasetRegistrationSchemaV1Builder builder =
+        new DatasetRegistrationSchemaV1Builder(new AssetDataUse(mock(TranslationUtil.class)));
     Study study = createMockStudy();
     Dataset dataset = createMockDataset();
     DataUse dataUse =
@@ -238,7 +246,8 @@ class DatasetRegistrationSchemaV1BuilderTest {
 
   @Test
   void testBuildSchemaWithDatasetPropWithNullSchema() {
-    DatasetRegistrationSchemaV1Builder builder = new DatasetRegistrationSchemaV1Builder();
+    DatasetRegistrationSchemaV1Builder builder =
+        new DatasetRegistrationSchemaV1Builder(new AssetDataUse(mock(TranslationUtil.class)));
     Study study = createMockStudy();
     Dataset dataset = createMockDataset();
     DatasetProperty prop = new DatasetProperty();
