@@ -209,15 +209,22 @@ that does not exist adds no rows. A Member gets `dataUse` by default, and a 400 
 
 Roles are per DAC, and the page sends the DAC of each role of the user, Member DACs included
 (`DACDatasets.tsx`). So `dacTable` applies to each row: a user who chairs DAC 3 and is a Member of
-DAC 8 gets the `dacTable` fields for the rows of DAC 3, and the `dataUse` fields for the rows of
-DAC 8, without the names and email addresses:
+DAC 8 gets all the `dacTable` fields for the rows of DAC 3. For the rows of DAC 8 they get the
+`dacTable` fields without the personal ones (`createUserDisplayName`, `submitter.displayName`,
+`dac.dacEmail`, `study.piName`, `study.dataCustodianEmail`, `study.dataSubmitterEmail`; registry
+section 5), so the page search still finds the row by its name, identifier and study name:
 
 ```json
 {
   "datasetId": 801,
+  "datasetIdentifier": "DUOS-000801",
+  "datasetName": "Other Cohort",
   "dacId": 8,
-  "dac": { "dacId": 8, "dacName": "Other DAC" },
-  "dataUse": { "primary": [ { "code": "GRU", "description": "General research use" } ], "secondary": [] }
+  "dac": { "dacName": "Other DAC" },
+  "dacApproval": true,
+  "deletable": false,
+  "dataUse": { "primary": [ { "code": "GRU", "description": "General research use" } ], "secondary": [] },
+  "study": { "studyId": 9, "studyName": "Other Study", "dataTypes": ["WES"] }
 }
 ```
 
@@ -267,8 +274,10 @@ The datasets of a data access request, by id.
 The response has the shape of example 1.6. Each id must be a dataset that the user can see
 (contract section 3, Q6): a Researcher sees a dataset of a study that is not public if the dataset
 is in a submitted DAR of the user, with the `dataUse` projection only, and a Member of the DAC of
-the dataset sees it too. An id that does not exist, or that the user cannot see, gets 404 for the
-whole request (Q13). More than 10,000 ids get a 400; the caller sends them in batches of 10,000
+the dataset sees it too. A row seen only through the submitted DAR is searched, filtered, faceted
+and sorted only on its `dataUse` fields (registry section 3), so a facet or a sort shows nothing
+else of it. An id that does not exist, or that the user cannot see, gets 404 for the whole request
+(Q13). More than 10,000 ids get a 400; the caller sends them in batches of 10,000
 (contract section 6).
 
 ### 1.8 Dataset page
