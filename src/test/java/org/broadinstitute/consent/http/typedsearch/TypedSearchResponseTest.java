@@ -46,6 +46,7 @@ class TypedSearchResponseTest {
     TypedSearchResponseCheck.checkBody(
         fixture.get("request"),
         TypedSearchFixtures.roles(fixture),
+        TypedSearchFixtures.chairDacIds(fixture),
         fixture.path("response").get("body"),
         errors);
     assertEquals(List.of(), errors, name);
@@ -212,6 +213,60 @@ class TypedSearchResponseTest {
         TypedSearchFixtures.MAPPER.readTree(body.replace('\'', '"')),
         errors);
     assertEquals(List.of(), errors, body);
+  }
+
+  private static final String DAC_TABLE =
+      "{'view':'datasets','scope':{'dacIds':[3,8]},'projection':'dacTable',"
+          + "'page':{'offset':0,'limit':2}}";
+
+  /** A dacTable row of a DAC that the Chairperson chairs, with the names and email addresses. */
+  private static final String CHAIRED_ROW =
+      "{'datasetId':1,'dacId':3,'dac':{'dacName':'A','dacEmail':'dac@example.org'},"
+          + "'createUserDisplayName':'Dana','dataUse':{'primary':[],'secondary':[]}}";
+
+  /** A row of a DAC where the Chairperson is only a Member: the dataUse fields only. */
+  private static final String MEMBER_ROW =
+      "{'datasetId':2,'dacId':8,'dac':{'dacId':8,'dacName':'B'},"
+          + "'dataUse':{'primary':[],'secondary':[]}}";
+
+  /**
+   * Roles are per DAC: with dacTable, a row of a DAC that the user chairs may have the dacTable
+   * fields, and a row of a DAC where the user is a Member only the dataUse fields. An Admin gets
+   * the dacTable fields in each row.
+   */
+  static Stream<Arguments> dacTableRows() {
+    String chaired = CHAIRED_ROW;
+    String memberWithEmail = CHAIRED_ROW.replace("'dacId':3", "'dacId':8");
+    return Stream.of(
+        Arguments.of(Set.of("CHAIRPERSON"), Set.of("3"), rows(chaired, MEMBER_ROW), List.of()),
+        Arguments.of(Set.of("ADMIN"), Set.of(), rows(chaired, memberWithEmail), List.of()),
+        Arguments.of(
+            Set.of("CHAIRPERSON"),
+            Set.of("3"),
+            rows(chaired, memberWithEmail),
+            List.of("row fields outside the projection")));
+  }
+
+  @ParameterizedTest(name = "{0} chairs {1}: {2}")
+  @MethodSource("dacTableRows")
+  void dacTableAppliesToTheRowsOfTheChairedDacs(
+      Set<String> roles, Set<String> chairDacIds, String results, List<String> errorStarts)
+      throws Exception {
+    List<String> errors = new ArrayList<>();
+    TypedSearchResponseCheck.checkBody(
+        TypedSearchFixtures.MAPPER.readTree(DAC_TABLE.replace('\'', '"')),
+        roles,
+        chairDacIds,
+        TypedSearchFixtures.MAPPER.readTree(
+            "{'view':'datasets','total':2,'page':{'offset':0,'limit':2},'results':"
+                    .replace('\'', '"')
+                + results.replace('\'', '"')
+                + "}"),
+        errors);
+    assertEquals(errorStarts.size(), errors.size(), errors.toString());
+    for (int i = 0; i < errors.size(); i++) {
+      assertTrue(errors.get(i).startsWith(errorStarts.get(i)), errors.toString());
+    }
   }
 
   static Stream<Arguments> validBodies() {

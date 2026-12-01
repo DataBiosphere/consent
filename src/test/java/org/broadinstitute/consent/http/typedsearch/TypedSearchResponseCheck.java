@@ -25,6 +25,21 @@ final class TypedSearchResponseCheck {
 
   /** Adds each rule of the contract that the body breaks to {@code errors}. */
   static void checkBody(JsonNode request, Set<String> roles, JsonNode body, List<String> errors) {
+    checkBody(request, roles, Set.of(), body, errors);
+  }
+
+  /**
+   * Adds each rule of the contract that the body breaks to {@code errors}. {@code chairDacIds} are
+   * the DACs that the user chairs: roles are per DAC, so a {@code dacTable} row of another DAC has
+   * only the {@code dataUse} fields (registry section 5). An Admin gets {@code dacTable} in each
+   * row.
+   */
+  static void checkBody(
+      JsonNode request,
+      Set<String> roles,
+      Set<String> chairDacIds,
+      JsonNode body,
+      List<String> errors) {
     String viewName = request.path("view").asText();
     JsonNode view = TypedSearchFixtures.registry().get(viewName);
     if (view == null || request.path("scope").size() != 1) {
@@ -84,13 +99,22 @@ final class TypedSearchResponseCheck {
         && (results.size() > limit || results.size() > Math.max(0, total.asLong() - offset))) {
       errors.add("results must hold at most limit rows, and at most total minus offset");
     }
-    Set<String> allowed = rowFields(request, view, roles);
+    Set<String> projected = rowFields(request, view, roles);
+    boolean perDac =
+        !view.has("assetTypes")
+            && !roles.contains("ADMIN")
+            && "dacTable"
+                .equals(
+                    projection(request, view, request.path("scope").fieldNames().next(), roles));
+    Set<String> dataUseOnly = strings(view.path("projections").get("dataUse"));
     String assetType = request.path("assetType").asText(null);
     for (JsonNode row : results) {
       if (!row.isObject()) {
         errors.add("each row must be an object");
         continue;
       }
+      Set<String> allowed =
+          perDac && !chairDacIds.contains(row.path("dacId").asText()) ? dataUseOnly : projected;
       Set<String> paths = new HashSet<>();
       flatten("", row, allowed, paths);
       paths.removeAll(allowed);
