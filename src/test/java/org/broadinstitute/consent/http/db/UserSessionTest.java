@@ -275,12 +275,29 @@ class UserSessionTest extends DAOTestHelper {
   }
 
   // ---------------------------------------------------------------------------
-  // The pg_cron jobs. The commands come from the runbook, step 7.
+  // The pg_cron jobs. The jobs come from the cron.schedule_in_database calls in the runbook.
   // ---------------------------------------------------------------------------
 
   @Test
-  void runbook_schedulesExactlyTheTwoPurgeCommands() {
-    assertEquals(2, runbookCommands().size());
+  void runbook_schedulesTheTwoPurgeJobsInTheConsentDatabase() {
+    List<RunbookJob> jobs = runbookJobs();
+
+    assertEquals(
+        List.of("consent-purge-expired-user-sessions", "consent-purge-user-session-audit"),
+        jobs.stream().map(RunbookJob::name).toList());
+    jobs.forEach(job -> assertEquals("consent", job.database(), job.name()));
+  }
+
+  @Test
+  void runbook_scheduleCallsMatchTheSummaryTable() {
+    List<RunbookJob> summary =
+        Pattern.compile("^\\| `([^`]+)` \\| `([^`]+)`[^|]*\\| `([^`]+)` \\|$", Pattern.MULTILINE)
+            .matcher(readRunbook())
+            .results()
+            .map(m -> new RunbookJob(m.group(1), m.group(2), m.group(3), "consent"))
+            .toList();
+
+    assertEquals(summary, runbookJobs());
   }
 
   // ---------------------------------------------------------------------------
@@ -342,6 +359,16 @@ class UserSessionTest extends DAOTestHelper {
     assertEquals(1, purgeAudit());
 
     assertEquals(List.of(recent), queryAuditIds());
+  }
+
+  @Test
+  void purgeAudit_deletesAtExactlyTheRetentionPeriod() {
+    insertAudit("INTERVAL '25 months'", "INTERVAL '24 months 1 minute'");
+    long inside = insertAudit("INTERVAL '25 months'", "INTERVAL '24 months -1 minute'");
+
+    assertEquals(1, purgeAudit());
+
+    assertEquals(List.of(inside), queryAuditIds());
   }
 
   @Test
@@ -416,21 +443,30 @@ class UserSessionTest extends DAOTestHelper {
 
   private static final Path RUNBOOK = Path.of("docs/plans/bff-session-purge-jobs-runbook.md");
 
-  /** The dollar-quoted commands that the runbook passes to cron.schedule_in_database. */
-  private static List<String> runbookCommands() {
+  private record RunbookJob(String name, String schedule, String command, String database) {}
+
+  private static String readRunbook() {
     try {
-      return Pattern.compile("\\$\\$(.+?)\\$\\$")
-          .matcher(Files.readString(RUNBOOK))
-          .results()
-          .map(match -> match.group(1))
-          .toList();
+      return Files.readString(RUNBOOK);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
   }
 
+  /** The cron.schedule_in_database calls in the runbook, in order. */
+  private static List<RunbookJob> runbookJobs() {
+    return Pattern.compile(
+            "cron\\.schedule_in_database\\(\\s*'([^']+)',\\s*'([^']+)',\\s*\\$\\$(.+?)\\$\\$,\\s*'([^']+)'\\)",
+            Pattern.DOTALL)
+        .matcher(readRunbook())
+        .results()
+        .map(m -> new RunbookJob(m.group(1), m.group(2), m.group(3), m.group(4)))
+        .toList();
+  }
+
   private static String runbookCommand(String table) {
-    return runbookCommands().stream()
+    return runbookJobs().stream()
+        .map(RunbookJob::command)
         .filter(command -> command.startsWith("DELETE FROM " + table + " "))
         .findFirst()
         .orElseThrow(() -> new AssertionError("No runbook command deletes from " + table));

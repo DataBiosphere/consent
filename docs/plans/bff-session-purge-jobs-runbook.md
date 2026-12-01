@@ -16,7 +16,8 @@ privilege checks in each environment.
 ## Summary
 
 The BFF keeps its sessions in `user_sessions`. Triggers write one `user_session_audit` row for each
-session. Two `pg_cron` jobs keep the tables small:
+session ID, and one more row each time the BFF rotates the ID. Two `pg_cron` jobs keep the tables
+small:
 
 | Job name | Schedule (GMT) | Command |
 | --- | --- | --- |
@@ -42,14 +43,30 @@ change a command here, the test reads the new text.
   `ended_at` to `timestamptz`, so the session time zone does not change the comparison.
 - The audit purge keeps open rows (`ended_at IS NULL`) of any age. The hourly purge closes the row
   of each expired session, so open rows do not collect.
-- The retention period is 24 months, from the `ended_at` value. To change it, schedule the weekly
-  job again with the new command (step 7). A call with the same job name updates the job.
+- The retention period is 24 months, from the `ended_at` value. To change it, do steps 5 to 9
+  again with the new command in step 7. A call with the same job name updates the job.
+- `user_session_audit` has no index on `ended_at`, so the weekly job reads the full table. See
+  [Maintenance](#maintenance).
 
 ### Role
 
-The `consent` role owns the jobs, and the jobs run as `consent`. That role must be able to delete
-from the two tables (step 2). It also needs `USAGE` on the `cron` schema and `EXECUTE` on
+The `consent` role owns the jobs, and the jobs run as `consent`. The `audit_session_end` trigger
+runs with the rights of the role that deletes. Thus `consent` needs these table privileges (step 2):
+
+| Table | Privileges |
+| --- | --- |
+| `user_sessions` | `SELECT`, `DELETE` |
+| `user_session_audit` | `SELECT`, `UPDATE`, `DELETE` |
+
+To make the jobs, `consent` also needs `USAGE` on the `cron` schema and `EXECUTE` on
 `cron.schedule_in_database`, because the extension revokes that function from `PUBLIC` (step 5).
+
+Consent and DUOS both use the `consent` login at runtime. With `EXECUTE` on
+`cron.schedule_in_database`, an attacker who gets SQL access as `consent` can schedule jobs that
+run any SQL. Those jobs continue after a redeploy or a password change. Thus step 9 revokes
+`EXECUTE` after the jobs exist. The jobs continue to run without it. `consent` keeps `USAGE`, so it
+can read its job runs and remove its own jobs, but it cannot make new jobs.
+
 The `cron.job` table has row-level security: a role sees only its own jobs. Thus do all `cron`
 queries in this runbook as `consent`.
 
@@ -77,12 +94,14 @@ Do one environment at a time: dev, then staging, then prod.
    - User: `consent`
    - Authentication: built-in database authentication, with the password from the secret
 
-2. **Check that `consent` can delete from the two tables.** In a new editor tab, run the query.
-   Expect `true` and `true`:
+2. **Check the table privileges of `consent`.** In a new editor tab, run the query. Expect `true`
+   in each column:
 
    ```sql
-   SELECT has_table_privilege('consent', 'user_sessions', 'DELETE') AS sessions,
-          has_table_privilege('consent', 'user_session_audit', 'DELETE') AS audit;
+   SELECT has_table_privilege('consent', 'user_sessions', 'SELECT, DELETE') AS sessions,
+          has_table_privilege('consent', 'user_session_audit', 'SELECT') AS audit_select,
+          has_table_privilege('consent', 'user_session_audit', 'UPDATE') AS audit_update,
+          has_table_privilege('consent', 'user_session_audit', 'DELETE') AS audit_delete;
    ```
 
    If a value is `false`, stop: find the owner of the table before you continue.
@@ -132,9 +151,18 @@ Do one environment at a time: dev, then staging, then prod.
    SELECT jobid, jobname, schedule, command, database, active FROM cron.job;
    ```
 
-   A job with one of the two names is not a problem. In the next step, a call with the same name
-   and owner updates that job and keeps its job ID. Remove only a job that you do not expect, with
-   `SELECT cron.unschedule(<jobid>);`.
+   An active job with one of the two names is not a problem. In the next step, a call with the
+   same name and owner updates that job and keeps its job ID.
+
+   If a job with one of the two names has `active` = `false`, remove it with
+   `SELECT cron.unschedule(<jobid>);`. A repeat call in step 7 does not make a disabled job active,
+   and `consent` cannot use `cron.alter_job`. Step 7 then makes the job again.
+
+   Remove only a job that you do not expect, with `SELECT cron.unschedule(<jobid>);`.
+
+   This query shows only the jobs of `consent`. A job with the same name that another role owns
+   does not show, and step 7 does not replace it. If you think that another role made these jobs
+   before, ask the owner of the `pg_cron` extension (usually `postgres`) to examine `cron.job`.
 
 7. **Make the two jobs.** Still as `consent` on the `postgres` database, run:
 
@@ -161,7 +189,24 @@ Do one environment at a time: dev, then staging, then prod.
    SELECT jobid, jobname, schedule, command, database, username, active FROM cron.job ORDER BY jobid;
    ```
 
-9. **Check the hourly run.** After the next full hour, sign in to Cloud SQL Studio on the
+9. **Remove the `EXECUTE` grant.** A member of `cloudsqlsuperuser` must sign in to Cloud SQL Studio
+   on the `postgres` database and run:
+
+   ```sql
+   REVOKE EXECUTE ON FUNCTION cron.schedule_in_database(text, text, text, text, text, boolean) FROM consent;
+   ```
+
+   Then, as `consent` on the `postgres` database, run the query. Expect `false`:
+
+   ```sql
+   SELECT has_function_privilege('consent', 'cron.schedule_in_database(text,text,text,text,text,boolean)', 'EXECUTE');
+   ```
+
+   If the result is `true`, `consent` gets the privilege from `PUBLIC` or from another role. Record
+   this in [Results](#results) and tell the team. Do this step even if the grant existed before
+   step 5.
+
+10. **Check the hourly run.** After the next full hour, sign in to Cloud SQL Studio on the
    `postgres` database as `consent` again, and run the query. It shows the last run of each job:
 
    ```sql
@@ -174,7 +219,7 @@ Do one environment at a time: dev, then staging, then prod.
    `return_message` is `DELETE <n>`, where `<n>` is the number of rows that the job deleted.
    Before the first Sunday run, the query shows no row for the weekly job.
 
-10. **Check the weekly run** on the Monday after the procedure, with the same query. Expect a
+11. **Check the weekly run** on the Monday after the procedure, with the same query. Expect a
     `consent-purge-user-session-audit` row with `status` = `succeeded` and a `start_time` on the
     Sunday at 03:30 GMT.
 
@@ -189,8 +234,17 @@ SELECT cron.unschedule('consent-purge-expired-user-sessions');
 SELECT cron.unschedule('consent-purge-user-session-audit');
 ```
 
-Each call returns `true` when it removed the job. The jobs change no schema, so nothing else needs
-a rollback.
+Each call returns `true` when it removed the job. `consent` needs only `USAGE` on `cron` for this.
+
+Then a member of `cloudsqlsuperuser` signs in to Cloud SQL Studio on the `postgres` database and
+removes the grants. The `EXECUTE` grant is already gone if step 9 is complete:
+
+```sql
+REVOKE EXECUTE ON FUNCTION cron.schedule_in_database(text, text, text, text, text, boolean) FROM consent;
+REVOKE USAGE ON SCHEMA cron FROM consent;
+```
+
+The jobs change no schema, so nothing else needs a rollback.
 
 ## BEEs and Local Databases
 
@@ -201,6 +255,10 @@ BEEs and local databases have no `pg_cron`, so they have no jobs. To purge by ha
 
 `pg_cron` does not delete old `cron.job_run_details` rows. The two jobs add about 8,800 rows each
 year, so no cleanup job is necessary now.
+
+`user_session_audit` has no index on `ended_at`, so the weekly job reads the full table. This was
+true before DT-4558. Nobody measured the cost. If the table becomes large, add an index on
+`ended_at` in a changeset.
 
 ## Rehearsal
 
@@ -213,20 +271,23 @@ not Cloud SQL Studio. The steps gave these results:
 | --- | --- |
 | 4 | `SHOW cron.database_name` failed for `consent` with `permission denied`. This runbook does not use it. |
 | 5 | Before the grants: no `USAGE` on `cron`, and `permission denied for function schedule_in_database`. After the two grants: `true` for each check. `cron.unschedule(text)` needs no grant. |
+| 6 | On 2026-12-01: a disabled job stayed disabled after a repeat call in step 7. `cron.unschedule` removed it as `consent`. |
 | 7 | Job IDs 1 and 2. A second call with the name of a job and a new schedule updated that job and returned the same job ID. |
 | 8 | Two rows, `database` = `consent`, `username` = `consent`, `active` = `true`. |
-| 9–10 | With a schedule of each minute: two `succeeded` runs, each with `return_message` = `DELETE 1`. The expired `user_sessions` row was deleted, and its audit row had `end_reason` = `expired`. The live session stayed. The audit row that ended 25 months ago was deleted, and the row that ended 1 month ago stayed. |
-| Rollback | Each `cron.unschedule` returned `true`. |
+| 9 | On 2026-12-01: after the `REVOKE`, the check returned `false`, and a new `cron.schedule_in_database` call as `consent` failed with `permission denied`. The existing job continued to run and succeed. |
+| 10–11 | With a schedule of each minute: two `succeeded` runs, each with `return_message` = `DELETE 1`. The expired `user_sessions` row was deleted, and its audit row had `end_reason` = `expired`. The live session stayed. The audit row that ended 25 months ago was deleted, and the row that ended 1 month ago stayed. |
+| Rollback | Each `cron.unschedule` returned `true`, also after the `REVOKE` of `EXECUTE`. |
 
 ## Results
 
 | Check | Dev | Staging | Prod |
 | --- | --- | --- | --- |
-| 2. `DELETE` privileges | | | |
+| 2. Table privileges | | | |
 | 3. `pg_cron` flag | | | |
 | 4. `pg_cron` extension | | | |
 | 5. `cron` privileges of `consent` | | | |
 | 6. Existing jobs | | | |
 | 7–8. Jobs made | | | |
-| 9. Hourly run succeeded | | | |
-| 10. Weekly run succeeded | | | |
+| 9. `EXECUTE` grant removed | | | |
+| 10. Hourly run succeeded | | | |
+| 11. Weekly run succeeded | | | |
