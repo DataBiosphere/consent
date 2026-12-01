@@ -82,6 +82,8 @@ public class DatasetResource extends Resource {
       new StudyRegistrationRequestValidator();
 
   @Inject
+  // AssetDataUse adds the data use summaries to the registration responses (DT-4301).
+  @SuppressWarnings("java:S107")
   public DatasetResource(
       DatasetService datasetService,
       UserService userService,
