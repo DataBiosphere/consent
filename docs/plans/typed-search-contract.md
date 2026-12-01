@@ -124,8 +124,9 @@ datasets, and its assets are visible to a user who:
   custodian emails after trimming, with regard to case (`DatasetService.isCreatorOrCustodian`);
 - created the dataset, for that dataset only: the study row and the asset rows of the study stay
   hidden from that user;
-- in the two dataset scopes only, is the researcher of a submitted DAR that has the dataset
-  (the DAR pages and the DUC addendum of a submitted DAR). A draft or a canceled DAR gives no
+- in the two dataset scopes with the `dataUse` projection only, is the researcher of a submitted
+  DAR that has the dataset (the DAR pages and the DUC addendum of a submitted DAR, which read
+  `dataUse`). A user whose only grant is a submitted DAR gets 404 for `detail`. A draft or a canceled DAR gives no
   grant: the draft endpoint accepts any dataset id. A researcher cannot give themselves this
   grant: a DAR can name only datasets that the researcher can see in the Data Library when it is
   submitted, and `DataAccessRequestService.validateDar` answers 404 for any other dataset, as for
@@ -146,10 +147,8 @@ The `assets` view accepts the library scope and the owned-by-the-user scope. Ano
 `assets` gets a 400.
 
 The design (section 7.4a) also names an institution scope for the Signing Official dashboard. The
-request has no institution scope, because the dashboards do not call `/api/search`:
-
-The dashboards (design section 7.4, the Researcher, DAC, and Signing Official rows) keep their own
-server endpoints. They call the search service inside the server and do not send a request to
+request has no institution scope: the dashboards (design section 7.4, the Researcher, DAC, and
+Signing Official rows) keep their own server endpoints. They call the search service inside the server and do not send a request to
 `/api/search`. The DAC dashboard rule ("public, or in a DAC of the user") is thus not a request
 scope.
 
@@ -251,7 +250,7 @@ server configuration value with the default below.
 | `search` length, and the length of each filter value | 1,000 characters | 400 | |
 | `facets` entries | One for each facet key of the view, each key once | 400 | |
 | `facets[].size` | 10 by default, 10,000 at most | 400 | ES `terms` aggregation default size. ES 9 permits up to 65,536 buckets (`search.max_buckets`); 10,000 is the decision for this contract. |
-| Request body | 1,048,576 bytes (1 MiB) | 413 | A size limit on this endpoint, with the existing `RequestTooLargeExceptionMapper`. Consent has no general body limit, so A1 must add it. |
+| Request body | 1,048,576 bytes (1 MiB) | 413 | A size limit on this endpoint, with the existing `RequestTooLargeExceptionMapper`. Consent has no general body limit, but DT-4495 added a bounded request stream (`BoundedEntityStream`) and the upload size limit; DT-3849 can reuse them for this endpoint. |
 | Request time | 30 seconds for all the queries of one request | 504 | Section 8 |
 
 **Callers that request 10,000 rows.** Today the v1 callers send:
