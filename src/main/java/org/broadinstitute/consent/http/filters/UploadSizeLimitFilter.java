@@ -1,10 +1,15 @@
 package org.broadinstitute.consent.http.filters;
 
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.math.BigDecimal;
+import java.util.regex.Pattern;
 import org.broadinstitute.consent.http.mappers.TemplateTooLargeExceptionMapper;
+import org.broadinstitute.consent.http.models.Error;
 import org.broadinstitute.consent.http.util.ContentLength;
 
 /**
@@ -18,6 +23,9 @@ import org.broadinstitute.consent.http.util.ContentLength;
  * {@code RequestTooLargeExceptionMapper} when the read was stopped.
  */
 public class UploadSizeLimitFilter implements ContainerRequestFilter {
+
+  private static final Pattern VALID_BOUNDARY =
+      Pattern.compile("[0-9A-Za-z'()+_,\\-./:=? ]{0,69}[0-9A-Za-z'()+_,\\-./:=?]");
 
   private final long maxBytes;
   private final String message;
@@ -40,7 +48,36 @@ public class UploadSizeLimitFilter implements ContainerRequestFilter {
       requestContext.abortWith(TemplateTooLargeExceptionMapper.tooLarge(message));
       return;
     }
+    try {
+      boundary(requestContext.getMediaType());
+    } catch (BadRequestException e) {
+      requestContext.abortWith(
+          Response.status(Response.Status.BAD_REQUEST)
+              .type(MediaType.APPLICATION_JSON)
+              .entity(new Error(e.getMessage(), Response.Status.BAD_REQUEST.getStatusCode()))
+              .build());
+      return;
+    }
     requestContext.setEntityStream(
         new BoundedEntityStream(requestContext.getEntityStream(), maxBytes, message));
+  }
+
+  /**
+   * The boundary of a multipart body as the multipart reader will use it, unquoted the same way, or
+   * null for any other body. A boundary outside RFC 2046 is refused rather than guessed at.
+   */
+  static String boundary(MediaType mediaType) {
+    if (mediaType == null || !"multipart".equalsIgnoreCase(mediaType.getType())) {
+      return null;
+    }
+    String boundary = mediaType.getParameters().get("boundary");
+    if (boundary != null && boundary.startsWith("\"")) {
+      boolean quoted = boundary.length() >= 2 && boundary.endsWith("\"");
+      boundary = quoted ? boundary.substring(1, boundary.length() - 1) : null;
+    }
+    if (boundary == null || !VALID_BOUNDARY.matcher(boundary).matches()) {
+      throw new BadRequestException("The multipart boundary is missing or invalid");
+    }
+    return boundary;
   }
 }
