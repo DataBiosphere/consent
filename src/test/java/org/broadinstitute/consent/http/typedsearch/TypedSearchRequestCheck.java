@@ -91,8 +91,11 @@ final class TypedSearchRequestCheck {
     if (request.has("page")) {
       JsonNode page = request.get("page");
       fields(page, Set.of("offset", "limit"), Set.of(), "page", shape);
+      // A whole JSON number of 0 or more, with no upper limit (contract section 6), so compared
+      // as a BigInteger rather than a long, which would wrap past 2^63.
       if (page.has("offset")
-          && (!page.get("offset").canConvertToExactIntegral() || page.get("offset").asLong() < 0)) {
+          && (!page.get("offset").isIntegralNumber()
+              || page.get("offset").bigIntegerValue().signum() < 0)) {
         shape.add("page.offset must be 0 or more");
       }
       if (page.has("limit")
@@ -105,6 +108,10 @@ final class TypedSearchRequestCheck {
     if (scope != null && view.has("scopeProjections")) {
       String projection = projection(request, view, scope, roles);
       JsonNode rule = view.path("scopeProjections").get(scope);
+      if (rule == null) {
+        throw new IllegalStateException(
+            "registry " + view.path("view").asText() + " has no scopeProjections for " + scope);
+      }
       if (!strings(rule.get("permitted")).contains(projection)) {
         shape.add("scope " + scope + " does not permit projection " + projection);
       }
