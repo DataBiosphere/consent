@@ -53,7 +53,10 @@ final class TypedSearchRequestCheck {
         access.add("roles " + roles + " cannot use scope " + scope);
       }
     }
-    fields(request, strings(view.get("requestFields")), Set.of("view", "scope"), "request", shape);
+    // assetType has its own rule below, so the field check does not report it a second time.
+    Set<String> requestFields = new HashSet<>(strings(view.get("requestFields")));
+    requestFields.add("assetType");
+    fields(request, requestFields, Set.of("view", "scope"), "request", shape);
     if (view.has("assetTypes") != request.has("assetType")) {
       shape.add("assetType is required with the assets view, and only there");
     }
@@ -187,12 +190,16 @@ final class TypedSearchRequestCheck {
         continue;
       }
       boolean range = kind.endsWith("-range");
+      int before = shape.size();
       fields(
           filter,
           range ? Set.of("key", "gte", "lte") : Set.of("key", "values"),
           Set.of("key"),
           "filter " + key,
           shape);
+      if (shape.size() > before) {
+        continue; // a filter of the wrong kind reports that once, not each missing end as well
+      }
       if (range) {
         checkRange(filter, kind, key, shape);
       } else if (!filter.path("values").isArray() || filter.path("values").isEmpty()) {
