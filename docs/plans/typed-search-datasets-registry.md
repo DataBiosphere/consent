@@ -53,9 +53,8 @@ page do today. The dataset fields of that union are `datasetName`, `datasetIdent
 name, the phenotype, the study tags, and the publication titles).
 
 A match on a study or asset field returns each dataset of that study. The registry can remove a
-field from the search of a scope or a role (contract section 4). For a row that the user sees only
-through the submitted DAR grant, the search matches only the fields of the `dataUse` projection
-(contract section 4), so that the grant's limit to `dataUse` also holds for `search`.
+field from the search of a scope or a role (contract section 4). A row whose fields a grant limits
+is searched only on the fields it returns (section 3, "Rows with limited fields").
 
 ## 3. Server rules for each scope
 
@@ -84,6 +83,21 @@ The server adds these rules to each `datasets` query. The caller cannot remove t
   (`APPROVED_CONTROLLED_SHOULD` in `datasetAsset.ts`).
 - **Has a study:** every Data Library, Submissions, and study page query sends `exists: study`
   today (`useLibraryData.ts`, `useStudyDetailsData.ts`, design section 4.2). The v1 callers do not.
+- **Rows with limited fields:** a row whose fields a grant limits is searched, filtered, faceted and
+  sorted only on the fields it returns, so `total`, the facet counts and the order reveal no field
+  that the row leaves out. For the fields it leaves out, the row counts as a row without a value: a
+  filter on them does not match it, it is in no bucket of their facets, and a sort on them puts it
+  last (contract section 5, "Nulls"). Rows that no grant limits keep the search fields of section 2
+  and the keys of section 1.
+  - A row that the user sees only through the submitted DAR grant returns the `dataUse` fields. Its
+    search matches only those fields, and of the keys of section 1 only the `dataUse`,
+    `dataUseModifiers` and `dac` filters and facets and the `dac` sort read it. So
+    `{ "datasetIds": [X] }` with a `dataType` facet, a `participantCount` range or a `datasetName`
+    sort shows nothing of a hidden dataset X.
+  - A row of a DAC where the user is only a Member leaves out the personal fields of `dacTable`
+    (section 5). Of these, the search reads `study.piName` and `study.dataCustodianEmail`
+    (section 2), so a search for a PI name or a custodian email does not match the row. No filter,
+    facet or sort key reads them.
 
 ## 4. Projections
 
@@ -112,12 +126,14 @@ This keeps names and email addresses in the responses of the pages that show the
 - `dacTable` is for the DAC Datasets page, which only a Chairperson can open today
   (`AppRoutes.tsx`). Roles are per DAC, and the page sends the DAC of each role of the user
   (`DACDatasets.tsx`), Member DACs included. So the projection applies to each row: a row of a DAC
-  that the user chairs has the `dacTable` fields, and a row of a DAC where the user is only a
-  Member has the `dataUse` fields. An Admin gets the `dacTable` fields in each row. A user who chairs
-  none of the requested DACs gets a 400 for `dacTable`; a Member uses the DAC scope with `dataUse`.
-  This changes the page: a row of a Member DAC shows only its id, DAC and data use, without the
-  dataset name, identifier, study or status that the page shows for it today, and the page search,
-  which runs in the browser, cannot match it by those fields.
+  that the user chairs has all the `dacTable` fields, and a row of a DAC where the user is only a
+  Member has them without the personal fields of `dacTable` in the table below:
+  `createUserDisplayName`, `submitter.displayName`, `dac.dacEmail`, `study.piName`,
+  `study.dataCustodianEmail` and `study.dataSubmitterEmail`. The Member grant already lets the user
+  read the other fields, and the page search, which runs in the browser, keeps finding the row by
+  its name, identifier and study name, but not by PI or custodian. An Admin gets all the `dacTable` fields in each row. A user who
+  chairs none of the requested DACs gets a 400 for `dacTable`; a Member uses the DAC scope with
+  `dataUse`.
 - `detail` is for the dataset page, which looks up one dataset; a list of two or more ids gets a
   400, so a caller cannot read these fields for many datasets in one request. A caller can still
   send one `detail` request for each id in turn and read the same fields for each dataset that is
@@ -126,8 +142,8 @@ This keeps names and email addresses in the responses of the pages that show the
   endpoint is a server decision (DT-3849).
 
 The table controls the fields that a response returns, not the fields that the `search` text
-matches, except for a row seen only through the submitted DAR grant, whose search matches only the
-`dataUse` fields (section 2). The `library` search matches `study.piName` and `study.dataCustodianEmail` (section 2), so
+matches, except for a row whose fields a grant limits, which is searched only on the fields it
+returns (section 3). The `library` search matches `study.piName` and `study.dataCustodianEmail` (section 2), so
 a caller can test whether a name or an email belongs to a dataset from the results, as today. The
 Studies tab shows both fields today. Slice 3 and DT-3844 decide the search fields of each scope.
 
