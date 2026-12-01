@@ -250,5 +250,5 @@ true before DT-4558. Nobody measured the cost. If the table becomes large, add a
 | 5. Owner of `pg_cron`, and `consent_is_admin` | Owner `consent`, schema owner `consent`, `consent_is_admin` = `true` (2026-12-01) | Owner `consent`, schema owner `consent`, `consent_is_admin` = `true` (2026-12-01) | Owner `consent`, schema owner `consent`, `consent_is_admin` = `true` (2026-12-01) |
 | 6. Existing jobs | No rows | No rows | No rows |
 | 7–8. Jobs made | Job IDs 1 and 2, both `active`, `database` = `consent` | Two jobs, both `active`, `database` = `consent` | Job IDs 1 and 2, both `active`, `database` = `consent` |
-| 9. Hourly run succeeded | `succeeded`, `DELETE 4`, 2026-12-01 19:00 UTC | | |
+| 9. Hourly run succeeded | `succeeded`, `DELETE 4`, 2026-12-01 19:00 UTC | `succeeded`, `DELETE 0`, 2026-12-01 22:00 UTC | |
 | 10. Weekly run succeeded | Due 2026-12-06 03:30 UTC | Due 2026-12-06 03:30 UTC | Due 2026-12-06 03:30 UTC |
