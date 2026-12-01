@@ -1,7 +1,7 @@
 {
   "example": "Q13, a DAC that does not exist",
   "source": "docs/plans/typed-search-examples-open-questions.md#3-q13-a-target-that-the-user-cannot-read",
-  "user": { "roles": ["CHAIRPERSON"], "relation": "chair of DAC 3; DAC 999 does not exist" },
+  "user": { "roles": ["CHAIRPERSON"], "chairDacIds": [3], "relation": "chair of DAC 3; DAC 999 does not exist" },
   "request": {
     "view": "datasets",
     "projection": "dacTable",
