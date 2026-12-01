@@ -316,4 +316,4 @@ not Cloud SQL Studio. The steps gave these results:
 | 6. Existing jobs | No rows | No rows | No rows |
 | 7–8. Jobs made | Job IDs 1 and 2, both `active`, `database` = `consent` | Two jobs, both `active`, `database` = `consent` | Job IDs 1 and 2, both `active`, `database` = `consent` |
 | 9. Hourly run succeeded | `succeeded`, `DELETE 4`, 2026-12-01 19:00 UTC | | |
-| 10. Weekly run succeeded | Due 2026-12-07 | | |
+| 10. Weekly run succeeded | Due 2026-12-06 03:30 UTC | Due 2026-12-06 03:30 UTC | Due 2026-12-06 03:30 UTC |
