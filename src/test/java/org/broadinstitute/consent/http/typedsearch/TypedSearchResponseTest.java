@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -245,6 +246,45 @@ class TypedSearchResponseTest {
             Set.of("3"),
             rows(chaired, memberWithEmail),
             List.of("row fields outside the projection")));
+  }
+
+  /**
+   * A Chairperson who names no projection gets dacTable by default, and the per-DAC rule still
+   * holds: a row of a Member DAC with names or emails is outside the projection.
+   */
+  @Test
+  void dacTableByDefaultAppliesPerDac() throws Exception {
+    List<String> errors = new ArrayList<>();
+    TypedSearchResponseCheck.checkBody(
+        TypedSearchFixtures.MAPPER.readTree(
+            DAC_TABLE.replace(",'projection':'dacTable'", "").replace('\'', '"')),
+        Set.of("CHAIRPERSON"),
+        Set.of("3"),
+        TypedSearchFixtures.MAPPER.readTree(
+            ("{'view':'datasets','total':2,'page':{'offset':0,'limit':2},'results':"
+                    + rows(CHAIRED_ROW, CHAIRED_ROW.replace("'dacId':3", "'dacId':8"))
+                    + "}")
+                .replace('\'', '"')),
+        errors);
+    assertEquals(1, errors.size(), errors.toString());
+    assertTrue(errors.get(0).startsWith("row fields outside the projection"), errors.toString());
+  }
+
+  /** An offset past the largest long is a valid page (contract section 6). */
+  @Test
+  void checkAcceptsAnOffsetPastTheLargestLong() throws Exception {
+    List<String> errors = new ArrayList<>();
+    String big = "9223372036854775808";
+    TypedSearchResponseCheck.checkBody(
+        TypedSearchFixtures.MAPPER.readTree(
+            REQUEST.replace("'offset':0", "'offset':" + big).replace('\'', '"')),
+        Set.of("RESEARCHER"),
+        TypedSearchFixtures.MAPPER.readTree(
+            page("5", "[]", "{'dac':[]}")
+                .replace("'offset':0", "'offset':" + big)
+                .replace('\'', '"')),
+        errors);
+    assertEquals(List.of(), errors);
   }
 
   @ParameterizedTest(name = "{0} chairs {1}: {2}")

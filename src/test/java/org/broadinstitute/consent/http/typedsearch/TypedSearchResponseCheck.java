@@ -6,6 +6,7 @@ import static org.broadinstitute.consent.http.typedsearch.TypedSearchFixtures.pr
 import static org.broadinstitute.consent.http.typedsearch.TypedSearchFixtures.strings;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -74,14 +75,17 @@ final class TypedSearchResponseCheck {
         Set.of("view", "total", "page", "results"),
         "body",
         errors);
-    long offset = request.path("page").path("offset").asLong(0);
+    // The offset has no upper limit (contract section 6), so it is compared as a BigInteger.
+    JsonNode requested = request.path("page").path("offset");
+    BigInteger offset =
+        requested.isIntegralNumber() ? requested.bigIntegerValue() : BigInteger.ZERO;
     int limit = request.path("page").path("limit").asInt(DEFAULT_LIMIT);
     JsonNode page = body.path("page");
     if (!page.isObject()
         || !names(page).equals(Set.of("offset", "limit"))
-        || !isLong(page.path("offset"))
+        || !page.path("offset").isIntegralNumber()
         || !isLong(page.path("limit"))
-        || page.path("offset").asLong() != offset
+        || !page.path("offset").bigIntegerValue().equals(offset)
         || page.path("limit").asLong() != limit) {
       errors.add("body.page must be the page of the request");
     }
@@ -96,16 +100,25 @@ final class TypedSearchResponseCheck {
     }
     if (isLong(total)
         && total.asLong() >= 0
-        && (results.size() > limit || results.size() > Math.max(0, total.asLong() - offset))) {
+        && (results.size() > limit
+            || BigInteger.valueOf(results.size())
+                    .compareTo(
+                        BigInteger.valueOf(total.asLong()).subtract(offset).max(BigInteger.ZERO))
+                > 0)) {
       errors.add("results must hold at most limit rows, and at most total minus offset");
     }
-    Set<String> projected = rowFields(request, view, roles);
+    Set<String> projected = rowFields(request, view, roles, chairDacIds);
     boolean perDac =
         !view.has("assetTypes")
             && !roles.contains("ADMIN")
             && "dacTable"
                 .equals(
-                    projection(request, view, request.path("scope").fieldNames().next(), roles));
+                    projection(
+                        request,
+                        view,
+                        request.path("scope").fieldNames().next(),
+                        roles,
+                        chairDacIds));
     Set<String> dataUseOnly = strings(view.path("projections").get("dataUse"));
     String assetType = request.path("assetType").asText(null);
     for (JsonNode row : results) {
@@ -262,7 +275,8 @@ final class TypedSearchResponseCheck {
     }
   }
 
-  private static Set<String> rowFields(JsonNode request, JsonNode view, Set<String> roles) {
+  private static Set<String> rowFields(
+      JsonNode request, JsonNode view, Set<String> roles, Set<String> chairDacIds) {
     if (view.has("assetTypes")) {
       Set<String> fields = new HashSet<>(strings(view.get("rowFields")));
       fields.addAll(
@@ -270,7 +284,8 @@ final class TypedSearchResponseCheck {
       return fields;
     }
     String scope = request.path("scope").fieldNames().next();
-    return strings(view.path("projections").get(projection(request, view, scope, roles)));
+    return strings(
+        view.path("projections").get(projection(request, view, scope, roles, chairDacIds)));
   }
 
   private static void flatten(String prefix, JsonNode node, Set<String> allowed, Set<String> out) {
