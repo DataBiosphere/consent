@@ -53,7 +53,9 @@ page do today. The dataset fields of that union are `datasetName`, `datasetIdent
 name, the phenotype, the study tags, and the publication titles).
 
 A match on a study or asset field returns each dataset of that study. The registry can remove a
-field from the search of a scope or a role (contract section 4).
+field from the search of a scope or a role (contract section 4). For a row that the user sees only
+through the submitted DAR grant, the search matches only the fields of the `dataUse` projection
+(contract section 4), so that the grant's limit to `dataUse` also holds for `search`.
 
 ## 3. Server rules for each scope
 
@@ -113,6 +115,9 @@ This keeps names and email addresses in the responses of the pages that show the
   that the user chairs has the `dacTable` fields, and a row of a DAC where the user is only a
   Member has the `dataUse` fields. An Admin gets the `dacTable` fields in each row. A user who chairs
   none of the requested DACs gets a 400 for `dacTable`; a Member uses the DAC scope with `dataUse`.
+  This changes the page: a row of a Member DAC shows only its id, DAC and data use, without the
+  dataset name, identifier, study or status that the page shows for it today, and the page search,
+  which runs in the browser, cannot match it by those fields.
 - `detail` is for the dataset page, which looks up one dataset; a list of two or more ids gets a
   400, so a caller cannot read these fields for many datasets in one request. A caller can still
   send one `detail` request for each id in turn and read the same fields for each dataset that is
