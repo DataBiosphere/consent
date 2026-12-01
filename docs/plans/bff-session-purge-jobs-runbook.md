@@ -82,6 +82,24 @@ The role that made a grant, or the owner of the extension, must revoke it. A `RE
 `cloudsqlsuperuser` member gives only `WARNING: no privileges could be revoked`. Thus record in
 [Results](#results) which role made each grant in step 5.
 
+### If consent owns pg_cron
+
+On dev, on 2026-12-01, `cron.schedule_in_database` and `cron.alter_job` had the ACL
+`{consent=X/consent}`, and the `cron` schema had the default ACL. This shows that `consent` owns
+`pg_cron`. Thus it already had `USAGE` and `EXECUTE` before step 5.
+
+The owner of an object can always grant its privileges to itself again. Thus a `REVOKE` does not
+stop `consent` from making jobs. In this case:
+
+- Step 5 needs no grant.
+- Skip step 9.
+- In the [run check](#run-check), do sub-step 2 only.
+- In the [Rollback](#rollback), do step 2 only.
+- Record the owner in [Results](#results), and tell the team.
+
+To remove the risk, an admin role must own `pg_cron`. That change needs a `cloudsqlsuperuser`
+login, such as the `postgres` user, and it is not part of this runbook.
+
 The `cron.job` table has row-level security: a role sees only its own jobs. Thus do all `cron`
 queries in this runbook as `consent`.
 
@@ -166,8 +184,20 @@ Do one environment at a time: dev, then staging, then prod.
    If a `GRANT` fails with `permission denied`, stop. The
    owner of the extension must make the grant.
 
-   In [Results](#results), record the result of each check before the grants, and the role that
-   made the grants. Step 9, the [run check](#run-check) and the [Rollback](#rollback) use this record.
+   Then run the query to find the owner of `pg_cron`:
+
+   ```sql
+   SELECT e.extowner::regrole AS extension_owner,
+          n.nspowner::regrole AS schema_owner,
+          pg_has_role('consent', 'cloudsqlsuperuser', 'MEMBER') AS consent_is_admin
+   FROM pg_extension e, pg_namespace n
+   WHERE e.extname = 'pg_cron' AND n.nspname = 'cron';
+   ```
+
+   If `extension_owner` is `consent`, read [If consent owns pg_cron](#if-consent-owns-pg_cron).
+
+   In [Results](#results), record the result of each check before the grants, the owner of
+   `pg_cron`, and the role that made the grants. Step 9, the [run check](#run-check) and the [Rollback](#rollback) use this record.
 
 6. **Look for existing jobs.** Run the query. Expect no rows:
 
@@ -213,7 +243,8 @@ Do one environment at a time: dev, then staging, then prod.
    SELECT jobid, jobname, schedule, command, database, username, active FROM cron.job ORDER BY jobid;
    ```
 
-9. **Remove the grants.** Do this step immediately after step 8. The role that made the grants in
+9. **Remove the grants.** If `consent` owns `pg_cron` (step 5), skip this step. Otherwise, do this
+   step immediately after step 8. The role that made the grants in
    step 5 must sign in to Cloud SQL Studio on the `postgres` database and run the statements. If
    `consent` had `USAGE` on `cron` before step 5, leave out the `REVOKE USAGE`, and tell the team:
 
@@ -248,7 +279,7 @@ Do one environment at a time: dev, then staging, then prod.
 
 The run check shows the last run of each job. `consent` gets `USAGE` on `cron` for the check only.
 Use the role that made the grants in step 5 for the `GRANT` and the `REVOKE`. Do not stop between
-the sub-steps.
+the sub-steps. If `consent` owns `pg_cron`, do sub-step 2 only.
 
 1. Sign in to Cloud SQL Studio on the `postgres` database as that role, and run:
 
@@ -285,7 +316,7 @@ To examine the job runs at a later time, do the run check again.
 ## Rollback
 
 To remove its jobs, `consent` needs `USAGE` on `cron`. Use the role that made the grants in step 5
-for each `GRANT` and `REVOKE` in this section.
+for each `GRANT` and `REVOKE` in this section. If `consent` owns `pg_cron`, do step 2 only.
 
 1. If step 9 is complete, sign in to Cloud SQL Studio on the `postgres` database as that role, and
    run:
