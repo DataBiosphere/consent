@@ -518,19 +518,6 @@ public class DataAccessRequestService implements ConsentLogger {
     return created;
   }
 
-  /**
-   * Runs the DAC automation rules for a committed request. The request already exists, so a failure
-   * is logged rather than returned; nothing retries it.
-   */
-  private void triggerDACRulesAfterCommit(
-      User user, List<Integer> datasetIds, String referenceId, ContainerRequest request) {
-    try {
-      ruleService.triggerDACRuleSettings(user, datasetIds, referenceId, request);
-    } catch (Exception e) {
-      logException("Unable to run the DAC rules for " + referenceId, e);
-    }
-  }
-
   /** A closeout covers every dataset in the collection, ignoring the client's selection. */
   private void expandCloseoutToCollectionDatasets(
       DataAccessRequestDAO dao, DataAccessRequest closeout, DataAccessRequest parentDar) {
