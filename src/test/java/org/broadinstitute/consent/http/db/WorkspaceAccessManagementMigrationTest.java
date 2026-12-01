@@ -9,10 +9,14 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.models.StudyAssets;
 import org.broadinstitute.consent.http.models.User;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Exercises the data migration in changelog-consent-2026-12-01-workspace-access-management.xml,
@@ -27,34 +31,31 @@ class WorkspaceAccessManagementMigrationTest extends DAOTestHelper {
       Path.of(
           "src/main/resources/changesets/changelog-consent-2026-12-01-workspace-access-management.xml");
 
-  @Test
-  void testCopiesAnEnumAccessValue() throws Exception {
-    Integer studyId = insertStudyWithWorkspaces("[{\"name\": \"w\", \"access\": \"open\"}]");
-
-    runMigration();
-
-    assertWorkspaces(
-        studyId, "[{\"name\": \"w\", \"access\": \"open\", \"accessManagement\": \"open\"}]");
+  private static Stream<Arguments> copiedAccessValues() {
+    return Stream.of(
+        Arguments.of(
+            "an exact enum value",
+            "[{\"name\": \"w\", \"access\": \"open\"}]",
+            "[{\"name\": \"w\", \"access\": \"open\", \"accessManagement\": \"open\"}]"),
+        Arguments.of(
+            "mixed case and spaces",
+            "[{\"access\": \" Controlled \"}]",
+            "[{\"access\": \" Controlled \", \"accessManagement\": \"controlled\"}]"),
+        Arguments.of(
+            "a JSON null accessManagement",
+            "[{\"access\": \"external\", \"accessManagement\": null}]",
+            "[{\"access\": \"external\", \"accessManagement\": \"external\"}]"));
   }
 
-  @Test
-  void testNormalizesCaseAndSpace() throws Exception {
-    Integer studyId = insertStudyWithWorkspaces("[{\"access\": \" Controlled \"}]");
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiedAccessValues")
+  void testCopiesAccessIntoAccessManagement(String label, String stored, String expected)
+      throws Exception {
+    Integer studyId = insertStudyWithWorkspaces(stored);
 
     runMigration();
 
-    assertWorkspaces(
-        studyId, "[{\"access\": \" Controlled \", \"accessManagement\": \"controlled\"}]");
-  }
-
-  @Test
-  void testTreatsJsonNullAsAbsent() throws Exception {
-    Integer studyId =
-        insertStudyWithWorkspaces("[{\"access\": \"external\", \"accessManagement\": null}]");
-
-    runMigration();
-
-    assertWorkspaces(studyId, "[{\"access\": \"external\", \"accessManagement\": \"external\"}]");
+    assertWorkspaces(studyId, expected);
   }
 
   @Test
