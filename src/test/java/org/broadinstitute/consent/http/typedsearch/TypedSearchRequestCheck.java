@@ -284,7 +284,7 @@ final class TypedSearchRequestCheck {
       if (facet.has("key") && !keys.contains(key)) {
         shape.add("unknown facet key: " + key);
       }
-      if (!seen.add(key)) {
+      if (facet.has("key") && !seen.add(key)) {
         shape.add("facet key twice: " + key);
       }
       int size = facet.path("size").asInt(TypedSearchFixtures.DEFAULT_FACET_SIZE);
