@@ -28,6 +28,10 @@ properties:
       $ref: './DataAccessRequest.yaml'
   datasets:
     type: array
-    description: List of all datasets referenced across all DARs within the collection
+    description: >-
+      Datasets referenced across the DARs of the collection. A dataset that only draft DARs
+      name is left out unless the viewer can see it in the Data Library, so a draft's
+      datasetIds may name a dataset that is not in this list. Datasets of submitted DARs
+      are always listed.
     items:
       $ref: './Dataset.yaml'

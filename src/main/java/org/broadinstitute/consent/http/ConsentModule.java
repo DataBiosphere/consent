@@ -843,9 +843,10 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
       DarCollectionServiceDAO darCollectionServiceDAO,
       EmailService emailService,
       DACAutomationRuleService ruleService,
-      OntologyService ontologyService) {
+      OntologyService ontologyService,
+      DatasetService datasetService) {
     return new DarCollectionService(
-        jdbi, darCollectionServiceDAO, emailService, ruleService, ontologyService);
+        jdbi, darCollectionServiceDAO, emailService, ruleService, ontologyService, datasetService);
   }
 
   @Provides
