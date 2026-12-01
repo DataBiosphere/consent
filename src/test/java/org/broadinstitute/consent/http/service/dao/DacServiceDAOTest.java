@@ -127,7 +127,7 @@ class DacServiceDAOTest extends DAOTestHelper {
                   .findFirst();
           assertTrue(activeAutomation.isPresent());
           dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-              dacId, activeAutomation.get().id(), chair.getUserId(), Instant.now());
+              dacId, activeAutomation.get().id(), chair.getUserId());
         });
     dacDAO
         .findAll()
