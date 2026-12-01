@@ -72,8 +72,7 @@ class AdminDashboardDAOTest extends DAOTestHelper {
     User user = createUserWithInstitution();
     Integer datasetId = createDataset(user);
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     DataAccessRequestData canceled = new DataAccessRequestData();
     canceled.setStatus("Canceled");
     String original =
@@ -134,8 +133,7 @@ class AdminDashboardDAOTest extends DAOTestHelper {
   void decidesAPre2022SubmissionByEveryOriginalDar() {
     User user = createUserWithInstitution();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     Integer denied = createDataset(user);
     Integer approved = createDataset(user);
     castFinalVote(
@@ -161,8 +159,7 @@ class AdminDashboardDAOTest extends DAOTestHelper {
   void ignoresACanceledOriginalDarOfAPre2022Submission() {
     User user = createUserWithInstitution();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     Integer approved = createDataset(user);
     castFinalVote(
         user, insertSubmittedDar(user, collectionId, approved, FIXED_DATE), approved, true);
@@ -182,8 +179,7 @@ class AdminDashboardDAOTest extends DAOTestHelper {
     User user = createUserWithInstitution();
     Integer datasetId = createDataset(user);
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     DataAccessRequestData archived = new DataAccessRequestData();
     archived.setStatus("Archived");
     String original =
@@ -239,8 +235,7 @@ class AdminDashboardDAOTest extends DAOTestHelper {
     Integer datasetId = createDataset(user);
     for (String submitted : new String[] {"2026-09-01T12:00:00Z", "2026-10-15T12:00:00Z"}) {
       Integer collectionId =
-          darCollectionDAO.insertDarCollection(
-              "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+          darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
       insertSubmittedDar(user, collectionId, datasetId, Date.from(Instant.parse(submitted)));
     }
     Clock clock = Clock.fixed(Instant.parse("2026-11-15T12:00:00Z"), ZoneOffset.UTC);
@@ -299,8 +294,7 @@ class AdminDashboardDAOTest extends DAOTestHelper {
 
   private String createSubmittedDar(User user, Integer datasetId, DataAccessRequestData data) {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     String referenceId = UUID.randomUUID().toString();
     dataAccessRequestDAO.insertDataAccessRequest(
         collectionId, referenceId, user.getUserId(), data, "era-commons-id");

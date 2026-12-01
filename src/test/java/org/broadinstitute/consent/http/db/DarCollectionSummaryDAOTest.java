@@ -71,7 +71,7 @@ class DarCollectionSummaryDAOTest extends DAOTestHelper {
 
   private Integer createDarCollection(Integer createUserId) {
     String darCode = randomAlphabetic(20);
-    return darCollectionDAO.insertDarCollection(darCode, createUserId, new Date());
+    return darCollectionDAO.insertDarCollection(darCode, createUserId);
   }
 
   private Dataset createDataset(Integer userId) {

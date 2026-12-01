@@ -76,8 +76,7 @@ class ElectionDAOTest extends DAOTestHelper {
     Dac dac = createDac();
     User user = createUser();
     String darCode = "DAR-1234567890";
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset dataset = createDataset();
     datasetDAO.updateDatasetDacId(dataset.getDatasetId(), dac.getDacId());
@@ -191,8 +190,7 @@ class ElectionDAOTest extends DAOTestHelper {
     // We should find ONLY the most recent elections with this method
     User user = createUser();
     String darCode = "DAR-1234567890";
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset d1 = createDataset();
     Dataset d2 = createDataset();
@@ -236,8 +234,7 @@ class ElectionDAOTest extends DAOTestHelper {
   @Test
   void testFindLastElectionByReferenceIdDatasetIdAndType_PrefersHighestIdOverCreateDate() {
     User user = createUser();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset dataset = createDataset();
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), dataset.getDatasetId());
@@ -260,8 +257,7 @@ class ElectionDAOTest extends DAOTestHelper {
   @Test
   void testFindLastElectionByReferenceIdDatasetIdAndType_SameCreateDate() {
     User user = createUser();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset dataset = createDataset();
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), dataset.getDatasetId());
@@ -282,8 +278,7 @@ class ElectionDAOTest extends DAOTestHelper {
   void testFindElectionsByReferenceIdAndDatasetId() {
     User user = createUser();
     String darCode = "DAR-1234567890";
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset d1 = createDataset();
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), d1.getDatasetId());
@@ -300,8 +295,7 @@ class ElectionDAOTest extends DAOTestHelper {
     Dac dac = createDac();
     User user = createUser();
     String darCode = "DAR-1234567890";
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset dataset = createDataset();
     datasetDAO.updateDatasetDacId(dataset.getDatasetId(), dac.getDacId());
@@ -319,8 +313,7 @@ class ElectionDAOTest extends DAOTestHelper {
     Dataset dataset = createDataset();
     User user = createUser();
     String darCode = "DAR-1234567890";
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     createDataAccessElection(dar.getReferenceId(), dataset.getDatasetId());
 
@@ -334,8 +327,7 @@ class ElectionDAOTest extends DAOTestHelper {
     Dac dac = createDac();
     User user = createUser();
     String darCode = "DAR-1234567890";
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset d = createDataset();
     datasetDAO.updateDatasetDacId(d.getDatasetId(), dac.getDacId());
@@ -358,8 +350,7 @@ class ElectionDAOTest extends DAOTestHelper {
   void testFindElectionWithFinalVoteById_ReflectsClearedFinalVote() {
     User chair = createUserWithRole(UserRoles.CHAIRPERSON.getRoleId());
     User user = createUser();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection("DAR-1952", user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection("DAR-1952", user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset d = createDataset();
     Election e = createDataAccessElection(dar.getReferenceId(), d.getDatasetId());
@@ -395,8 +386,7 @@ class ElectionDAOTest extends DAOTestHelper {
     Dac dac = createDac();
     User user = createUser();
     String darCode = "DAR-1234567890";
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset d = createDataset();
     User u = createUserWithRoleInDac(UserRoles.CHAIRPERSON.getRoleId(), dac.getDacId());
@@ -762,8 +752,7 @@ class ElectionDAOTest extends DAOTestHelper {
   void testArchiveElectionByIds() {
     User user = createUser();
     String darCode = "DAR-1234567890";
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset d1 = createDataset();
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), d1.getDatasetId());
@@ -906,7 +895,7 @@ class ElectionDAOTest extends DAOTestHelper {
   }
 
   private DataAccessRequest createDataAccessRequestWithUserIdV3(Integer userId, String darCode) {
-    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, userId, FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, userId);
     for (int i = 0; i < 4; i++) {
       createDataAccessRequest(userId, collectionId);
     }

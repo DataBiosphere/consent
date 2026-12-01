@@ -38,7 +38,6 @@ import java.io.IOException;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -651,8 +650,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     dar.addDatasetIds(List.of(1, 2, 3));
     dar.setReferenceId("id");
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(1);
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(1);
     when(dataSetDAO.filterDatasetIdsByAutomationRuleType(
             dar.getDatasetIds(), DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL.name()))
         .thenReturn(List.of());
@@ -675,8 +673,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
     when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
     when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(randomInt(1, 100));
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(randomInt(1, 100));
     when(dataAccessRequestDAO.insertDataAccessRequest(
             anyInt(), anyString(), anyInt(), any(DataAccessRequestData.class), anyString()))
         .thenReturn(1);
@@ -711,8 +708,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
     when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
     when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(99);
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(99);
     when(dataAccessRequestDAO.insertDataAccessRequest(
             anyInt(), anyString(), anyInt(), any(DataAccessRequestData.class), anyString()))
         .thenReturn(12);
@@ -761,8 +757,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
     when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
     when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(randomInt(1, 100));
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(randomInt(1, 100));
     when(dataAccessRequestDAO.insertDataAccessRequest(
             anyInt(), anyString(), anyInt(), any(DataAccessRequestData.class), anyString()))
         .thenReturn(1);
@@ -819,8 +814,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
     when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
     when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(randomInt(1, 100));
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(randomInt(1, 100));
     when(dataAccessRequestDAO.insertDataAccessRequest(
             anyInt(), anyString(), anyInt(), any(DataAccessRequestData.class), anyString()))
         .thenReturn(1);

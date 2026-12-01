@@ -419,8 +419,7 @@ class DarCollectionServiceDAOTest extends DAOTestHelper {
     String darCode = uniqueDarCode();
     DacAndDataset dacAndDataset = createDacAndDataset();
     DacAndDataset dacAndDataset2 = createDacAndDataset();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     createDarForCollection(user, collectionId, dacAndDataset.dataset);
     DarCollection collection = darCollectionDAO.findDARCollectionByCollectionId(collectionId);
     DataAccessRequest dar = collection.getDars().values().stream().findFirst().orElseThrow();

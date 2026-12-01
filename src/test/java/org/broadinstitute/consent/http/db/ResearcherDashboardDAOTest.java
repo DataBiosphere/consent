@@ -535,8 +535,7 @@ class ResearcherDashboardDAOTest extends DAOTestHelper {
   }
 
   private Integer createCollection(User user) {
-    return darCollectionDAO.insertDarCollection(
-        "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+    return darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
   }
 
   private String createSubmittedDar(

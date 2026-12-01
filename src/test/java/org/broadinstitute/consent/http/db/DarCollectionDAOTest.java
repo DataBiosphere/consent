@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -18,6 +20,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.broadinstitute.consent.http.enumeration.ElectionStatus;
 import org.broadinstitute.consent.http.enumeration.ElectionType;
 import org.broadinstitute.consent.http.enumeration.UserFields;
@@ -216,8 +219,7 @@ class DarCollectionDAOTest extends DAOTestHelper {
     createLibraryCard(user);
     User updatedUser = userDAO.findUserById(user.getUserId());
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, updatedUser.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, updatedUser.getUserId());
     createDataAccessRequest(updatedUser.getUserId(), collectionId);
 
     DarCollection collection = darCollectionDAO.findDARCollectionByCollectionId(collectionId);
@@ -327,8 +329,7 @@ class DarCollectionDAOTest extends DAOTestHelper {
     createLibraryCard(user);
     User updatedUser = userDAO.findUserById(user.getUserId());
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, updatedUser.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, updatedUser.getUserId());
     createDataAccessRequest(updatedUser.getUserId(), collectionId);
 
     DarCollection collection =
@@ -489,8 +490,7 @@ class DarCollectionDAOTest extends DAOTestHelper {
     createLibraryCard(user);
     User updatedUser = userDAO.findUserById(user.getUserId());
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, updatedUser.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, updatedUser.getUserId());
     createDataAccessRequest(updatedUser.getUserId(), collectionId);
 
     DarCollection collection =
@@ -516,14 +516,14 @@ class DarCollectionDAOTest extends DAOTestHelper {
   void testInsertDarCollectionNegative() {
     Integer userId = createUser().getUserId();
     try {
-      darCollectionDAO.insertDarCollection("darCode", 0, FIXED_DATE);
+      darCollectionDAO.insertDarCollection("darCode", 0);
     } catch (Exception e) {
       assertEquals(
           PSQLState.FOREIGN_KEY_VIOLATION.getState(), ((PSQLException) e.getCause()).getSQLState());
     }
     try {
-      darCollectionDAO.insertDarCollection("darCode", userId, FIXED_DATE);
-      darCollectionDAO.insertDarCollection("darCode", userId, FIXED_DATE);
+      darCollectionDAO.insertDarCollection("darCode", userId);
+      darCollectionDAO.insertDarCollection("darCode", userId);
     } catch (Exception e) {
       assertEquals(
           PSQLState.UNIQUE_VIOLATION.getState(), ((PSQLException) e.getCause()).getSQLState());
@@ -537,26 +537,64 @@ class DarCollectionDAOTest extends DAOTestHelper {
     assertNull(collection.getUpdateDate());
     assertNull(collection.getUpdateUserId());
     User user = createUser();
-    Date date = FIXED_DATE;
-    darCollectionDAO.updateDarCollection(collection.getDarCollectionId(), user.getUserId(), date);
+    Instant transactionNow =
+        writeInTransaction(
+            () ->
+                darCollectionDAO.updateDarCollection(
+                    collection.getDarCollectionId(), user.getUserId()));
     DarCollection updated =
         darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId());
     assertEquals(user.getUserId(), updated.getUpdateUserId());
-    assertEquals(date, updated.getUpdateDate());
+    assertEquals(transactionNow, updated.getUpdateDate().toInstant());
+  }
+
+  @Test
+  void testInsertDarCollectionWritesNow() {
+    Integer userId = createUser().getUserId();
+    AtomicReference<Integer> collectionId = new AtomicReference<>();
+    Instant transactionNow =
+        writeInTransaction(
+            () -> collectionId.set(darCollectionDAO.insertDarCollection(uniqueDarCode(), userId)));
+    // The find methods join a DAR, so read the new, empty collection directly.
+    Map<String, Object> inserted =
+        jdbi.withHandle(
+            h ->
+                h.createQuery(
+                        "SELECT create_date, update_date FROM dar_collection WHERE collection_id = :id")
+                    .bind("id", collectionId.get())
+                    .mapToMap()
+                    .one());
+    assertEquals(transactionNow, ((Timestamp) inserted.get("create_date")).toInstant());
+    assertNull(inserted.get("update_date"));
+  }
+
+  /**
+   * Runs the write in a transaction and returns that transaction's NOW(). An on-demand DAO joins
+   * the open transaction, so NOW() here is the value that the write stores.
+   */
+  private static Instant writeInTransaction(Runnable write) {
+    AtomicReference<Instant> transactionNow = new AtomicReference<>();
+    jdbi.useTransaction(
+        h -> {
+          transactionNow.set(
+              h.createQuery("SELECT NOW()").mapTo(OffsetDateTime.class).one().toInstant());
+          write.run();
+        });
+    return transactionNow.get();
   }
 
   @Test
   void testUpdateDarCollectionNegative() {
     Integer userId = createUser().getUserId();
     try {
-      darCollectionDAO.updateDarCollection(0, userId, FIXED_DATE);
+      darCollectionDAO.updateDarCollection(0, userId);
     } catch (Exception e) {
       assertEquals(
           PSQLState.FOREIGN_KEY_VIOLATION.getState(), ((PSQLException) e.getCause()).getSQLState());
     }
     try {
       DarCollection collection = createDarCollection();
-      darCollectionDAO.updateDarCollection(collection.getDarCollectionId(), 0, FIXED_DATE);
+      darCollectionDAO.updateDarCollection(collection.getDarCollectionId(), 0);
     } catch (Exception e) {
       assertEquals(
           PSQLState.FOREIGN_KEY_VIOLATION.getState(), ((PSQLException) e.getCause()).getSQLState());
@@ -611,7 +649,7 @@ class DarCollectionDAOTest extends DAOTestHelper {
     Dataset dataset = createDataset();
 
     // creating a collection and DAR
-    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId(), now);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest testDar = createDAR(user, dataset, collectionId, now);
 
     // create a DAC
@@ -768,8 +806,7 @@ class DarCollectionDAOTest extends DAOTestHelper {
     Integer userId = user.getUserId();
     createUserProperty(userId, UserFields.ERA_STATUS.getValue());
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     Dataset dataset = createDataset();
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), dataset.getDatasetId());
@@ -792,8 +829,7 @@ class DarCollectionDAOTest extends DAOTestHelper {
     Integer userId = user.getUserId();
     createUserProperty(userId, UserFields.ERA_STATUS.getValue());
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
 
     Dataset dataset1 = createDataset();
@@ -853,8 +889,7 @@ class DarCollectionDAOTest extends DAOTestHelper {
   private DarCollection createDarCollection() {
     User user = createUserWithInstitution();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     Dataset dataset = createDataset();
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), dataset.getDatasetId());

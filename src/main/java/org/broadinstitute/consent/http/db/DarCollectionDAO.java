@@ -1,6 +1,5 @@
 package org.broadinstitute.consent.http.db;
 
-import java.util.Date;
 import java.util.List;
 import org.broadinstitute.consent.http.db.mapper.DarCollectionReducer;
 import org.broadinstitute.consent.http.models.DarCollection;
@@ -275,7 +274,8 @@ public interface DarCollectionDAO extends Transactional<DarCollectionDAO> {
       @Bind("collectionId") Integer collectionId);
 
   /**
-   * Create a new DAR Collection with the given dar code, create user ID, and create date
+   * Create a new DAR Collection with the given dar code and create user ID. The database writes
+   * create_date with NOW().
    *
    * @return Integer, ID of newly created DarCollection
    */
@@ -283,19 +283,18 @@ public interface DarCollectionDAO extends Transactional<DarCollectionDAO> {
       """
         INSERT INTO dar_collection
         (dar_code, create_user_id, create_date)
-        VALUES (:darCode, :createUserId, :createDate)
+        VALUES (:darCode, :createUserId, NOW())
       """)
   @GetGeneratedKeys
   Integer insertDarCollection(
-      @Bind("darCode") String darCode,
-      @Bind("createUserId") Integer createUserId,
-      @Bind("createDate") Date createDate);
+      @Bind("darCode") String darCode, @Bind("createUserId") Integer createUserId);
 
-  /** Update the update user and update date of the DAR Collection with the given collection ID */
+  /**
+   * Update the update user of the DAR Collection with the given collection ID. The database writes
+   * update_date with NOW().
+   */
   @SqlUpdate(
-      "UPDATE dar_collection SET update_user_id = :updateUserId, update_date = :updateDate WHERE collection_id = :collectionId")
+      "UPDATE dar_collection SET update_user_id = :updateUserId, update_date = NOW() WHERE collection_id = :collectionId")
   void updateDarCollection(
-      @Bind("collectionId") Integer collectionId,
-      @Bind("updateUserId") Integer updateUserId,
-      @Bind("updateDate") Date updateDate);
+      @Bind("collectionId") Integer collectionId, @Bind("updateUserId") Integer updateUserId);
 }

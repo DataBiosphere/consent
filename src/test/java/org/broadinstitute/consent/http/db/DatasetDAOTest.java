@@ -1828,8 +1828,7 @@ class DatasetDAOTest extends DAOTestHelper {
   private DarCollection createDarCollectionWithDatasets(
       int dacId, User user, List<Dataset> datasets) {
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     IntStream.range(0, datasets.size())
         .forEach(
             index -> {
@@ -1843,8 +1842,7 @@ class DatasetDAOTest extends DAOTestHelper {
 
   private DarCollection createDarCollectionWithDatasetsNewModel(User user, List<Dataset> datasets) {
     String darCode = uniqueDarCode();
-    Date now = new Date();
-    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId(), now);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     List<Integer> datasetIds = datasets.stream().map(Dataset::getDatasetId).toList();
     createDataAccessRequestNewModel(collectionId, datasetIds, user.getUserId());
     return darCollectionDAO.findDARCollectionByCollectionId(collectionId);

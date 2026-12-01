@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -55,8 +54,7 @@ class DraftEditLockTest extends DAOTestHelper {
   @Test
   void editWaitingOnASubmitDoesNotTurnTheSubmittedDarBackIntoADraft() throws Exception {
     User user = createUser();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     String referenceId = randomAlphanumeric(10);
     DataAccessRequestData original = new DataAccessRequestData();
     original.setOtherText("submitted content");
@@ -114,8 +112,7 @@ class DraftEditLockTest extends DAOTestHelper {
   @Test
   void editWaitingOnAnElectionBeingOpenedIsRejected() throws Exception {
     User user = createUser();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     String referenceId = randomAlphanumeric(10);
     DataAccessRequestData original = new DataAccessRequestData();
     original.setOtherText("reviewed content");
@@ -176,8 +173,7 @@ class DraftEditLockTest extends DAOTestHelper {
   @Test
   void uploadWaitingOnAnotherUploadReplacesTheLocationThatOneSaved() throws Exception {
     User user = createUser();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     String referenceId = randomAlphanumeric(10);
     DataAccessRequestData original = new DataAccessRequestData();
     original.setIrbDocumentLocation("original-irb");
