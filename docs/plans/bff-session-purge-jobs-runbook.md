@@ -137,7 +137,9 @@ Do one environment at a time: dev, then staging, then prod.
    also proves that setting. (`SHOW cron.database_name` fails for `consent`: it needs
    `pg_read_all_settings`.) If the row is missing, stop.
 
-5. **Check the `cron` privileges of `consent`.** Run the query. Expect `true`:
+5. **Check the `cron` privileges of `consent`.** Stay on the `postgres` database. The `cron`
+   schema exists only there, so these queries fail on the `consent` database. Run the query.
+   Expect `true`:
 
    ```sql
    SELECT has_schema_privilege('consent', 'cron', 'USAGE');
@@ -150,6 +152,8 @@ Do one environment at a time: dev, then staging, then prod.
           has_function_privilege('consent', 'cron.unschedule(text)', 'EXECUTE') AS unschedule;
    ```
 
+   If each result is `true`, `consent` needs no grant. Go to the record below.
+
    If a result is `false`, a member of `cloudsqlsuperuser` (for example the `postgres` user) must
    sign in to Cloud SQL Studio on the `postgres` database and run:
 
@@ -158,7 +162,8 @@ Do one environment at a time: dev, then staging, then prod.
    GRANT EXECUTE ON FUNCTION cron.schedule_in_database(text, text, text, text, text, boolean) TO consent;
    ```
 
-   Then do this step again as `consent`. If a `GRANT` fails with `permission denied`, stop. The
+   Then sign in again as the `consent` user on the `postgres` database, and do the checks again.
+   If a `GRANT` fails with `permission denied`, stop. The
    owner of the extension must make the grant.
 
    In [Results](#results), record the result of each check before the grants, and the role that
