@@ -922,8 +922,9 @@ The team chose **option 3 with storage B**. The decision was recorded on 2026-11
 
 - Storage B keeps the personal data fields of section 3.1a in the stored document, as ES does today.
 - Storage C (views) is not part of this migration, mainly because of time: the work must be done by
-  the end of January 2027 to meet the ES renewal goal (section 9.1a). A view can replace the search
-  document table and its writes later.
+  the end of January 2027 to meet the ES renewal goal. Section 9.1a sets the target for the
+  milestone (no ES reads or writes) at 20 January 2027, one sprint before the 1 February renewal.
+  A view can replace the search document table and its writes later.
 - Questions 10 and 11 in section 11 apply only to storage C, so this migration does not need their
   answers. The other open questions stay open.
 
