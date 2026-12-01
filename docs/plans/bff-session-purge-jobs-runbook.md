@@ -162,19 +162,21 @@ Do one environment at a time: dev, then staging, then prod.
    ```
 
 9. **Check the hourly run.** After the next full hour, sign in to Cloud SQL Studio on the
-   `postgres` database as `consent` again, and run:
+   `postgres` database as `consent` again, and run the query. It shows the last run of each job:
 
    ```sql
-   SELECT j.jobname, d.status, d.return_message, d.start_time, d.end_time
+   SELECT DISTINCT ON (j.jobname) j.jobname, d.status, d.return_message, d.start_time, d.end_time
    FROM cron.job_run_details d JOIN cron.job j USING (jobid)
-   ORDER BY d.start_time DESC LIMIT 5;
+   ORDER BY j.jobname, d.start_time DESC;
    ```
 
    Expect a `consent-purge-expired-user-sessions` row with `status` = `succeeded`. The
    `return_message` is `DELETE <n>`, where `<n>` is the number of rows that the job deleted.
+   Before the first Sunday run, the query shows no row for the weekly job.
 
 10. **Check the weekly run** on the Monday after the procedure, with the same query. Expect a
-    `consent-purge-user-session-audit` row with `status` = `succeeded`.
+    `consent-purge-user-session-audit` row with `status` = `succeeded` and a `start_time` on the
+    Sunday at 03:30 GMT.
 
 If a run fails, `return_message` gives the error.
 
