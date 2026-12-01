@@ -202,6 +202,19 @@ jobs: do steps 6 to 8 again, and tell the team.
 
 If a run failed, `return_message` gives the error.
 
+To see each run of a job, run this query. Replace the job name to see the other job:
+
+```sql
+SELECT d.start_time, d.status, d.return_message
+FROM cron.job_run_details d JOIN cron.job j USING (jobid)
+WHERE j.jobname = 'consent-purge-expired-user-sessions'
+ORDER BY d.start_time;
+```
+
+For the hourly job, expect one row for each full hour since step 7. For the weekly job, expect one
+row for each Sunday since step 7. Expect `status` = `succeeded` in each row. If a row is missing,
+the job did not run at that time.
+
 ## Rollback
 
 Sign in to Cloud SQL Studio on the `postgres` database as `consent`, and run:
