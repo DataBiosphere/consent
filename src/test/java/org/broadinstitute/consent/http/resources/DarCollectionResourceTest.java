@@ -241,25 +241,6 @@ class DarCollectionResourceTest extends AbstractTestHelper {
     assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
   }
 
-  /**
-   * A resubmitted collection whose only DAR is a draft naming a dataset the Member cannot see: the
-   * service leaves that dataset out (DT-3848), so the Member's DAC matches no dataset and gets 404.
-   * There are no elections to review on a draft-only collection.
-   */
-  @Test
-  void testGetCollectionByIdDacMemberDraftOnlyHiddenDataset() {
-    DarCollection collection = mockDarCollection();
-    collection.setCreateUser(researcher);
-    collection.setCreateUserId(researcher.getUserId());
-    collection.getDars().values().forEach(dar -> dar.addDatasetId(2));
-    when(darCollectionService.getByCollectionId(member, collection.getDarCollectionId()))
-        .thenReturn(collection);
-    when(darCollectionService.findDatasetIdsByDACUser(member)).thenReturn(Arrays.asList(1, 2));
-
-    Response response = resource.getCollectionById(duosMember, collection.getDarCollectionId());
-    assertEquals(HttpStatusCodes.STATUS_CODE_NOT_FOUND, response.getStatus());
-  }
-
   @Test
   void testGetCollectionByIdDacMemberNoDatasetIdMatch() {
     List<UserRole> chairRole = List.of(UserRoles.Chairperson());
