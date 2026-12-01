@@ -79,7 +79,8 @@ studies of a data custodian once the ownership rule is corrected (Q15). They dif
 | --- | --- |
 | Data Library models and workspaces | Counts every entry of the study lists, with or without a record id. The `counts` view counts rows. |
 | Data Submissions total | One number: the studies, the datasets, and seven asset types (no funding), with no search or filter. |
-| DAC datasets, Institution library | Scopes that `/api/search` does not have (contract section 3). |
+| DAC datasets | The `dacIds` scope exists in `/api/search` (contract section 3), but the `counts` view does not accept it. |
+| Institution library | A scope that `/api/search` does not have (contract section 3). |
 
 The plan for the dashboards is in design section 7.4.
 
