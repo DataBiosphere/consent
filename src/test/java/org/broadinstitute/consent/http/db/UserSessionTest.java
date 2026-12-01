@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jdbi.v3.core.Handle;
 import org.junit.jupiter.api.Test;
 
 /* WARNING: This test class makes use of underlying Java Cryptographic functions.  If these cryptographic operations were to reach production code and customer requirements dictate, this code would need to be running in a FIPS compliant JVM.
@@ -362,13 +363,22 @@ class UserSessionTest extends DAOTestHelper {
   }
 
   @Test
-  void purgeAudit_deletesAtExactlyTheRetentionPeriod() {
-    insertAudit("INTERVAL '25 months'", "INTERVAL '24 months 1 minute'");
-    long inside = insertAudit("INTERVAL '25 months'", "INTERVAL '24 months -1 minute'");
+  void purgeAudit_keepsARowThatEndedExactlyAtTheRetentionPeriod() {
+    // NOW() is the start time of the transaction, so the inserts and the purge use one cutoff.
+    jdbi.useTransaction(
+        h -> {
+          insertAudit(h, "INTERVAL '25 months'", "INTERVAL '24 months 1 minute'");
+          long exact = insertAudit(h, "INTERVAL '25 months'", "INTERVAL '24 months'");
+          long inside = insertAudit(h, "INTERVAL '25 months'", "INTERVAL '24 months -1 minute'");
 
-    assertEquals(1, purgeAudit());
+          assertEquals(1, h.execute(runbookCommand("user_session_audit")));
 
-    assertEquals(List.of(inside), queryAuditIds());
+          assertEquals(
+              List.of(exact, inside),
+              h.createQuery("SELECT id FROM user_session_audit ORDER BY id")
+                  .mapTo(Long.class)
+                  .list());
+        });
   }
 
   @Test
@@ -425,20 +435,22 @@ class UserSessionTest extends DAOTestHelper {
    * endedAgo leaves the row open.
    */
   private long insertAudit(String createdAgo, String endedAgo) {
+    return jdbi.withHandle(h -> insertAudit(h, createdAgo, endedAgo));
+  }
+
+  private static long insertAudit(Handle h, String createdAgo, String endedAgo) {
     String endedAt = endedAgo == null ? "NULL" : "NOW() - " + endedAgo;
-    return jdbi.withHandle(
-        h ->
-            h.createQuery(
-                    "INSERT INTO user_session_audit (sid_hash, created_at, ended_at, end_reason)"
-                        + " VALUES (:hash, NOW() - "
-                        + createdAgo
-                        + ", "
-                        + endedAt
-                        + ", :reason) RETURNING id")
-                .bind("hash", sha256Hex(UUID.randomUUID().toString()))
-                .bind("reason", endedAgo == null ? null : "expired")
-                .mapTo(Long.class)
-                .one());
+    return h.createQuery(
+            "INSERT INTO user_session_audit (sid_hash, created_at, ended_at, end_reason)"
+                + " VALUES (:hash, NOW() - "
+                + createdAgo
+                + ", "
+                + endedAt
+                + ", :reason) RETURNING id")
+        .bind("hash", sha256Hex(UUID.randomUUID().toString()))
+        .bind("reason", endedAgo == null ? null : "expired")
+        .mapTo(Long.class)
+        .one();
   }
 
   private static final Path RUNBOOK = Path.of("docs/plans/bff-session-purge-jobs-runbook.md");
