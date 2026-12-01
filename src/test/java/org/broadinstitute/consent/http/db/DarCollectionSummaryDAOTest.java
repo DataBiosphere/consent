@@ -1161,6 +1161,35 @@ class DarCollectionSummaryDAOTest extends DAOTestHelper {
     assertEquals(1, summary.getDatasetCount());
   }
 
+  /**
+   * A submitted DAR without dar_dataset rows, as a DAC converted to external leaves it, has no
+   * summary either, so a null summary does not mean that the collection holds only drafts.
+   */
+  @Test
+  void testGetDarCollectionSummaryByCollectionIdWithoutDarDatasetsIsNull() {
+    User user = createUser();
+    Integer collectionId = createDarCollection(user.getUserId());
+    createDataAccessRequest(collectionId, user.getUserId());
+
+    assertNull(darCollectionSummaryDAO.getDarCollectionSummaryByCollectionId(collectionId));
+  }
+
+  /** A resubmitted collection's DARs are drafts again, and the summary covers submitted DARs. */
+  @Test
+  void testGetDarCollectionSummaryByCollectionIdOfAResubmittedCollectionIsNull() {
+    User user = createUser();
+    Dataset dataset = createDataset(user.getUserId());
+    Integer collectionId = createDarCollection(user.getUserId());
+    DataAccessRequest dar = createDataAccessRequest(collectionId, user.getUserId());
+    dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), dataset.getDatasetId());
+    assertNotNull(darCollectionSummaryDAO.getDarCollectionSummaryByCollectionId(collectionId));
+
+    dataAccessRequestDAO.updateDataToDraftByReferenceId(
+        dar.getReferenceId(), user.getUserId(), dar.getData());
+
+    assertNull(darCollectionSummaryDAO.getDarCollectionSummaryByCollectionId(collectionId));
+  }
+
   @Test
   void testGetDarCollectionSummaryByCollectionId_NoElectionsPresent() {
     User userOne = createUser();

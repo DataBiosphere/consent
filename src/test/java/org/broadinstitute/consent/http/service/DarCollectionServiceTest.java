@@ -481,10 +481,100 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     assertEquals(expectedException, exception);
   }
 
+  /**
+   * A resubmitted collection holds only drafts. The researcher deletes the draft instead of
+   * canceling it, and nothing is read or changed.
+   */
+  @Test
+  void testCancelDarCollectionAsResearcherRefusesADraftCollection() {
+    Set<Dataset> datasets = new HashSet<>();
+    DarCollection collection = generateMockDarCollection(datasets);
+    User user = new User();
+    user.setUserId(1);
+    collection.setCreateUserId(user.getUserId());
+
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
+    BadRequestException exception =
+        assertThrows(
+            BadRequestException.class,
+            () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
+    assertEquals(DarCollectionService.DRAFT_COLLECTION_CANCEL_ERROR, exception.getMessage());
+    verify(dataAccessRequestDAO, never()).cancelByReferenceIds(any());
+    verifyNoInteractions(darCollectionSummaryDAO, electionDAO);
+  }
+
+  /**
+   * The caller read the collection before the lock. A resubmit that committed while the cancel
+   * waited turned its DARs back into drafts, so the check reads them again under the lock and
+   * cancels nothing.
+   */
+  @Test
+  void testCancelDarCollectionAsResearcherReadsTheDarsUnderTheLock() {
+    Set<Dataset> datasets = new HashSet<>();
+    DarCollection stale = generateMockDarCollection(datasets);
+    stale.getDars().values().forEach(d -> d.setSubmissionDate(new Timestamp(1_000L)));
+    DarCollection resubmitted = generateMockDarCollection(datasets);
+    User user = new User();
+    user.setUserId(1);
+    stale.setCreateUserId(user.getUserId());
+    when(darCollectionDAO.findDARCollectionByCollectionId(stale.getDarCollectionId()))
+        .thenReturn(resubmitted);
+
+    BadRequestException exception =
+        assertThrows(
+            BadRequestException.class,
+            () -> service.cancelDarCollectionByRole(user, stale, UserRoles.RESEARCHER));
+    assertEquals(DarCollectionService.DRAFT_COLLECTION_CANCEL_ERROR, exception.getMessage());
+    verify(dataAccessRequestDAO, never()).cancelByReferenceIds(any());
+  }
+
+  /**
+   * A DAC converted to external removes the dar_dataset rows of submitted DARs, so the collection
+   * has no summary. The DARs are submitted, so the cancel goes ahead.
+   */
+  @Test
+  void testCancelDarCollectionAsResearcherWithoutASummaryCancelsSubmittedDars() {
+    Set<Dataset> datasets = new HashSet<>();
+    DarCollection collection = generateMockDarCollection(datasets);
+    collection.getDars().values().forEach(d -> d.setSubmissionDate(new Timestamp(1_000L)));
+    User user = new User();
+    user.setUserId(1);
+    collection.setCreateUserId(user.getUserId());
+    when(darCollectionDAO.findDARCollectionByCollectionId(any())).thenReturn(collection);
+    when(electionDAO.findLastElectionsByReferenceIds(anyList())).thenReturn(List.of());
+
+    service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER);
+
+    verify(dataAccessRequestDAO).cancelByReferenceIds(anyList());
+  }
+
+  /** Without a summary, a submitted progress report in the collection still blocks the cancel. */
+  @Test
+  void testCancelDarCollectionAsResearcherWithoutASummaryRefusesAProgressReport() {
+    Set<Dataset> datasets = new HashSet<>();
+    DarCollection collection = generateMockDarCollection(datasets);
+    collection.getDars().values().forEach(d -> d.setSubmissionDate(new Timestamp(1_000L)));
+    collection.getDars().values().iterator().next().setParentId(1);
+    User user = new User();
+    user.setUserId(1);
+    collection.setCreateUserId(user.getUserId());
+
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
+    BadRequestException exception =
+        assertThrows(
+            BadRequestException.class,
+            () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
+    assertEquals("Cannot cancel a progress report", exception.getMessage());
+    verify(dataAccessRequestDAO, never()).cancelByReferenceIds(any());
+  }
+
   @Test
   void testCancelDarCollection_noElections() {
     Set<Dataset> datasets = new HashSet<>();
     DarCollection collection = generateMockDarCollection(datasets);
+    collection.getDars().values().forEach(d -> d.setSubmissionDate(new Timestamp(1_000L)));
     collection.getDars().values().forEach(d -> d.getData().setStatus("Canceled"));
     when(darCollectionDAO.findDARCollectionByCollectionId(any())).thenReturn(collection);
     when(darCollectionSummaryDAO.getDarCollectionSummaryByCollectionId(
@@ -506,6 +596,7 @@ class DarCollectionServiceTest extends AbstractTestHelper {
   void testCancelDarCollection_electionPresent() {
     Set<Dataset> datasets = new HashSet<>();
     DarCollection collection = generateMockDarCollection(datasets);
+    collection.getDars().values().forEach(d -> d.setSubmissionDate(new Timestamp(1_000L)));
 
     when(electionDAO.findLastElectionsByReferenceIds(anyList()))
         .thenReturn(List.of(new Election()));
@@ -516,6 +607,8 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     User user = new User();
     user.setUserId(1);
     collection.setCreateUserId(user.getUserId());
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
     assertThrows(
         BadRequestException.class,
         () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
@@ -550,6 +643,7 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     dar.setReferenceId(UUID.randomUUID().toString());
     DataAccessRequestData data = new DataAccessRequestData();
     dar.setData(data);
+    dar.setSubmissionDate(new Timestamp(1_000L));
     DarCollection collection = createMockCollections().getFirst();
     collection.addDar(dar);
     when(electionDAO.findLastElectionsByReferenceIds(anyList())).thenReturn(List.of());
@@ -575,6 +669,7 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     dar.setReferenceId(UUID.randomUUID().toString());
     DataAccessRequestData data = new DataAccessRequestData();
     dar.setData(data);
+    dar.setSubmissionDate(new Timestamp(1_000L));
     DarCollection collection = createMockCollections().getFirst();
     collection.addDar(dar);
     Election election = createMockElection();
@@ -589,6 +684,8 @@ class DarCollectionServiceTest extends AbstractTestHelper {
             collection.getDarCollectionId()))
         .thenReturn(new DarCollectionSummary());
 
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
     assertThrows(
         BadRequestException.class,
         () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
@@ -671,7 +768,9 @@ class DarCollectionServiceTest extends AbstractTestHelper {
   @Test
   void cancelDarCollectionByRole_ProgressReport() {
     DarCollection collection = createMockCollections().getFirst();
-    collection.addDar(new DataAccessRequest());
+    DataAccessRequest submitted = new DataAccessRequest();
+    submitted.setSubmissionDate(new Timestamp(1_000L));
+    collection.addDar(submitted);
     DarCollectionSummary summary = new DarCollectionSummary();
     summary.addParentChildRelationship(123, "456");
     summary.setSubmissionDate(new Timestamp(0));
@@ -681,6 +780,8 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     User user = new User();
     user.setUserId(1);
     collection.setCreateUserId(user.getUserId());
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
     assertThrows(
         BadRequestException.class,
         () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
