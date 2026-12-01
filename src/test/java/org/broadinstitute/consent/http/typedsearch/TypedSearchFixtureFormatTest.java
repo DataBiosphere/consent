@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.typedsearch;
 import static org.broadinstitute.consent.http.typedsearch.TypedSearchFixtures.fields;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -56,7 +57,12 @@ class TypedSearchFixtureFormatTest {
       errors.add("source must name a typed search document");
     }
 
-    fields(fixture.path("user"), Set.of("roles", "relation"), Set.of("roles"), "user", errors);
+    fields(
+        fixture.path("user"),
+        Set.of("roles", "relation", "chairDacIds"),
+        Set.of("roles"),
+        "user",
+        errors);
     Set<String> roles = TypedSearchFixtures.roles(fixture);
     if (roles.isEmpty()) {
       errors.add("user.roles must have at least one role");
@@ -68,8 +74,19 @@ class TypedSearchFixtureFormatTest {
         errors.add("unknown role: " + role);
       }
     }
+    JsonNode chairDacIds = fixture.path("user").path("chairDacIds");
+    if (!chairDacIds.isMissingNode()
+        && (!roles.contains("CHAIRPERSON")
+            || !chairDacIds.isArray()
+            || chairDacIds.isEmpty()
+            || !allPositiveInts(chairDacIds))) {
+      errors.add("user.chairDacIds is a list of DAC ids, for a user with the CHAIRPERSON role");
+    }
 
     JsonNode response = fixture.path("response");
+    if (!response.path("status").isInt()) {
+      errors.add("response.status must be a whole JSON number");
+    }
     int status = response.path("status").asInt();
     if (status == 200) {
       fields(response, Set.of("status", "body"), Set.of("status", "body"), "response", errors);
@@ -94,5 +111,20 @@ class TypedSearchFixtureFormatTest {
       errors.add("response.status must be 200 or a status of the contract: " + status);
     }
     assertEquals(List.of(), errors, name);
+  }
+
+  private static boolean allPositiveInts(JsonNode list) {
+    for (JsonNode id : list) {
+      if (!id.isInt() || id.asInt() < 1) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @Test
+  void mapperRejectsContentAfterTheFirstValue() {
+    assertThrows(
+        Exception.class, () -> TypedSearchFixtures.MAPPER.readTree("{\"view\":\"datasets\"} {}"));
   }
 }

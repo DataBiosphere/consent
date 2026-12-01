@@ -27,7 +27,9 @@ final class TypedSearchFixtures {
   static final int DEFAULT_FACET_SIZE = 10;
 
   static final ObjectMapper MAPPER =
-      new ObjectMapper().enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
+      new ObjectMapper()
+          .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+          .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   private static final String ROOT = "fixtures/typed-search";
   private static Map<String, JsonNode> registry;
 
@@ -59,7 +61,10 @@ final class TypedSearchFixtures {
       try (Stream<Path> files = Files.list(root().resolve("registry"))) {
         for (Path file : files.filter(f -> f.toString().endsWith(".json")).toList()) {
           JsonNode view = MAPPER.readTree(Files.readString(file));
-          views.put(view.path("view").asText(), view);
+          if (views.put(view.path("view").asText(), view) != null) {
+            throw new IllegalStateException(
+                "two registry files have the view " + view.path("view").asText() + ": " + file);
+          }
         }
       } catch (IOException e) {
         throw new UncheckedIOException(e);
@@ -69,6 +74,14 @@ final class TypedSearchFixtures {
       registry = views;
     }
     return registry;
+  }
+
+  /**
+   * The DACs where the user of a fixture holds the Chairperson role. Roles are per DAC, so a {@code
+   * dacTable} row has the {@code dacTable} fields only for these DACs (registry section 5).
+   */
+  static Set<String> chairDacIds(JsonNode fixture) {
+    return strings(fixture.path("user").path("chairDacIds"));
   }
 
   static Set<String> roles(JsonNode fixture) {
