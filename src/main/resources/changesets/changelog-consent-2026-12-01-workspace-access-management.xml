@@ -14,6 +14,15 @@
     a string, or when its text is anything other than the three values: free text cannot map to
     the enum without a person to review it. `access` itself stays; DT-4305 retires it.
 
+    `open` is not copied onto an entry that has a `dataUse`. DataUsePrimaryValidator requires
+    exactly one primary data use when access management is missing, controlled or external, but
+    none when it is open, so that copy could store a pair the write rules reject. A person reviews
+    those entries instead.
+
+    A row whose text holds the escape \u0000 is skipped. Gson writes a NUL character that way and
+    the text column keeps it, but jsonb rejects it, and one such row would fail the whole
+    migration.
+
     The `workspaces` study property is the source of truth. The study_workspace rows and the
     search index are copies of it, so after the release an admin runs
     POST /api/dataset/study/{studyId}/assets/records for each changed study.
@@ -35,6 +44,7 @@
         SELECT sp.study_property_id, sp.value
         FROM study_property sp
         WHERE sp.key = 'workspaces'
+          AND strpos(sp.value, '\u0000') = 0
       ),
       array_rows AS MATERIALIZED (
         SELECT w.study_property_id, w.value::jsonb AS old_value
@@ -50,6 +60,11 @@
                   AND (e.entry ->> 'accessManagement') IS NULL
                   AND jsonb_typeof(e.entry -> 'access') = 'string'
                   AND lower(trim(e.entry ->> 'access')) IN ('open', 'controlled', 'external')
+                  AND NOT (
+                    lower(trim(e.entry ->> 'access')) = 'open'
+                    AND jsonb_typeof(e.entry -> 'dataUse') IS NOT NULL
+                    AND jsonb_typeof(e.entry -> 'dataUse') != 'null'
+                  )
                 THEN e.entry || jsonb_build_object('accessManagement', lower(trim(e.entry ->> 'access')))
                 ELSE e.entry
               END

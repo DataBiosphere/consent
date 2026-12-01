@@ -86,7 +86,8 @@ class WorkspaceAccessManagementMigrationTest extends DAOTestHelper {
         insertStudyWithWorkspaces(
             """
             [{"workspaceId": 1, "access": "public"},
-             {"workspaceId": 2, "access": "OPEN", "tools": ["a"], "dataUse": {"generalUse": true}},
+             {"workspaceId": 2, "access": "CONTROLLED", "tools": ["a"],
+              "dataUse": {"generalUse": true}},
              {"workspaceId": 3}]
             """);
 
@@ -96,10 +97,41 @@ class WorkspaceAccessManagementMigrationTest extends DAOTestHelper {
         studyId,
         """
         [{"workspaceId": 1, "access": "public"},
-         {"workspaceId": 2, "access": "OPEN", "tools": ["a"], "dataUse": {"generalUse": true},
-          "accessManagement": "open"},
+         {"workspaceId": 2, "access": "CONTROLLED", "tools": ["a"],
+          "dataUse": {"generalUse": true}, "accessManagement": "controlled"},
          {"workspaceId": 3}]
         """);
+  }
+
+  /**
+   * A missing access management requires exactly one primary data use, and open requires none
+   * (DataUsePrimaryValidator). Copying open onto an entry with a data use could store a pair the
+   * write rules reject, so that entry is left for a person to review.
+   */
+  @Test
+  void testLeavesOpenWithDataUseAlone() throws Exception {
+    String workspaces = "[{\"access\": \"open\", \"dataUse\": {\"generalUse\": true}}]";
+    Integer studyId = insertStudyWithWorkspaces(workspaces);
+
+    runMigration();
+
+    assertWorkspaces(studyId, workspaces);
+  }
+
+  /**
+   * Gson writes a NUL character as the escape \u0000, which the text column accepts but jsonb
+   * rejects. Such a row must be skipped, not fail the migration for every other study.
+   */
+  @Test
+  void testSkipsRowsWithAnEscapedNul() throws Exception {
+    String withNul = "[{\"name\": \"a\\u0000b\", \"access\": \"controlled\"}]";
+    Integer nulStudyId = insertStudyWithWorkspaces(withNul);
+    Integer studyId = insertStudyWithWorkspaces("[{\"access\": \"open\"}]");
+
+    runMigration();
+
+    assertEquals(withNul, property(nulStudyId, StudyAssets.WORKSPACES));
+    assertWorkspaces(studyId, "[{\"access\": \"open\", \"accessManagement\": \"open\"}]");
   }
 
   /**
