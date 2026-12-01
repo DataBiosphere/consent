@@ -26,7 +26,8 @@ final class TypedSearchResponseCheck {
 
   /** Adds each rule of the contract that the body breaks to {@code errors}. */
   static void checkBody(JsonNode request, Set<String> roles, JsonNode body, List<String> errors) {
-    checkBody(request, roles, Set.of(), body, errors);
+    // Null: the chaired DACs are not known, as in the request check's 4-argument form.
+    checkBody(request, roles, null, body, errors);
   }
 
   /**
@@ -111,6 +112,7 @@ final class TypedSearchResponseCheck {
     boolean perDac =
         !view.has("assetTypes")
             && !roles.contains("ADMIN")
+            && chairDacIds != null
             && "dacTable"
                 .equals(
                     projection(
