@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonObject;
@@ -114,6 +116,60 @@ class SchemaFromStudyTest {
     Map<?, ?> legacyWorkspace =
         (Map<?, ?>) ((List<?>) schema.getAssets().get("workspaces")).getFirst();
     assertSame(summary, legacyWorkspace.get(AssetDataUse.DATA_USE_SUMMARY));
+  }
+
+  /**
+   * The top-level lists and the assets object come from one enrichment, so each distinct data use
+   * is translated once for the whole response, not once for each place it appears.
+   */
+  @Test
+  void testEachDistinctDataUseIsTranslatedOnce() {
+    stubSummary();
+
+    schemaFromStudy.build(studyWithDataUse());
+
+    // The model's data use, then the workspace's.
+    verify(translationUtil, times(2)).translateSummary(any());
+  }
+
+  /** A study with only the legacy assets object still fills the top-level lists. */
+  @Test
+  void testTheTopLevelListsReadTheLegacyAssetsObject() {
+    stubSummary();
+    Study study = new Study();
+    study.setStudyId(1);
+    study.addProperty(
+        new StudyProperty(
+            "assets",
+            GsonUtil.getInstance().toJsonTree(Map.of("Models", MODELS, "workspaces", "not a list")),
+            PropertyType.Json));
+
+    DatasetRegistrationSchemaV1 schema = schemaFromStudy.build(study);
+
+    assertEquals(2, schema.getModels().size());
+    assertTrue(((Map<?, ?>) schema.getModels().getFirst()).containsKey("dataUseSummary"));
+    assertEquals(List.of(), schema.getWorkspaces());
+    assertEquals("not a list", schema.getAssets().get("workspaces"));
+  }
+
+  /** An empty promoted list wins over a stale legacy list, as it does in the assets object. */
+  @Test
+  void testAnEmptyPromotedListReadsAsNoEntries() {
+    Study study = new Study();
+    study.setStudyId(1);
+    study.addProperty(
+        new StudyProperty(
+            "models", GsonUtil.getInstance().toJsonTree(List.of()), PropertyType.Json));
+    study.addProperty(
+        new StudyProperty(
+            "assets",
+            GsonUtil.getInstance().toJsonTree(Map.of("models", MODELS)),
+            PropertyType.Json));
+
+    DatasetRegistrationSchemaV1 schema = schemaFromStudy.build(study);
+
+    assertEquals(List.of(), schema.getModels());
+    assertFalse(schema.getAssets().containsKey("models"));
   }
 
   /** The registration GET writes the summary in the same shape as the index. */
