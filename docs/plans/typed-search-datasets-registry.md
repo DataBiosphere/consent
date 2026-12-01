@@ -65,13 +65,15 @@ The server adds these rules to each `datasets` query. The caller cannot remove t
 | `ownedByMe` | No: every role that can use the scope is exempt | No | Yes | Submissions, Datasets tab |
 | `dacIds` | No | No | No | DAC Datasets, Manage DAC, DAC profile |
 | `studyId` | Yes, with the DAC Member grant; a hidden study gets 404, but a user whose only grant is the dataset creator gets the datasets they created | No | Yes (by the scope) | Study page |
-| `datasetIds`, `datasetIdentifiers` | Yes, with the DAC Member and submitted DAR grants; a hidden dataset gets 404 | No | No | DAR review, DUC addendum, dataset page |
+| `datasetIds`, `datasetIdentifiers` | Yes, with the DAC Member grant, and the submitted DAR grant with the `dataUse` projection only; a hidden dataset gets 404 | No | No | DAR review, DUC addendum, dataset page |
 
 - **Public visibility rule:** the study has `publicVisibility = true`, or the user has one of the
   grants of contract section 3 (Q6): the Chairperson, Data Submitter, Admin, or Signing Official
   role; membership of the DAC of the dataset, in the study scope and the two dataset scopes; the
   creator or a custodian of the study; the creator of the dataset; a submitted DAR of the user
-  that has the dataset, in the two dataset scopes. A dataset
+  that has the dataset, in the two dataset scopes with the `dataUse` projection only. A user whose
+  only grant on a hidden dataset is a submitted DAR gets 404 for `detail`: the DAR pages read
+  `dataUse`, and the PI name and custodian emails of `detail` stay with the other grants. A dataset
   without a study has no study visibility and stays visible, as today. The study page and the two
   dataset scopes have no visibility rule today, so this is a change for a Researcher (Q6). The
   design gives the Submissions page "same as the Data Library"; the page does not send the rule
@@ -106,9 +108,17 @@ A projection that this table does not permit for the scope, or for the role of t
 This keeps names and email addresses in the responses of the pages that show them today:
 
 - `dacTable` is for the DAC Datasets page, which only a Chairperson can open today
-  (`AppRoutes.tsx`); a Member can use the DAC scope only with `dataUse`.
+  (`AppRoutes.tsx`). Roles are per DAC, and the page sends the DAC of each role of the user
+  (`DACDatasets.tsx`), Member DACs included. So the projection applies to each row: a row of a DAC
+  that the user chairs has the `dacTable` fields, and a row of a DAC where the user is only a
+  Member has the `dataUse` fields. An Admin gets the `dacTable` fields in each row. A user who chairs
+  none of the requested DACs gets a 400 for `dacTable`; a Member uses the DAC scope with `dataUse`.
 - `detail` is for the dataset page, which looks up one dataset; a list of two or more ids gets a
-  400, so a caller cannot read these fields for many datasets in one request.
+  400, so a caller cannot read these fields for many datasets in one request. A caller can still
+  send one `detail` request for each id in turn and read the same fields for each dataset that is
+  visible to them, as the dataset page and the ES endpoints allow today; the one-id rule keeps a
+  page from doing this in bulk, it is not a limit on what a user can read. A rate limit for the
+  endpoint is a server decision (DT-3849).
 
 The table controls the fields that a response returns, not the fields that the `search` text
 matches. The `library` search matches `study.piName` and `study.dataCustodianEmail` (section 2), so
@@ -119,7 +129,7 @@ Studies tab shows both fields today. Slice 3 and DT-3844 decide the search field
 | --- | --- | --- |
 | `library` | `library` | `library` |
 | `ownedByMe` | `library`, `submission` | `submission` |
-| `dacIds` | `dacTable` (Chairperson and Admin only), `dataUse` | `dacTable` for a Chairperson or Admin, `dataUse` for a Member |
+| `dacIds` | `dacTable` (a Chairperson of at least one of the DACs, or an Admin; each row as above), `dataUse` | `dacTable` for a Chairperson of one of the DACs or an Admin, `dataUse` otherwise |
 | `studyId` | `library`, `selection` | `library` |
 | `datasetIds`, `datasetIdentifiers` | `dataUse`, and `detail` with a list of one id or identifier | `dataUse` |
 
