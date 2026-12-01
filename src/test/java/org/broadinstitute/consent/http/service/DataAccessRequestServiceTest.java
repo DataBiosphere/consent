@@ -63,6 +63,7 @@ import org.broadinstitute.consent.http.enumeration.DarDocumentType;
 import org.broadinstitute.consent.http.enumeration.ElectionType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
+import org.broadinstitute.consent.http.exceptions.LibraryCardRequiredException;
 import org.broadinstitute.consent.http.exceptions.NIHComplianceRuleException;
 import org.broadinstitute.consent.http.exceptions.SubmittedDARCannotBeEditedException;
 import org.broadinstitute.consent.http.mail.message.DarExpirationReminderMessage;
@@ -134,6 +135,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
   @Mock private ElectionDAO electionDAO;
   @Mock private EmailService emailService;
   @Mock private DacService dacService;
+  @Mock private DatasetService datasetService;
   @Mock private VoteDAO voteDAO;
   @Mock private MatchDAO matchDAO;
   @Mock private DataAccessRequestServiceDAO dataAccessRequestServiceDAO;
@@ -207,6 +209,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
             dataAccessRequestServiceDAO,
             counterService,
             dacService,
+            datasetService,
             userService,
             institutionService,
             emailService,
@@ -1672,6 +1675,8 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(userService.findUserById(2)).thenReturn(signingOfficial);
 
     assertDoesNotThrow(() -> service.validateProgressReport(user, progressReport, parentDar));
+    // A progress report names only datasets of its parent, so it skips the visibility check.
+    verifyNoInteractions(datasetService);
   }
 
   @Test
@@ -1909,6 +1914,44 @@ library card) eve@yetanotherdomain.org\
     mockApprovedDatasets(dar.getDatasetIds());
     when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
     assertDoesNotThrow(() -> service.validateDar(user, dar));
+  }
+
+  @Test
+  void validateDarChecksThatTheResearcherCanSeeEachDataset() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = createUserWithPrerequisites();
+    mockApprovedDatasets(dar.getDatasetIds());
+    when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
+
+    assertDoesNotThrow(() -> service.validateDar(user, dar));
+    verify(datasetService).findDatasetIdsNotRequestable(user, dar.getDatasetIds());
+  }
+
+  /**
+   * A dataset the researcher cannot see gets the 404 of a missing dataset, before the approval
+   * check could answer 400 for it.
+   */
+  @Test
+  void validateDarRejectsADatasetTheResearcherCannotSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = createUserWithPrerequisites();
+    when(datasetService.findDatasetIdsNotRequestable(user, dar.getDatasetIds()))
+        .thenReturn(Set.of(dar.getDatasetIds().getFirst()));
+
+    NotFoundException exception =
+        assertThrows(NotFoundException.class, () -> service.validateDar(user, dar));
+    assertEquals("One or more datasets in the request were not found.", exception.getMessage());
+    verify(dataSetDAO, never()).findDatasetsByIdList(any());
+  }
+
+  /** A user without a library card is refused before any dataset is read. */
+  @Test
+  void validateDarChecksTheLibraryCardBeforeTheDatasets() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+
+    assertThrows(NIHComplianceRuleException.class, () -> service.validateDar(user, dar));
+    verifyNoInteractions(datasetService);
   }
 
   @Test
@@ -2151,6 +2194,81 @@ institution or library cards issued: Internal Collaborator member:  \
     when(daaDAO.findDaaIdsByDatasetIds(List.of(d.getDatasetId()))).thenReturn(Set.of());
 
     assertDoesNotThrow(() -> service.hasAcknowledgedRequiredDaas(dar));
+  }
+
+  /** A draft's collection read returns its datasets, so a draft cannot hold a hidden one. */
+  @Test
+  void testInsertDraftDataAccessRequestRejectsADatasetTheResearcherCannotSee() {
+    User user = new User();
+    user.setUserId(1);
+    user.setLibraryCard(new LibraryCard());
+    DataAccessRequest draft = generateDataAccessRequest();
+    when(datasetService.findDatasetIdsNotRequestable(user, draft.getDatasetIds()))
+        .thenReturn(Set.of(draft.getDatasetIds().getFirst()));
+
+    assertThrows(NotFoundException.class, () -> service.insertDraftDataAccessRequest(user, draft));
+    verify(dataAccessRequestDAO, never()).insertDraftDataAccessRequest(any(), any(), any());
+    verify(dataAccessRequestDAO, never()).insertAllDarDatasets(any());
+  }
+
+  /** A draft save checks only the datasets it adds, and refuses a hidden one before saving. */
+  @Test
+  void testUpdateByReferenceIdRejectsAnAddedDatasetTheResearcherCannotSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    Integer held = dar.getDatasetIds().getFirst();
+    dar.setDatasetIds(List.of(held, 999));
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.of(held));
+    when(datasetService.findDatasetIdsNotRequestable(user, Set.of(999))).thenReturn(Set.of(999));
+
+    assertThrows(
+        NotFoundException.class, () -> service.updateByReferenceId(user, dar, List.of("status")));
+    verify(dataAccessRequestServiceDAO, never()).updateByReferenceId(any(), any(), any());
+  }
+
+  @Test
+  void testUpdateByReferenceIdSavesAnAddedDatasetTheResearcherCanSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    Integer held = dar.getDatasetIds().getFirst();
+    dar.setDatasetIds(List.of(held, 999));
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.of(held));
+    when(datasetService.findDatasetIdsNotRequestable(user, Set.of(999))).thenReturn(Set.of());
+    when(dataAccessRequestServiceDAO.updateByReferenceId(any(), any(), any()))
+        .thenReturn(new DraftSave(dar, List.of()));
+
+    assertEquals(dar, service.updateByReferenceId(user, dar, List.of("status")));
+  }
+
+  @Test
+  void testInsertDraftDataAccessRequestChecksTheLibraryCardFirst() {
+    User user = new User();
+    user.setUserId(1);
+    DataAccessRequest draft = generateDataAccessRequest();
+
+    assertThrows(
+        LibraryCardRequiredException.class,
+        () -> service.insertDraftDataAccessRequest(user, draft));
+    verifyNoInteractions(datasetService);
+  }
+
+  /**
+   * A dataset the draft already holds is not checked again, so a draft whose dataset was hidden
+   * after it was added can still be saved.
+   */
+  @Test
+  void testUpdateByReferenceIdDoesNotRecheckDatasetsTheDraftHolds() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.copyOf(dar.getDatasetIds()));
+    when(dataAccessRequestServiceDAO.updateByReferenceId(any(), any(), any()))
+        .thenReturn(new DraftSave(dar, List.of()));
+
+    assertEquals(dar, service.updateByReferenceId(user, dar, List.of("status")));
+    verifyNoInteractions(datasetService);
   }
 
   @Test

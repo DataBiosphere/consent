@@ -120,6 +120,11 @@ failure to record is logged and doesn't fail the request.
   "the latest DAR" must also read the non-canceled sibling originals; see `DacDashboardDAO` and
   `DarCollectionSummaryDAO`.
 - `validateDar` rejects a `closeoutSupplement`. Original DARs cannot close anything out.
+- `validateDar` answers 404 for a dataset that does not exist or that the researcher cannot see
+  in the Data Library (`DatasetService.findDatasetIdsNotRequestable`), after the library card
+  check and before the DAC approval check. A submitted DAR lets its researcher see its datasets, so naming a hidden one would reveal
+  it. Progress reports skip it (they name only the parent's datasets). Draft creation applies it,
+  and a draft save applies it to the datasets the save adds.
 - A signing official's approval (`approving_so_id`, `approving_so_timestamp`) applies to the
   content they approved. Resubmit removes it on every DAR in the collection and keeps
   `requires_so_approval` (`DataAccessRequestDAO.resetDarApprovalSO`); submitting a draft removes
