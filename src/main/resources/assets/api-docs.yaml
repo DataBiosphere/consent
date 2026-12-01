@@ -702,6 +702,8 @@ paths:
     $ref: './paths/draftAttachmentsIndex.yaml'
   /api/draft/v1/{draftUUID}/attachments/{fileId}:
     $ref: './paths/draftAttachments.yaml'
+  /api/showcase/datasets:
+    $ref: './paths/showcaseDatasetsSignedIn.yaml'
   /api/support/request:
     $ref: './paths/supportRequestSignedIn.yaml'
   /api/tdr/{identifier}/approved/users:
