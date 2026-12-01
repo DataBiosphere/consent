@@ -5,7 +5,8 @@
   "request": {
     "view": "datasets",
     "scope": { "ownedByMe": true },
-    "sort": { "key": "datasetName", "order": "asc" }
+    "sort": { "key": "datasetName", "order": "asc" },
+    "page": { "offset": 0, "limit": 25 }
   },
   "response": {
     "status": 200,

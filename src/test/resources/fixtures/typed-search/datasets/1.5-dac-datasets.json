@@ -1,7 +1,7 @@
 {
   "example": "datasets 1.5, DAC Datasets",
   "source": "docs/plans/typed-search-examples-datasets.md#15-dac-datasets",
-  "user": { "roles": ["CHAIRPERSON"] },
+  "user": { "roles": ["CHAIRPERSON"], "chairDacIds": [3, 8] },
   "request": {
     "view": "datasets",
     "scope": { "dacIds": [3, 8] },

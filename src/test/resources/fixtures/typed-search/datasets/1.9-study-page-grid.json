@@ -2,7 +2,12 @@
   "example": "datasets 1.9, study page grid",
   "source": "docs/plans/typed-search-examples-datasets.md#19-study-page-grid",
   "user": { "roles": ["RESEARCHER"] },
-  "request": { "view": "datasets", "scope": {"studyId": 7}, "sort": {"key": "datasetName", "order": "asc"} },
+  "request": {
+    "view": "datasets",
+    "scope": {"studyId": 7},
+    "sort": {"key": "datasetName", "order": "asc"},
+    "page": {"offset": 0, "limit": 25}
+  },
   "response": {
     "status": 200,
     "body": {
