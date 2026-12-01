@@ -54,6 +54,8 @@ class TypedSearchRequestSelfTest {
     cases.add(shape(datasetIds(10_001), "scope value not valid: datasetIds"));
     cases.add(shape(rangeFilters(1_025), "filters must be a list of at most 1024"));
     cases.add(shape(valueFilter(times("\"x\"", 1_025)), "more than 1024 filter values"));
+    // The limit is on the whole request: two filters, each under it, that together exceed it.
+    cases.add(shape(twoValueFilters(512, 513), "more than 1024 filter values"));
     cases.add(shape(LIBRARY + "\"search\":" + x + "}", "search is longer than 1000"));
     cases.add(shape(valueFilter(x), "filter dac has a value of the wrong type or length"));
     return cases.stream();
@@ -88,6 +90,7 @@ class TypedSearchRequestSelfTest {
         datasetIds(10_000),
         rangeFilters(1_024),
         valueFilter(times("\"x\"", 1_024)),
+        twoValueFilters(512, 512),
         LIBRARY + "\"search\":" + x + "}",
         valueFilter(x),
         LIBRARY + "\"facets\":[{\"key\":\"dac\",\"size\":10000}]}",
@@ -150,6 +153,16 @@ class TypedSearchRequestSelfTest {
 
   private static String valueFilter(String values) {
     return LIBRARY + "\"filters\":[{\"key\":\"dac\",\"values\":[" + values + "]}]}";
+  }
+
+  /** Two value filters, on dac and dataType, with the given numbers of values. */
+  private static String twoValueFilters(int dac, int dataType) {
+    return LIBRARY
+        + "\"filters\":[{\"key\":\"dac\",\"values\":["
+        + times("\"x\"", dac)
+        + "]},{\"key\":\"dataType\",\"values\":["
+        + times("\"x\"", dataType)
+        + "]}]}";
   }
 
   private static String times(String json, int count) {
