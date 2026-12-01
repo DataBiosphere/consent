@@ -1,0 +1,100 @@
+post:
+  summary: Look up Data Showcase datasets as a signed-in user
+  operationId: apiShowcaseDatasetsPost
+  description: |
+    Read-only lookup of Data Showcase dataset summaries for a signed-in user with the Admin,
+    Member, Chairperson or Researcher role, the roles of `GET /api/dac`. The request body, modes,
+    hard limits, eligibility rule, `unavailable` result and fields are the same as for the
+    anonymous `POST /showcase/datasets`; see that route for the full contract.
+
+    One difference: this route dates every dataset by its `create_date`, which these users can
+    already read through `GET /api/dataset/v2/{id}`. This applies to `availableDate` and to the
+    order of the `newest` ranking. A controlled dataset is therefore dated by its creation, not by
+    its DAC approval, and an approved dataset with no approval date is ranked too. Eligibility
+    still needs the DAC approval.
+
+    The route is always on; `showcase.publicLookupEnabled` does not change it. It shares the
+    per-user rate limit of all `/api` routes. Every response from the lookup itself (200, 400, 413
+    and 500) has `Cache-Control: no-store`. A 401, 403, 415 or 429 that the server builds before
+    the lookup runs does not, and none of them carries dataset data.
+  tags:
+    - Data Showcase
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          oneOf:
+            - $ref: '../schemas/ShowcaseIdentifiersLookupRequest.yaml'
+            - $ref: '../schemas/ShowcaseRankingLookupRequest.yaml'
+            - $ref: '../schemas/ShowcaseAllLookupRequest.yaml'
+            - $ref: '../schemas/ShowcaseStatsLookupRequest.yaml'
+        examples:
+          identifiers:
+            summary: An editorial list
+            value:
+              mode: identifiers
+              section: open-access-datasets
+              identifiers:
+                - DUOS-000123
+                - DUOS-000999
+          stats:
+            summary: Counts for one DAC
+            value:
+              mode: stats
+              scope:
+                dac:
+                  - Example DAC
+  responses:
+    200:
+      description: >
+        `identifiers` and `ranking`: a `datasets` list. `all`: a `datasets` page and
+        `nextCursor`. `stats`: `studyCount` and `datasetCount`. On this route, `availableDate` is
+        the dataset's `create_date` for every access type.
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            example: no-store
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '../schemas/ShowcaseLookupResponse.yaml'
+              - $ref: '../schemas/ShowcasePageResponse.yaml'
+              - $ref: '../schemas/ShowcaseStatsResponse.yaml'
+    400:
+      description: The request breaks the lookup contract
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+          example:
+            message: Identifier "DUOS-123" is not canonical; use "DUOS-000123"
+            code: 400
+    401:
+      description: Unauthorized
+    403:
+      description: The user has none of the Admin, Member, Chairperson or Researcher roles
+    413:
+      description: The request body is larger than 65536 bytes
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+    415:
+      description: The request body is not `application/json`
+    429:
+      description: >
+        Too many requests from this user across all `/api` routes; retry after `Retry-After`
+        seconds
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+    500:
+      description: Internal Server Error, with a fixed message
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'

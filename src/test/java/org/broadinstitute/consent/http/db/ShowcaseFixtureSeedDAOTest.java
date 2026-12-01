@@ -77,7 +77,7 @@ class ShowcaseFixtureSeedDAOTest extends DAOTestHelper {
   }
 
   private List<String> eligible() {
-    return datasetDAO.findShowcaseSummaries(FIXTURE_ALIASES).stream()
+    return datasetDAO.findShowcaseSummaries(FIXTURE_ALIASES, false).stream()
         .map(summary -> summary.identifier() + " " + summary.accessManagement())
         .toList();
   }
@@ -89,7 +89,7 @@ class ShowcaseFixtureSeedDAOTest extends DAOTestHelper {
     assertEquals(
         List.of("DUOS-990001 controlled", "DUOS-990002 open", "DUOS-990003 external"), eligible());
     ShowcaseDatasetSummary controlled =
-        datasetDAO.findShowcaseSummaries(List.of(990001)).getFirst();
+        datasetDAO.findShowcaseSummaries(List.of(990001), false).getFirst();
     assertEquals("Showcase Fixture Controlled Cohort", controlled.title());
     assertEquals("Showcase Fixture DAC", controlled.dacName());
     assertEquals(Integer.valueOf(1200), controlled.participantCount());
@@ -137,7 +137,7 @@ class ShowcaseFixtureSeedDAOTest extends DAOTestHelper {
 
     assertEquals(
         Integer.valueOf(1200),
-        datasetDAO.findShowcaseSummaries(List.of(990001)).getFirst().participantCount());
+        datasetDAO.findShowcaseSummaries(List.of(990001), false).getFirst().participantCount());
   }
 
   @Test
@@ -267,7 +267,9 @@ class ShowcaseFixtureSeedDAOTest extends DAOTestHelper {
 
     assertEquals(
         List.of(990001, 990002, 990003),
-        datasetDAO.findShowcaseNewestAliases(false, null, null, 10).stream().sorted().toList());
+        datasetDAO.findShowcaseNewestAliases(false, null, null, 10, false).stream()
+            .sorted()
+            .toList());
   }
 
   @Test
@@ -283,7 +285,7 @@ class ShowcaseFixtureSeedDAOTest extends DAOTestHelper {
         List.of("DUOS-990001 controlled", "DUOS-990002 open", "DUOS-990003 external"), eligible());
     assertEquals(
         "Showcase Fixture Controlled Cohort",
-        datasetDAO.findShowcaseSummaries(List.of(990001)).getFirst().title());
+        datasetDAO.findShowcaseSummaries(List.of(990001), false).getFirst().title());
     int fixtureDatasets =
         jdbi.withHandle(
             handle ->

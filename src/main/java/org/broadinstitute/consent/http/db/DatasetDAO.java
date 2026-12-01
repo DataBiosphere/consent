@@ -812,13 +812,21 @@ WHERE dar.submission_date > now() - interval '8760 hours'
 """)
   List<Integer> getRecentlyCreatedOpenOrExternalDatasetStudyIds();
 
-  /** Showcase summaries of the eligible datasets among the aliases, ordered by alias. */
-  default List<ShowcaseDatasetSummary> findShowcaseSummaries(Collection<Integer> aliases) {
+  /**
+   * Showcase summaries of the eligible datasets among the aliases, ordered by alias.
+   *
+   * @param datedByCreation true to date every dataset by {@code create_date}, as the authenticated
+   *     lookup does; false for the S2.1 date of the anonymous lookup, which dates a controlled
+   *     dataset by {@code dac_approval_date}
+   */
+  default List<ShowcaseDatasetSummary> findShowcaseSummaries(
+      Collection<Integer> aliases, boolean datedByCreation) {
     if (aliases.isEmpty()) {
       return List.of();
     }
     return findShowcaseSummaries(
         aliases,
+        datedByCreation,
         ShowcasePublicField.datasetPropertyAllowlist().stream()
             .map(name -> name.toLowerCase(Locale.ROOT))
             .toList(),
@@ -840,8 +848,8 @@ WHERE dar.submission_date > now() - interval '8760 hours'
       """
       SELECT d.alias, d.name, dac.name AS dac_name, d.data_use,
           access.value AS access_management,
-          CASE WHEN access.value IN ('open', 'external') THEN d.create_date
-              ELSE d.dac_approval_date END AS available_date,
+          CASE WHEN :datedByCreation = true OR access.value IN ('open', 'external')
+              THEN d.create_date ELSE d.dac_approval_date END AS available_date,
           dataset_props.properties AS dataset_properties,
           study_props.properties AS study_properties
       FROM dataset d
@@ -895,6 +903,7 @@ WHERE dar.submission_date > now() - interval '8760 hours'
       """)
   List<ShowcaseDatasetSummary> findShowcaseSummaries(
       @BindList(value = "aliases", onEmpty = EmptyHandling.NULL_STRING) Collection<Integer> aliases,
+      @Bind("datedByCreation") boolean datedByCreation,
       @BindList(value = "datasetPropertyAllowlist", onEmpty = EmptyHandling.NULL_STRING)
           Collection<String> datasetPropertyAllowlist,
       @BindList(value = "studyPropertyAllowlist", onEmpty = EmptyHandling.NULL_STRING)
@@ -905,23 +914,28 @@ WHERE dar.submission_date > now() - interval '8760 hours'
   /**
    * The aliases of the newest eligible datasets, newest date first and then in alias order. A
    * dataset with no date is left out. This returns aliases only; the caller reads the summaries
-   * with {@link #findShowcaseSummaries(Collection)}.
+   * with {@link #findShowcaseSummaries(Collection, boolean)}, with the same {@code
+   * datedByCreation}.
    *
    * @param openAccessOnly true to keep open-access datasets only
    * @param dacNames exact DAC names to keep, or null for no DAC scope; an empty list keeps none
    * @param excludedAliases aliases never to return, or null for none
    * @param limit the most aliases to return
+   * @param datedByCreation true to date every dataset by {@code create_date}; false for the S2.1
+   *     date. With true, an approved dataset with no {@code dac_approval_date} is ranked too.
    */
   default List<Integer> findShowcaseNewestAliases(
       boolean openAccessOnly,
       Collection<String> dacNames,
       Collection<Integer> excludedAliases,
-      int limit) {
+      int limit,
+      boolean datedByCreation) {
     if (limit <= 0 || (dacNames != null && dacNames.isEmpty())) {
       return List.of();
     }
     return findShowcaseNewestAliases(
         openAccessOnly,
+        datedByCreation,
         dacNames != null,
         dacNames == null ? List.of() : dacNames,
         excludedAliases != null && !excludedAliases.isEmpty(),
@@ -932,12 +946,12 @@ WHERE dar.submission_date > now() - interval '8760 hours'
   }
 
   /**
-   * The joins and the eligibility rule repeat {@link #findShowcaseSummaries(Collection, Collection,
-   * Collection, String, String)} word for word, and the date is its {@code available_date}; change
-   * them together. The SQL is one literal, not joined constants, so that Semgrep's injection rule
-   * sees no string building. Each optional filter has its own switch, because an empty list binds
-   * as {@code IN (NULL)}, which matches nothing; with the switch off, the filter is true whatever
-   * the list holds.
+   * The joins and the eligibility rule repeat {@link #findShowcaseSummaries(Collection, boolean,
+   * Collection, Collection, String, String)} word for word, and the date, with its {@code
+   * :datedByCreation} switch, is its {@code available_date}; change them together. The SQL is one
+   * literal, not joined constants, so that Semgrep's injection rule sees no string building. Each
+   * optional filter has its own switch, because an empty list binds as {@code IN (NULL)}, which
+   * matches nothing; with the switch off, the filter is true whatever the list holds.
    */
   @SqlQuery(
       """
@@ -968,12 +982,13 @@ WHERE dar.submission_date > now() - interval '8760 hours'
           AND (:openAccessOnly = false OR access.value = 'open')
           AND (:scopeByDac = false OR dac.name IN (<dacNames>))
           AND (:hasExclusions = false OR d.alias NOT IN (<excludedAliases>))
-          AND (CASE WHEN access.value IN ('open', 'external') THEN d.create_date ELSE d.dac_approval_date END) IS NOT NULL
-      ORDER BY CAST((CASE WHEN access.value IN ('open', 'external') THEN d.create_date ELSE d.dac_approval_date END) AS date) DESC, d.alias
+          AND (CASE WHEN :datedByCreation = true OR access.value IN ('open', 'external') THEN d.create_date ELSE d.dac_approval_date END) IS NOT NULL
+      ORDER BY CAST((CASE WHEN :datedByCreation = true OR access.value IN ('open', 'external') THEN d.create_date ELSE d.dac_approval_date END) AS date) DESC, d.alias
       LIMIT :limit
       """)
   List<Integer> findShowcaseNewestAliases(
       @Bind("openAccessOnly") boolean openAccessOnly,
+      @Bind("datedByCreation") boolean datedByCreation,
       @Bind("scopeByDac") boolean scopeByDac,
       @BindList(value = "dacNames", onEmpty = EmptyHandling.NULL_STRING)
           Collection<String> dacNames,
@@ -986,7 +1001,8 @@ WHERE dar.submission_date > now() - interval '8760 hours'
 
   /**
    * One page of eligible aliases in alias order, starting after {@code afterAlias}. This returns
-   * aliases only; the caller reads the summaries with {@link #findShowcaseSummaries(Collection)}.
+   * aliases only; the caller reads the summaries with {@link #findShowcaseSummaries(Collection,
+   * boolean)}.
    *
    * @param afterAlias the last alias of the previous page, or -1 for the first page
    * @param limit the most aliases to return
