@@ -81,7 +81,8 @@ final class TypedSearchFixtures {
    * dacTable} row has the {@code dacTable} fields only for these DACs (registry section 5).
    */
   static Set<String> chairDacIds(JsonNode fixture) {
-    return strings(fixture.path("user").path("chairDacIds"));
+    JsonNode ids = fixture.path("user").path("chairDacIds");
+    return ids.isMissingNode() ? null : strings(ids);
   }
 
   static Set<String> roles(JsonNode fixture) {
