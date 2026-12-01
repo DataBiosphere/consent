@@ -126,12 +126,13 @@ datasets, and its assets are visible to a user who:
   hidden from that user;
 - in the two dataset scopes with the `dataUse` projection only, is the researcher of a submitted
   DAR that has the dataset (the DAR pages and the DUC addendum of a submitted DAR, which read
-  `dataUse`). A user whose only grant is a submitted DAR gets 404 for `detail`. A draft or a canceled DAR gives no
-  grant: the draft endpoint accepts any dataset id. A researcher cannot give themselves this
-  grant: a DAR can name only datasets that the researcher can see in the Data Library when it is
-  submitted, and `DataAccessRequestService.validateDar` answers 404 for any other dataset, as for
-  one that does not exist. The grant keeps the DAR pages working when a dataset is hidden after
-  the DAR was submitted.
+  `dataUse`). A user whose only grant is a submitted DAR gets 404 for `detail`. A draft or a
+  canceled DAR gives no grant: the draft endpoint accepts any dataset id. A researcher cannot give
+  themselves this grant: a DAR can name only datasets that the researcher can see in the Data
+  Library when it is submitted, and `DataAccessRequestService.validateDar` answers 404 for any
+  other dataset, as for one that does not exist (#3362, which must merge before the endpoint
+  ships). The grant keeps the DAR pages working when a dataset is hidden after the DAR was
+  submitted.
 
 A dataset without a study stays visible to each user, as `DatasetService.readBasis` has it today.
 The rule applies to the library, the study scope, the two dataset scopes, the `assets` view, and
@@ -148,9 +149,9 @@ The `assets` view accepts the library scope and the owned-by-the-user scope. Ano
 
 The design (section 7.4a) also names an institution scope for the Signing Official dashboard. The
 request has no institution scope: the dashboards (design section 7.4, the Researcher, DAC, and
-Signing Official rows) keep their own server endpoints. They call the search service inside the server and do not send a request to
-`/api/search`. The DAC dashboard rule ("public, or in a DAC of the user") is thus not a request
-scope.
+Signing Official rows) keep their own server endpoints. They call the search service inside the
+server and do not send a request to `/api/search`. The DAC dashboard rule ("public, or in a DAC of
+the user") is thus not a request scope.
 
 ## 4. Filters
 
@@ -160,7 +161,9 @@ scope.
   filter, sort, facet, search, or project it (design section 7.2). A key that the scope or the role
   of the user cannot use gets a 400.
 - The `search` text matches only the fields that the registry permits the scope and the role to
-  search. The caller cannot select the fields.
+  search. The caller cannot select the fields. For a row that the user sees only through the
+  submitted DAR grant (section 3), `search` matches only the fields of the `dataUse` projection, so
+  a search for a name or an email cannot reveal the PI or custodians of a hidden study.
 - `values` is a list of 1 or more values. A row matches if its value is one of the list ("any of"). For a field that
   holds a list, a row matches if one element of the list is one of the values (design section 4.2).
 - A range has `gte`, `lte`, or both. A range with one end only is permitted. `gte` greater than
