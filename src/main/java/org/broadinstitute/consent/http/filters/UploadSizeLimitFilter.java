@@ -63,11 +63,7 @@ public class UploadSizeLimitFilter implements ContainerRequestFilter {
     try {
       boundary = boundary(requestContext.getMediaType());
     } catch (BadRequestException e) {
-      requestContext.abortWith(
-          Response.status(Response.Status.BAD_REQUEST)
-              .type(MediaType.APPLICATION_JSON)
-              .entity(new Error(e.getMessage(), Response.Status.BAD_REQUEST.getStatusCode()))
-              .build());
+      requestContext.abortWith(badBoundary(e));
       return;
     }
     InputStream bounded =
@@ -76,6 +72,13 @@ public class UploadSizeLimitFilter implements ContainerRequestFilter {
         boundary == null
             ? bounded
             : new MultipartLimitStream(bounded, multipartLimits, boundary, fieldNames));
+  }
+
+  static Response badBoundary(BadRequestException e) {
+    return Response.status(Response.Status.BAD_REQUEST)
+        .type(MediaType.APPLICATION_JSON)
+        .entity(new Error(e.getMessage(), Response.Status.BAD_REQUEST.getStatusCode()))
+        .build();
   }
 
   /**

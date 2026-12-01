@@ -271,6 +271,26 @@ class BoundedUploadJettyTest {
         .getBytes(StandardCharsets.US_ASCII);
   }
 
+  @Test
+  void testATemplateIsHeldToTheMultipartLimits() throws Exception {
+    String part = "--b\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\nx\r\n";
+    byte[] parts = (part.repeat(1001) + "--b--\r\n").getBytes(StandardCharsets.US_ASCII);
+    byte[] padded =
+        ("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.csv\"\r\n\r\na\r\n--b"
+                + " ".repeat(9_300)
+                + "\r\n\r\nb\r\n--b--\r\n")
+            .getBytes(StandardCharsets.US_ASCII);
+
+    HttpResponse<String> tooManyParts = sendChunked("template", parts);
+    HttpResponse<String> tooMuchPadding = sendChunked("template", padded);
+
+    assertEquals(
+        Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), tooManyParts.statusCode());
+    assertEquals(
+        Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), tooMuchPadding.statusCode());
+    assertEquals(List.of(), temporaryFiles());
+  }
+
   /** A multipart body with one file part of the given size. */
   static byte[] multipart(int fileBytes) {
     byte[] head =
