@@ -90,16 +90,43 @@ final class TypedSearchFixtures {
 
   /** The projection of a request: the one it names, or the default of its scope and roles. */
   static String projection(JsonNode request, JsonNode view, String scope, Set<String> roles) {
+    return projection(request, view, scope, roles, null);
+  }
+
+  /**
+   * The projection of a request, as {@link #projection(JsonNode, JsonNode, String, Set)}, for a
+   * user who chairs {@code chairDacIds}. Roles are per DAC, so the {@code dacTable} default of a
+   * Chairperson applies only when they chair one of the requested DACs (registry section 5). Null
+   * means the DACs are not known, and the role decides alone.
+   */
+  static String projection(
+      JsonNode request, JsonNode view, String scope, Set<String> roles, Set<String> chairDacIds) {
     if (request.has("projection")) {
       return request.get("projection").asText();
     }
     JsonNode rule = view.path("scopeProjections").path(scope);
     for (Map.Entry<String, JsonNode> e : rule.path("roleDefaults").properties()) {
-      if (roles.contains(e.getKey())) {
+      if (roles.contains(e.getKey())
+          && !("dacTable".equals(e.getValue().asText())
+              && "CHAIRPERSON".equals(e.getKey())
+              && !chairsARequestedDac(request, scope, chairDacIds))) {
         return e.getValue().asText();
       }
     }
     return rule.path("default").asText();
+  }
+
+  /** Whether the user chairs one of the DACs of a dacIds scope; true when the DACs are unknown. */
+  static boolean chairsARequestedDac(JsonNode request, String scope, Set<String> chairDacIds) {
+    if (chairDacIds == null || !"dacIds".equals(scope)) {
+      return true;
+    }
+    for (JsonNode id : request.path("scope").path("dacIds")) {
+      if (chairDacIds.contains(id.asText())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Adds an error for each field that is not permitted and for each required field missing. */
