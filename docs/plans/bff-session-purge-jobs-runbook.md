@@ -44,7 +44,7 @@ change a command here, the test reads the new text.
 - The audit purge keeps open rows (`ended_at IS NULL`) of any age. The hourly purge closes the row
   of each expired session, so open rows do not collect.
 - The retention period is 24 months, from the `ended_at` value. To change it, do steps 5 to 9
-  and step 12 again, with the new command in step 7. A call with the same job name updates the job.
+  again, with the new command in step 7. A call with the same job name updates the job.
 - `user_session_audit` has no index on `ended_at`, so the weekly job reads the full table. See
   [Maintenance](#maintenance).
 
@@ -66,12 +66,17 @@ Consent and DUOS both use the `consent` login at runtime. An attacker who gets S
 redeploy or a password change. Thus the procedure removes the grants after the jobs exist. The jobs
 continue to run without them.
 
-- Step 9 revokes `EXECUTE` on `cron.schedule_in_database`. After step 9, `consent` cannot make jobs
-  in the `consent` database.
-- `consent` keeps `USAGE` until step 12, so that it can read its job runs in steps 10 and 11. With
-  `USAGE`, `consent` can still call `cron.schedule`, which `pg_cron` does not revoke from `PUBLIC`.
-  That function makes jobs in the `postgres` database only.
-- Step 12 revokes `USAGE`. After step 12, `consent` cannot make, see or remove jobs.
+Step 9 revokes both grants immediately after step 8. Both are necessary:
+
+- Without `EXECUTE` on `cron.schedule_in_database`, `consent` cannot make jobs in the `consent`
+  database.
+- With `USAGE` only, `consent` can still call `cron.schedule`, because `pg_cron` does not revoke it
+  from `PUBLIC`. A call with the name of a purge job replaces that job with a job in the `postgres`
+  database, so the purge stops with no error.
+
+After step 9, `consent` cannot make, see or remove jobs. For each run check (steps 10 and 11),
+`consent` gets `USAGE` for some minutes only. The run check shows the `database` and `command` of
+each job, so it finds a job that someone changed.
 
 The role that made a grant, or the owner of the extension, must revoke it. A `REVOKE` by another
 `cloudsqlsuperuser` member gives only `WARNING: no privileges could be revoked`. Thus record in
@@ -157,7 +162,7 @@ Do one environment at a time: dev, then staging, then prod.
    owner of the extension must make the grant.
 
    In [Results](#results), record the result of each check before the grants, and the role that
-   made the grants. Steps 9 and 12 and the [Rollback](#rollback) use this record.
+   made the grants. Step 9, the [run check](#run-check) and the [Rollback](#rollback) use this record.
 
 6. **Look for existing jobs.** Run the query. Expect no rows:
 
@@ -203,64 +208,81 @@ Do one environment at a time: dev, then staging, then prod.
    SELECT jobid, jobname, schedule, command, database, username, active FROM cron.job ORDER BY jobid;
    ```
 
-9. **Remove the `EXECUTE` grant.** The role that made the grant in step 5 must sign in to Cloud SQL
-   Studio on the `postgres` database and run:
+9. **Remove the grants.** Do this step immediately after step 8. The role that made the grants in
+   step 5 must sign in to Cloud SQL Studio on the `postgres` database and run the statements. If
+   `consent` had `USAGE` on `cron` before step 5, leave out the `REVOKE USAGE`, and tell the team:
 
    ```sql
    REVOKE EXECUTE ON FUNCTION cron.schedule_in_database(text, text, text, text, text, boolean) FROM consent;
+   REVOKE USAGE ON SCHEMA cron FROM consent;
    ```
 
-   Then, as `consent` on the `postgres` database, run the query. Expect `false`:
+   Then run the query. Expect `false` and `false`:
 
    ```sql
-   SELECT has_function_privilege('consent', 'cron.schedule_in_database(text,text,text,text,text,boolean)', 'EXECUTE');
+   SELECT has_function_privilege('consent', 'cron.schedule_in_database(text,text,text,text,text,boolean)', 'EXECUTE') AS schedule,
+          has_schema_privilege('consent', 'cron', 'USAGE') AS usage;
    ```
 
-   If the result is `true`, ask the owner of the extension (usually `postgres`) to run the same
-   `REVOKE`, then do the check again. If the result is still `true`, `consent` gets the privilege
-   from `PUBLIC` or from another role. Record this in [Results](#results) and tell the team.
+   If a value is `true`, ask the owner of the extension (usually `postgres`) to run the same
+   `REVOKE`, then do the check again. If a value is still `true`, `consent` gets the privilege from
+   `PUBLIC` or from another role. Record this in [Results](#results) and tell the team.
 
-   Do this step even if the grant existed before step 5.
+   Revoke `EXECUTE` even if the grant existed before step 5.
 
-10. **Check the hourly run.** After the next full hour, sign in to Cloud SQL Studio on the
-   `postgres` database as `consent` again, and run the query. It shows the last run of each job:
+10. **Check the hourly run.** After the next full hour, do the [run check](#run-check). Expect a
+    `consent-purge-expired-user-sessions` row with `status` = `succeeded`. The `return_message` is
+    `DELETE <n>`, where `<n>` is the number of rows that the job deleted. Before the first Sunday
+    run, the weekly job has an empty `status`.
+
+11. **Check the weekly run** on the Monday after the procedure. Do the [run check](#run-check)
+    again. Expect a `consent-purge-user-session-audit` row with `status` = `succeeded` and a
+    `start_time` on the Sunday at 03:30 GMT.
+
+### Run check
+
+The run check shows the last run of each job. `consent` gets `USAGE` on `cron` for the check only.
+Use the role that made the grants in step 5 for the `GRANT` and the `REVOKE`. Do not stop between
+the sub-steps.
+
+1. Sign in to Cloud SQL Studio on the `postgres` database as that role, and run:
 
    ```sql
-   SELECT DISTINCT ON (j.jobname) j.jobname, d.status, d.return_message, d.start_time, d.end_time
-   FROM cron.job_run_details d JOIN cron.job j USING (jobid)
-   ORDER BY j.jobname, d.start_time DESC;
+   GRANT USAGE ON SCHEMA cron TO consent;
    ```
 
-   Expect a `consent-purge-expired-user-sessions` row with `status` = `succeeded`. The
-   `return_message` is `DELETE <n>`, where `<n>` is the number of rows that the job deleted.
-   Before the first Sunday run, the query shows no row for the weekly job.
+2. Sign in to Cloud SQL Studio on the `postgres` database as `consent`, and run:
 
-11. **Check the weekly run** on the Monday after the procedure, with the same query. Expect a
-    `consent-purge-user-session-audit` row with `status` = `succeeded` and a `start_time` on the
-    Sunday at 03:30 GMT.
+   ```sql
+   SELECT DISTINCT ON (j.jobname) j.jobname, j.database, j.command, j.active,
+          d.status, d.return_message, d.start_time, d.end_time
+   FROM cron.job j LEFT JOIN cron.job_run_details d USING (jobid)
+   ORDER BY j.jobname, d.start_time DESC NULLS LAST;
+   ```
 
-    If a run fails, `return_message` gives the error. Find the cause before step 12.
+   Expect two rows, each with `database` = `consent` and `active` = `true`. Compare each `command`
+   with the [Summary](#summary). If a value is different, someone changed the job: do steps 5 to 9
+   again, and tell the team.
 
-12. **Remove the `USAGE` grant.** If `consent` had `USAGE` on `cron` before step 5, do not revoke
-    it. Record this in [Results](#results) and tell the team. Otherwise, the role that made the
-    grant in step 5 must sign in to Cloud SQL Studio on the `postgres` database and run:
+   If a run failed, `return_message` gives the error.
 
-    ```sql
-    REVOKE USAGE ON SCHEMA cron FROM consent;
-    SELECT has_schema_privilege('consent', 'cron', 'USAGE');
-    ```
+3. Sign in again as the role that made the grants, and run:
 
-    Expect `false`. If the result is `true`, ask the owner of the extension to run the `REVOKE`.
+   ```sql
+   REVOKE USAGE ON SCHEMA cron FROM consent;
+   SELECT has_schema_privilege('consent', 'cron', 'USAGE');
+   ```
 
-    After this step, `consent` cannot read `cron.job_run_details`. To examine the job runs later, a
-    member of `cloudsqlsuperuser` grants `USAGE` again for the check, then revokes it.
+   Expect `false`.
+
+To examine the job runs at a later time, do the run check again.
 
 ## Rollback
 
 To remove its jobs, `consent` needs `USAGE` on `cron`. Use the role that made the grants in step 5
 for each `GRANT` and `REVOKE` in this section.
 
-1. If step 12 is complete, sign in to Cloud SQL Studio on the `postgres` database as that role, and
+1. If step 9 is complete, sign in to Cloud SQL Studio on the `postgres` database as that role, and
    run:
 
    ```sql
@@ -326,10 +348,10 @@ not Cloud SQL Studio. The steps gave these results:
 | 6 | On 2026-12-01: a disabled job stayed disabled after a repeat call in step 7. `cron.unschedule` removed it as `consent`. |
 | 7 | Job IDs 1 and 2. A second call with the name of a job and a new schedule updated that job and returned the same job ID. |
 | 8 | Two rows, `database` = `consent`, `username` = `consent`, `active` = `true`. |
-| 9 | On 2026-12-01: after the `REVOKE`, the check returned `false`, and a new `cron.schedule_in_database` call as `consent` failed with `permission denied`. The existing job continued to run and succeed. |
+| 9 | On 2026-12-01: after the `REVOKE` of `EXECUTE`, a new `cron.schedule_in_database` call as `consent` failed with `permission denied`. With `USAGE` only, `consent` made a job in `postgres` with `cron.schedule`. A `cron.schedule` call with the name of a purge job changed that job to `database` = `postgres` and `command` = `SELECT 1`. After the `REVOKE` of `USAGE`, `cron.schedule` and `cron.unschedule` failed with `permission denied for schema cron`. The existing job continued to run and succeed. |
 | 10–11 | With a schedule of each minute: two `succeeded` runs, each with `return_message` = `DELETE 1`. The expired `user_sessions` row was deleted, and its audit row had `end_reason` = `expired`. The live session stayed. The audit row that ended 25 months ago was deleted, and the row that ended 1 month ago stayed. |
-| 12 | On 2026-12-01: before the `REVOKE` of `USAGE`, `consent` made a job in `postgres` with `cron.schedule`. After the `REVOKE`, `cron.schedule` and `cron.unschedule` failed with `permission denied for schema cron`, and the existing job continued to run and succeed. |
-| Rollback | Each `cron.unschedule` returned `true` after the `REVOKE` of `EXECUTE`. After step 12, a new `GRANT USAGE` let `consent` remove its job, and the `REVOKE` after it gave `false`. |
+| Run check | On 2026-12-01, after step 9: the run check showed both jobs with `database` = `consent` and `active` = `true`. The hourly job had `status` = `succeeded` and `return_message` = `DELETE 1`. The weekly job, with no run yet, had an empty `status`. After the `REVOKE`, the check returned `false`. |
+| Rollback | Each `cron.unschedule` returned `true` after the `REVOKE` of `EXECUTE`. After step 9, a new `GRANT USAGE` let `consent` remove its job, and the `REVOKE` after it gave `false`. |
 
 ## Results
 
@@ -341,7 +363,6 @@ not Cloud SQL Studio. The steps gave these results:
 | 5. `cron` privileges of `consent` before the grants, and the role that made the grants | | | |
 | 6. Existing jobs | | | |
 | 7–8. Jobs made | | | |
-| 9. `EXECUTE` grant removed | | | |
+| 9. Grants removed | | | |
 | 10. Hourly run succeeded | | | |
 | 11. Weekly run succeeded | | | |
-| 12. `USAGE` grant removed | | | |
