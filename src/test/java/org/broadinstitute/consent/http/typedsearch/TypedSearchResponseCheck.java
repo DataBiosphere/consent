@@ -64,7 +64,7 @@ final class TypedSearchResponseCheck {
       body.path("totals")
           .forEach(
               t -> {
-                if (!t.isInt() || t.asInt() < 0) {
+                if (!isLong(t) || t.asLong() < 0) {
                   errors.add("a total must be a whole number, 0 or more");
                 }
               });
@@ -163,7 +163,7 @@ final class TypedSearchResponseCheck {
     return node.isIntegralNumber() && node.canConvertToLong();
   }
 
-  /** A list of data use codes: each item is { code, description } with code as text. */
+  /** A list of data use codes: each item is { code, description }, both as text. */
   private static boolean isCodeList(JsonNode list) {
     if (!list.isArray()) {
       return false;
@@ -171,7 +171,8 @@ final class TypedSearchResponseCheck {
     for (JsonNode item : list) {
       if (!item.isObject()
           || !Set.of("code", "description").containsAll(names(item))
-          || !item.path("code").isTextual()) {
+          || !item.path("code").isTextual()
+          || item.has("description") && !item.get("description").isTextual()) {
         return false;
       }
     }
@@ -260,15 +261,15 @@ final class TypedSearchResponseCheck {
         fields(bucket, Set.of("value", "count"), Set.of("value", "count"), "bucket", errors);
         if (!bucket.path("value").isTextual()
             || bucket.path("value").asText().isEmpty()
-            || !bucket.path("count").isInt()
-            || bucket.path("count").asInt() < 1) {
+            || !isLong(bucket.path("count"))
+            || bucket.path("count").asLong() < 1) {
           errors.add("a bucket has a value that is non-empty text and a count of 1 or more");
         } else if (!values.add(bucket.path("value").asText())) {
           errors.add("facet " + facet.path("key").asText() + " has a bucket value more than once");
         }
         if (previous != null
-            && (previous.path("count").asInt() < bucket.path("count").asInt()
-                || previous.path("count").asInt() == bucket.path("count").asInt()
+            && (previous.path("count").asLong() < bucket.path("count").asLong()
+                || previous.path("count").asLong() == bucket.path("count").asLong()
                     && Arrays.compareUnsigned(bytes(previous), bytes(bucket)) > 0)) {
           errors.add("buckets must be by count descending, then by value");
         }
@@ -290,10 +291,18 @@ final class TypedSearchResponseCheck {
         view.path("projections").get(projection(request, view, scope, roles, chairDacIds)));
   }
 
+  /**
+   * Adds the path of each field in the row. A property name with a dot is quoted, so that a flat
+   * {@code "study.studyName"} key never matches the nested {@code study.studyName} of the registry.
+   */
   private static void flatten(String prefix, JsonNode node, Set<String> allowed, Set<String> out) {
     node.properties()
         .forEach(
             e -> {
+              if (e.getKey().contains(".")) {
+                out.add(prefix + "\"" + e.getKey() + "\"");
+                return;
+              }
               String path = prefix + e.getKey();
               boolean nested =
                   e.getValue().isObject()

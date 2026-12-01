@@ -23,6 +23,16 @@ class TypedSearchResponseTest {
   private static final String NO_FACETS =
       "{'view':'datasets','scope':{'library':null},'page':{'offset':0,'limit':2}}";
 
+  private static final String COUNTS = "{'view':'counts','scope':{'library':null}}";
+
+  /** A counts body whose datasets total is the given value; the other totals are 0. */
+  private static String counts(String datasets) {
+    return "{'view':'counts','totals':{'studies':0,'datasets':"
+        + datasets
+        + ",'models':0,'workspaces':0,'clinical_trials':0,'biospecimens':0,'publications':0,"
+        + "'presentations':0,'intellectual_properties':0,'funding_resources':0}}";
+  }
+
   /** A row of the library projection that follows the contract. */
   private static final String ROW = "{'datasetId':1,'dataUse':{'primary':[],'secondary':[]}}";
 
@@ -123,6 +133,17 @@ class TypedSearchResponseTest {
             "row fields outside the projection"),
         Arguments.of(
             REQUEST,
+            page("1", rows(row("'study.studyName':'Example study'")), noFacets),
+            "row fields outside the projection"),
+        Arguments.of(
+            REQUEST,
+            page(
+                "1",
+                rows(row("'study':{'studyId':1,'study.studyName':'Example study'}")),
+                noFacets),
+            "row fields outside the projection"),
+        Arguments.of(
+            REQUEST,
             page("1", rows(row("'datasetName':null")), noFacets),
             "a field without a value"),
         Arguments.of(
@@ -149,6 +170,16 @@ class TypedSearchResponseTest {
             REQUEST,
             page("1", rows(ROW.replace("'primary':[]", "'primary':['GRU']")), noFacets),
             "dataUse is always"),
+        Arguments.of(
+            REQUEST,
+            page(
+                "1",
+                rows(ROW.replace("'primary':[]", "'primary':[{'code':'GRU','description':42}]")),
+                noFacets),
+            "dataUse is always"),
+        Arguments.of(COUNTS, counts("-1"), "a total must be a whole number"),
+        Arguments.of(COUNTS, counts("1.5"), "a total must be a whole number"),
+        Arguments.of(COUNTS, counts("9223372036854775808"), "a total must be a whole number"),
         Arguments.of(
             REQUEST,
             page("1", rows(ROW.replace("'secondary':[]", "'secondary':[{'code':1}]")), noFacets),
@@ -186,7 +217,18 @@ class TypedSearchResponseTest {
         Arguments.of(
             REQUEST,
             page("0", "[]", "{'dac':[{'value':'A','count':1},{'value':'A','count':1}]}"),
-            "facet dac has a bucket value more than once"));
+            "facet dac has a bucket value more than once"),
+        Arguments.of(
+            REQUEST,
+            page(
+                "0",
+                "[]",
+                "{'dac':[{'value':'A','count':2147483648},{'value':'B','count':4294967296}]}"),
+            "buckets must be by count descending"),
+        Arguments.of(
+            REQUEST,
+            page("0", "[]", "{'dac':[{'value':'A','count':9223372036854775808}]}"),
+            "a bucket has a value"));
   }
 
   @ParameterizedTest(name = "{2}: {1}")
@@ -316,6 +358,13 @@ class TypedSearchResponseTest {
             REQUEST,
             page("3", rows(ROW, ROW), "{'dac':[{'value':'B','count':2},{'value':'A','count':1}]}")),
         Arguments.of(NO_FACETS, page("0", "[]", null)),
+        Arguments.of(COUNTS, counts("2147483648")),
+        Arguments.of(
+            REQUEST,
+            page(
+                "2147483649",
+                rows(ROW, ROW),
+                "{'dac':[{'value':'B','count':4294967296},{'value':'A','count':2147483648}]}")),
         Arguments.of(
             REQUEST,
             page(
