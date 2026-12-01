@@ -63,8 +63,10 @@ schema and its functions, and it needs no grant. Step 5 confirms the owner in ea
 Consent and DUOS both use the `consent` login at runtime. An attacker who gets SQL access as
 `consent` can schedule jobs that run any SQL. Those jobs continue after a redeploy or a password
 change. The owner of an object can always grant its privileges to itself again, so a `REVOKE`
-cannot remove this ability. To remove it, an admin role must own `pg_cron`. The team has no login
-for an admin role, so this runbook does not make that change. Instead, look for unknown jobs after
+cannot remove this ability. On dev, `consent` is also a member of `cloudsqlsuperuser` (step 5), so
+a change of the owner of `pg_cron` alone does not remove it. To remove it, the apps must use a
+runtime role that is not an admin and does not own `pg_cron`. That change is not part of this
+runbook. Instead, look for unknown jobs after
 each rotation of the `consent` password and after a security incident (see
 [Maintenance](#maintenance)).
 
@@ -307,10 +309,10 @@ not Cloud SQL Studio. The steps gave these results:
 
 | Check | Dev | Staging | Prod |
 | --- | --- | --- | --- |
-| 2. Table privileges | | | |
-| 3. `pg_cron` flag | | | |
-| 4. `pg_cron` extension | | | |
-| 5. Owner of `pg_cron`, and `consent_is_admin` | Owner `consent` (ACL `{consent=X/consent}`, 2026-12-01). `consent_is_admin`: not recorded. | | |
+| 2. Table privileges | Passed | | |
+| 3. `pg_cron` flag | Passed | | |
+| 4. `pg_cron` extension | Passed | | |
+| 5. Owner of `pg_cron`, and `consent_is_admin` | Owner `consent`, schema owner `consent`, `consent_is_admin` = `true` (2026-12-01) | | |
 | 6. Existing jobs | No rows | | |
 | 7–8. Jobs made | Job IDs 1 and 2, both `active`, `database` = `consent` | | |
 | 9. Hourly run succeeded | `succeeded`, `DELETE 4`, 2026-12-01 19:00 UTC | | |
