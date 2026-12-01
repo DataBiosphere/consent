@@ -75,5 +75,9 @@
     "datasetIdentifiers": { "permitted": ["dataUse", "detail"], "default": "dataUse" }
   },
   "projectionRoles": { "dacTable": ["CHAIRPERSON", "ADMIN"] },
-  "singleIdProjections": ["detail"]
+  "singleIdProjections": ["detail"],
+  "dacTableMemberOmits": [
+    "dac.dacEmail", "submitter.displayName", "createUserDisplayName", "study.piName",
+    "study.dataCustodianEmail", "study.dataSubmitterEmail"
+  ]
 }
