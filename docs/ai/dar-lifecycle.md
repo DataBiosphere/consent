@@ -83,8 +83,9 @@ failure to record is logged and doesn't fail the request.
   `insertDataAccessRequest` when there is no draft. It also syncs `dar_dataset`, snapshots DAAs,
   and flags `requires_so_approval` when needed.
 - `DarCollectionDAO` writes the collection's `create_date` and `update_date` with `NOW()`. A draft
-  edit or document upload (`DataAccessRequestServiceDAO`) writes the DAR's and the collection's
-  `update_date` in one transaction, so the two dates are equal.
+  edit or document upload (`DataAccessRequestServiceDAO`) writes the DAR's `update_date` with
+  `NOW()`. When the draft has a collection, it writes the collection's `update_date` in the same
+  transaction, so the two dates are equal.
 - Every write to `submission_date`: those two and `insertProgressReport` write `NOW()`, and
   `updateDataToDraftByReferenceId`, which resubmit calls, writes `NULL`. No `DataAccessRequestDAO`
   write binds a create, update or submission date from Java, so `submission_date` is on the
@@ -95,7 +96,6 @@ failure to record is logged and doesn't fail the request.
   (`DataAccessRequestServiceDAO.updateByReferenceId`) don't write it: they update only rows where
   `submission_date IS NULL` and fail with 422 otherwise, so an edit that races a submit can't turn
   the submitted DAR back into a draft. They also fail with 409 on a draft that has elections.
-  They still write `update_date` from Java until DT-2939.
 - Elections are per (DAR reference id, dataset). A chair opens them
   (`DarCollectionService.createElectionsForDarCollection`), or auto-open DACs and DAC automation
   rules open them (`createElectionsForNewDarCollection`, `DACAutomationRuleService`). None of

@@ -11,6 +11,7 @@ import static org.mockito.Mockito.spy;
 
 import jakarta.ws.rs.NotFoundException;
 import java.sql.Timestamp;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -101,8 +102,13 @@ class DataAccessRequestServiceDAOTest extends DAOTestHelper {
     DarCollection targetCollection = darCollectionDAO.findDARCollectionByCollectionId(collectionId);
     assertEquals(user.getUserId(), targetCollection.getUpdateUserId());
 
-    // Within the last minute, not near the epoch.
-    long age = System.currentTimeMillis() - targetCollection.getUpdateDate().getTime();
+    // Within the last minute on the database clock, which wrote the date with NOW().
+    long age =
+        jdbi.withHandle(
+                    h ->
+                        h.createQuery("SELECT NOW()").mapTo(OffsetDateTime.class).one().toInstant())
+                .toEpochMilli()
+            - targetCollection.getUpdateDate().getTime();
     assertTrue(age >= 0 && age < 60_000, "collection update date is " + age + " ms old");
     // One transaction writes both rows with NOW(), so the two update dates are equal.
     assertEquals(
