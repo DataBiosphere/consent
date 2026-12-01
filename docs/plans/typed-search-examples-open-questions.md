@@ -35,7 +35,7 @@ to a user who:
 | Is a Member of the DAC of a dataset of the study, for the datasets of that DAC | The study scope and the two dataset scopes (the study page, DAR review); not the library |
 | Created the study, or is one of its data custodians (the email equals a custodian email after trimming, with regard to case) | Each scope |
 | Created the dataset | Each scope, for that dataset only; the study row, the study page header, and the asset rows stay hidden |
-| Is the researcher of a submitted DAR that has the dataset (not a draft or a canceled DAR: the draft endpoint accepts any dataset id) | The two dataset scopes with the `dataUse` projection only (the DAR pages, the DUC addendum of a submitted DAR); `detail` gets 404 |
+| Is the researcher of a submitted DAR that has the dataset (not a draft or a canceled DAR: the draft endpoint accepts any dataset id) | The two dataset scopes with the `dataUse` projection only (the DAR pages, the DUC addendum of a submitted DAR); `detail` gets 404, and `search` matches only the `dataUse` fields of such a row |
 
 The submitted-DAR grant cannot be self-issued. A DAR can name only datasets that its researcher can
 see in the Data Library when it is submitted: `DataAccessRequestService.validateDar` answers 404,
