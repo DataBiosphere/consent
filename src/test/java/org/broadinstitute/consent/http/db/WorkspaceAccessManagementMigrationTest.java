@@ -1,0 +1,182 @@
+package org.broadinstitute.consent.http.db;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.google.gson.JsonParser;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.broadinstitute.consent.http.enumeration.PropertyType;
+import org.broadinstitute.consent.http.models.StudyAssets;
+import org.broadinstitute.consent.http.models.User;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Exercises the data migration in changelog-consent-2026-12-01-workspace-access-management.xml,
+ * which copies a workspace's deprecated free-text `access` into the `accessManagement` enum.
+ *
+ * <p>Liquibase runs the changeset against an empty schema at test startup, which only proves the
+ * SQL parses. This test reads the SQL out of the shipped changeset and runs it over stored rows.
+ */
+class WorkspaceAccessManagementMigrationTest extends DAOTestHelper {
+
+  private static final Path CHANGESET =
+      Path.of(
+          "src/main/resources/changesets/changelog-consent-2026-12-01-workspace-access-management.xml");
+
+  @Test
+  void testCopiesAnEnumAccessValue() throws Exception {
+    Integer studyId = insertStudyWithWorkspaces("[{\"name\": \"w\", \"access\": \"open\"}]");
+
+    runMigration();
+
+    assertWorkspaces(
+        studyId, "[{\"name\": \"w\", \"access\": \"open\", \"accessManagement\": \"open\"}]");
+  }
+
+  @Test
+  void testNormalizesCaseAndSpace() throws Exception {
+    Integer studyId = insertStudyWithWorkspaces("[{\"access\": \" Controlled \"}]");
+
+    runMigration();
+
+    assertWorkspaces(
+        studyId, "[{\"access\": \" Controlled \", \"accessManagement\": \"controlled\"}]");
+  }
+
+  @Test
+  void testTreatsJsonNullAsAbsent() throws Exception {
+    Integer studyId =
+        insertStudyWithWorkspaces("[{\"access\": \"external\", \"accessManagement\": null}]");
+
+    runMigration();
+
+    assertWorkspaces(studyId, "[{\"access\": \"external\", \"accessManagement\": \"external\"}]");
+  }
+
+  @Test
+  void testKeepsAnExistingAccessManagement() throws Exception {
+    String workspaces = "[{\"access\": \"open\", \"accessManagement\": \"controlled\"}]";
+    Integer studyId = insertStudyWithWorkspaces(workspaces);
+
+    runMigration();
+
+    assertWorkspaces(studyId, workspaces);
+  }
+
+  @Test
+  void testLeavesOtherAccessValuesAlone() throws Exception {
+    String workspaces =
+        """
+        [{"access": "public"}, {"access": 7}, {"name": "no access"}, "x", {"access": ""}]
+        """;
+    Integer studyId = insertStudyWithWorkspaces(workspaces);
+
+    runMigration();
+
+    assertWorkspaces(studyId, workspaces);
+  }
+
+  @Test
+  void testKeepsEntryOrderAndOtherKeys() throws Exception {
+    Integer studyId =
+        insertStudyWithWorkspaces(
+            """
+            [{"workspaceId": 1, "access": "public"},
+             {"workspaceId": 2, "access": "OPEN", "tools": ["a"], "dataUse": {"generalUse": true}},
+             {"workspaceId": 3}]
+            """);
+
+    runMigration();
+
+    assertWorkspaces(
+        studyId,
+        """
+        [{"workspaceId": 1, "access": "public"},
+         {"workspaceId": 2, "access": "OPEN", "tools": ["a"], "dataUse": {"generalUse": true},
+          "accessManagement": "open"},
+         {"workspaceId": 3}]
+        """);
+  }
+
+  /**
+   * A String-typed study property is bare text, not JSON, so a cast on it would fail the whole
+   * migration. A `workspaces` value that is not an array would fail the array functions.
+   */
+  @Test
+  void testSkipsNonArrayRowsAndNonJsonProperties() throws Exception {
+    Integer bystanderId = insertStudy();
+    studyDAO.insertStudyProperty(
+        bystanderId, "phenotypeIndication", PropertyType.String.toString(), "Cancer");
+    Integer objectStudyId = insertStudyWithWorkspaces("{\"access\": \"open\"}");
+    Integer emptyStudyId = insertStudyWithWorkspaces("[]");
+    Integer studyId = insertStudyWithWorkspaces("[{\"access\": \"open\"}]");
+
+    runMigration();
+
+    assertEquals("Cancer", property(bystanderId, "phenotypeIndication"));
+    assertWorkspaces(objectStudyId, "{\"access\": \"open\"}");
+    assertWorkspaces(emptyStudyId, "[]");
+    assertWorkspaces(studyId, "[{\"access\": \"open\", \"accessManagement\": \"open\"}]");
+  }
+
+  @Test
+  void testIsIdempotent() throws Exception {
+    Integer studyId = insertStudyWithWorkspaces("[{\"access\": \"open\"}]");
+
+    runMigration();
+    runMigration();
+
+    assertWorkspaces(studyId, "[{\"access\": \"open\", \"accessManagement\": \"open\"}]");
+  }
+
+  /** Runs the single &lt;sql&gt; block from the shipped changeset. */
+  private void runMigration() throws Exception {
+    String changeset = Files.readString(CHANGESET);
+    Matcher matcher = Pattern.compile("<sql>(.*?)</sql>", Pattern.DOTALL).matcher(changeset);
+    List<String> blocks = matcher.results().map(result -> result.group(1)).toList();
+    assertEquals(1, blocks.size(), "changeset should ship one <sql> block");
+    jdbi.useHandle(handle -> handle.createScript(blocks.getFirst().trim()).execute());
+  }
+
+  private Integer insertStudy() {
+    User user = createUser();
+    return studyDAO.insertStudy(
+        randomAlphabetic(20),
+        randomAlphabetic(20),
+        randomAlphabetic(20),
+        null,
+        List.of(randomAlphabetic(10)),
+        true,
+        user.getUserId(),
+        UUID.randomUUID());
+  }
+
+  private Integer insertStudyWithWorkspaces(String workspaces) {
+    Integer studyId = insertStudy();
+    studyDAO.insertStudyProperty(
+        studyId, StudyAssets.WORKSPACES, PropertyType.Json.toString(), workspaces);
+    return studyId;
+  }
+
+  private void assertWorkspaces(Integer studyId, String expected) {
+    assertEquals(
+        JsonParser.parseString(expected),
+        JsonParser.parseString(property(studyId, StudyAssets.WORKSPACES)));
+  }
+
+  private String property(Integer studyId, String key) {
+    return jdbi.withHandle(
+        handle ->
+            handle
+                .createQuery(
+                    "SELECT value FROM study_property WHERE study_id = :studyId AND key = :key")
+                .bind("studyId", studyId)
+                .bind("key", key)
+                .mapTo(String.class)
+                .one());
+  }
+}

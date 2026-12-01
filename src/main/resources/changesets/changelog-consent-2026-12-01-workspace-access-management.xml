@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+  <!--
+    Workspaces recorded their access level in the free-text `access` key before DT-4298 added the
+    `accessManagement` enum (open, controlled, external). Copy each `access` value that is one of
+    those three, after trim and lower case, into `accessManagement`. AssetDataUse accepts only the
+    exact lower-case value, so the copy is lower case.
+
+    An entry is left as it is when it already has an `accessManagement`, when its `access` is not
+    a string, or when its text is anything other than the three values: free text cannot map to
+    the enum without a person to review it. `access` itself stays; DT-4305 retires it.
+
+    The `workspaces` study property is the source of truth. The study_workspace rows and the
+    search index are copies of it, so after the release an admin runs
+    POST /api/dataset/study/{studyId}/assets/records for each changed study.
+
+    Each step draws its rows from a MATERIALIZED CTE so a filter runs before the cast or array
+    function that depends on it. In one WHERE, Postgres may evaluate the cast first: a String-typed
+    study property is bare text and raises "invalid input syntax for type json", and a
+    `workspaces` value that is not an array raises in jsonb_array_elements. Either would fail the
+    whole migration. MATERIALIZED, because Postgres 12 and later inline a plain CTE.
+
+    Only rows whose JSON changes are written. A row with nothing to copy keeps its stored text,
+    and an empty array aggregates to null, which the inequality skips. The SQL has no question
+    mark, which Jdbi reads as a parameter in the migration test, and no left angle bracket, which
+    is not valid XML character data here.
+  -->
+  <changeSet id="changelog-consent-2026-12-01-workspace-access-management" author="grushton">
+    <sql>
+      WITH workspace_rows AS MATERIALIZED (
+        SELECT sp.study_property_id, sp.value
+        FROM study_property sp
+        WHERE sp.key = 'workspaces'
+      ),
+      array_rows AS MATERIALIZED (
+        SELECT w.study_property_id, w.value::jsonb AS old_value
+        FROM workspace_rows w
+        WHERE jsonb_typeof(w.value::jsonb) = 'array'
+      ),
+      migrated AS MATERIALIZED (
+        SELECT a.study_property_id, a.old_value,
+          (
+            SELECT jsonb_agg(
+              CASE
+                WHEN jsonb_typeof(e.entry) = 'object'
+                  AND (e.entry ->> 'accessManagement') IS NULL
+                  AND jsonb_typeof(e.entry -> 'access') = 'string'
+                  AND lower(trim(e.entry ->> 'access')) IN ('open', 'controlled', 'external')
+                THEN e.entry || jsonb_build_object('accessManagement', lower(trim(e.entry ->> 'access')))
+                ELSE e.entry
+              END
+              ORDER BY e.n)
+            FROM jsonb_array_elements(a.old_value) WITH ORDINALITY AS e(entry, n)
+          ) AS new_value
+        FROM array_rows a
+      )
+      UPDATE study_property sp
+      SET value = m.new_value::text
+      FROM migrated m
+      WHERE sp.study_property_id = m.study_property_id
+        AND m.new_value != m.old_value;
+    </sql>
+  </changeSet>
+
+</databaseChangeLog>
