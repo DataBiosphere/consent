@@ -10,8 +10,9 @@ Ticket: [DT-3848](https://broadworkbench.atlassian.net/browse/DT-3848) (slice 2b
 This document has one example for each caller that reads dataset rows today.
 [`typed-search-datasets-registry.md`](typed-search-datasets-registry.md) ("the registry") defines
 the keys, the search fields, the server rules for each scope, and the projections of the
-`datasets` view. Slice 3 covers the `studies`, `assets`, and `counts` views. Slice 4 records the product decisions. Slice 5 turns each
-example here into a JSON fixture for the consent and duos-ui contract tests.
+`datasets` view. Slice 3 covers the `studies`, `assets`, and `counts` views. Slice 4 records the
+product decisions. Slice 5 turns each example here into a JSON fixture for the consent and duos-ui
+contract tests.
 
 The values in the examples are illustrative. The field names, the shapes, and the rules are the
 contract.
@@ -144,8 +145,8 @@ A Data Submitter lists the datasets that they own.
 ```
 
 The rows are those the user owns, from the session: the user created the dataset, or submitted the
-study, or is a data custodian of the study, by an exact match of the email (Q15). The approved rule does
-not apply, so controlled datasets without DAC approval appear (`showAllControlled` today). The
+study, or is a data custodian of the study, by an exact match of the email (Q15). The approved rule
+does not apply, so controlled datasets without DAC approval appear (`showAllControlled` today). The
 default projection is `submission`: the `library` fields with `createUserDisplayName`,
 `study.dataCustodianEmail`, and `deletable`. A Researcher without the Data Submitter, Chairperson,
 or Admin role gets a 403.
@@ -203,8 +204,22 @@ A Chairperson lists the datasets of their two DACs.
 The page searches the rows in the browser (`filterDatasetTerms`), so the request has no `search`,
 and `dacTable` carries each field that search reads. A DAC id that is not a DAC of the user gets a
 404, the same as a DAC that does not exist (Q13). An Admin sees each DAC: for an Admin, an id
-that does not exist adds no rows. A Member gets `dataUse` by
-default, and a 400 for `dacTable` (registry section 5).
+that does not exist adds no rows. A Member gets `dataUse` by default, and a 400 for `dacTable`
+(registry section 5).
+
+Roles are per DAC, and the page sends the DAC of each role of the user, Member DACs included
+(`DACDatasets.tsx`). So `dacTable` applies to each row: a user who chairs DAC 3 and is a Member of
+DAC 8 gets the `dacTable` fields for the rows of DAC 3, and the `dataUse` fields for the rows of
+DAC 8, without the names and email addresses:
+
+```json
+{
+  "datasetId": 801,
+  "dacId": 8,
+  "dac": { "dacId": 8, "dacName": "Other DAC" },
+  "dataUse": { "primary": [ { "code": "GRU", "description": "General research use" } ], "secondary": [] }
+}
+```
 
 ### 1.6 Manage DAC and DAC profile
 
@@ -251,9 +266,10 @@ The datasets of a data access request, by id.
 
 The response has the shape of example 1.6. Each id must be a dataset that the user can see
 (contract section 3, Q6): a Researcher sees a dataset of a study that is not public if the dataset
-is in a submitted DAR of the user, and a Member of the DAC of the dataset sees it too. An id that does not exist, or
-that the user cannot see, gets 404 for the whole request (Q13). More than 10,000 ids get a 400; the caller sends
-them in batches of 10,000 (contract section 6).
+is in a submitted DAR of the user, with the `dataUse` projection only, and a Member of the DAC of
+the dataset sees it too. An id that does not exist, or that the user cannot see, gets 404 for the
+whole request (Q13). More than 10,000 ids get a 400; the caller sends them in batches of 10,000
+(contract section 6).
 
 ### 1.8 Dataset page
 
