@@ -26,7 +26,10 @@ put:
           schema:
             $ref: '../schemas/DarCollection.yaml'
     400:
-      description: Bad Request (result of elections present on DARs, or a role name that is missing or invalid for this user)
+      description: >-
+        Bad Request (result of elections present on DARs, a role name that is missing or invalid
+        for this user, or a researcher canceling a collection that holds only drafts, which they
+        delete instead)
     403:
       description: Forbidden. Not acting as a Chairperson or Researcher.
     404:

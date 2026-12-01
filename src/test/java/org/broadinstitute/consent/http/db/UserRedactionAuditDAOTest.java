@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,9 +28,8 @@ class UserRedactionAuditDAOTest extends DAOTestHelper {
   }
 
   private String insertSubmittedDar(User user) {
-    Date now = new Date();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId(), now);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     String referenceId = UUID.randomUUID().toString();
     dataAccessRequestDAO.insertDataAccessRequest(
         collectionId, referenceId, user.getUserId(), new DataAccessRequestData(), null);

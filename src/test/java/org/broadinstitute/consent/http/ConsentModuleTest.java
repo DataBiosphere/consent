@@ -52,6 +52,7 @@ import org.broadinstitute.consent.http.matching.DataUseMatcherV4;
 import org.broadinstitute.consent.http.matching.DataUseMatcherV5;
 import org.broadinstitute.consent.http.matching.DataUseUtil;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.support.TicketFactory;
 import org.broadinstitute.consent.http.service.AcknowledgementService;
 import org.broadinstitute.consent.http.service.CounterService;
@@ -295,6 +296,7 @@ class ConsentModuleTest extends AbstractTestHelper {
     assertSame(injector.getInstance(ClaimsCache.class), injector.getInstance(ClaimsCache.class));
     assertSame(
         injector.getInstance(TranslationUtil.class), injector.getInstance(TranslationUtil.class));
+    assertSame(injector.getInstance(AssetDataUse.class), injector.getInstance(AssetDataUse.class));
     assertSame(injector.getInstance(DataUseUtil.class), injector.getInstance(DataUseUtil.class));
     assertSame(
         injector.getInstance(DataUseMatcherV4.class), injector.getInstance(DataUseMatcherV4.class));

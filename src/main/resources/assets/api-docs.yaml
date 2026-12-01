@@ -315,6 +315,10 @@ paths:
           description: Returns the created draft Data Access Request.
         401:
           description: Unauthorized.
+        404:
+          description: >-
+            Not Found. The draft names a dataset that does not exist or that the user cannot see
+            in the Data Library (the rule of POST /api/dar/v2).
         429:
           description: Too Many Requests - rate limit exceeded
           content:
@@ -381,7 +385,10 @@ paths:
         403:
           description: Updates are restricted to the create user.
         404:
-          description: Not Found. The DAR no longer exists.
+          description: >-
+            Not Found. The DAR no longer exists, or the save adds a dataset that does not exist or
+            that the user cannot see in the Data Library (the rule of POST /api/dar/v2). Datasets
+            the draft already holds are not checked again.
         409:
           description: >-
             Conflict. The draft has elections, or the update lost a lock conflict and can be retried.
@@ -482,7 +489,7 @@ paths:
         - Data Access Request
       responses:
         400:
-          description: A file over the upload limit (`googleStore.maxUploadBytes`, 25 MB by default).
+          description: The file name is invalid.
         200:
           description: Stores the document and returns the updated Data Access Request
           content:
@@ -498,6 +505,8 @@ paths:
             Conflict. The draft has elections, or the update lost a lock conflict and can be retried.
         422:
           description: Unprocessable Entity. The DAR has already been submitted.
+        413:
+          $ref: './responses/UploadTooLarge.yaml'
         429:
           description: Too Many Requests - rate limit exceeded
           content:
@@ -559,7 +568,7 @@ paths:
         - Data Access Request
       responses:
         400:
-          description: A file over the upload limit (`googleStore.maxUploadBytes`, 25 MB by default).
+          description: The file name is invalid.
         200:
           description: Stores the document and returns the updated Data Access Request
           content:
@@ -575,6 +584,8 @@ paths:
             Conflict. The draft has elections, or the update lost a lock conflict and can be retried.
         422:
           description: Unprocessable Entity. The DAR has already been submitted.
+        413:
+          $ref: './responses/UploadTooLarge.yaml'
         429:
           description: Too Many Requests - rate limit exceeded
           content:
@@ -698,6 +709,8 @@ paths:
     $ref: './paths/draftAttachmentsIndex.yaml'
   /api/draft/v1/{draftUUID}/attachments/{fileId}:
     $ref: './paths/draftAttachments.yaml'
+  /api/showcase/datasets:
+    $ref: './paths/showcaseDatasetsSignedIn.yaml'
   /api/support/request:
     $ref: './paths/supportRequestSignedIn.yaml'
   /api/tdr/{identifier}/approved/users:

@@ -3,9 +3,7 @@ package org.broadinstitute.consent.http.service.dao;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import jakarta.ws.rs.NotFoundException;
-import java.time.Instant;
 import java.util.Collection;
-import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -81,7 +79,6 @@ public class DataAccessRequestServiceDAO {
    */
   public DraftSave updateByReferenceId(
       User user, DataAccessRequest dar, Collection<String> keepFromRow) {
-    Instant now = Instant.now();
     String referenceId = dar.getReferenceId();
     final String updateDataByReferenceId =
         """
@@ -94,7 +91,7 @@ public class DataAccessRequestServiceDAO {
                    WHERE data -> k IS NOT NULL),
                   '{}'::jsonb),
             user_id = :userId,
-          update_date = :updateDate
+          update_date = NOW()
           WHERE reference_id = :referenceId AND submission_date IS NULL
             AND NOT EXISTS (
                 SELECT 1 FROM election e WHERE e.reference_id = data_access_request.reference_id)
@@ -124,7 +121,6 @@ public class DataAccessRequestServiceDAO {
           Update darUpdate = h.createUpdate(updateDataByReferenceId);
           darUpdate.bind("referenceId", referenceId);
           darUpdate.bind("userId", user.getUserId());
-          darUpdate.bind("updateDate", now);
           darUpdate.bind("data", dar.getData().toString());
           darUpdate.bindArray("keepFromRow", String.class, List.copyOf(keepFromRow));
           // Only a draft with no elections can be edited. The caller's draft check ran on an
@@ -133,7 +129,7 @@ public class DataAccessRequestServiceDAO {
           if (darUpdate.execute() == 0) {
             throwWhyNotUpdated(h, referenceId);
           }
-          checkNoElectionsUnderCollectionLock(h, dar, user, now);
+          checkNoElectionsUnderCollectionLock(h, dar, user);
 
           List<String> after =
               readLocations(h, documentLocations, referenceId).stream()
@@ -184,7 +180,6 @@ public class DataAccessRequestServiceDAO {
    * read under the row lock, so the caller deletes the document the draft no longer refers to.
    */
   public DocumentSave saveDocument(User user, DataAccessRequest dar, DarDocumentType type) {
-    Instant now = Instant.now();
     String referenceId = dar.getReferenceId();
     boolean irb = DarDocumentType.IRB.equals(type);
     String locationField = irb ? "irbDocumentLocation" : "collaborationLetterLocation";
@@ -200,7 +195,7 @@ public class DataAccessRequestServiceDAO {
     final String saveDocument =
         """
           UPDATE data_access_request d
-          SET data = d.data || CAST(:patch AS jsonb), update_date = :updateDate
+          SET data = d.data || CAST(:patch AS jsonb), update_date = NOW()
           FROM (SELECT reference_id, data ->> :locationField AS previous
                 FROM data_access_request WHERE reference_id = :referenceId FOR NO KEY UPDATE) old
           WHERE d.reference_id = old.reference_id AND d.submission_date IS NULL
@@ -214,7 +209,6 @@ public class DataAccessRequestServiceDAO {
           Optional<String> saved =
               h.createQuery(saveDocument)
                   .bind("patch", patch.toString())
-                  .bind("updateDate", now)
                   .bind("locationField", locationField)
                   .bind("referenceId", referenceId)
                   .mapTo(String.class)
@@ -222,7 +216,7 @@ public class DataAccessRequestServiceDAO {
           if (saved.isEmpty()) {
             throwWhyNotUpdated(h, referenceId);
           }
-          checkNoElectionsUnderCollectionLock(h, dar, user, now);
+          checkNoElectionsUnderCollectionLock(h, dar, user);
           return new DocumentSave(
               saved.get().isEmpty() ? null : saved.get(),
               h.attach(DataAccessRequestDAO.class).findByReferenceId(referenceId));
@@ -257,12 +251,11 @@ public class DataAccessRequestServiceDAO {
    * Takes the DAR's collection lock, under which elections are opened, and fails the change if one
    * committed while it waited.
    */
-  private void checkNoElectionsUnderCollectionLock(
-      Handle h, DataAccessRequest dar, User user, Instant now) {
+  private void checkNoElectionsUnderCollectionLock(Handle h, DataAccessRequest dar, User user) {
     if (Objects.isNull(dar.getCollectionId())) {
       return;
     }
-    darCollectionDAO.updateDarCollection(dar.getCollectionId(), user.getUserId(), Date.from(now));
+    darCollectionDAO.updateDarCollection(dar.getCollectionId(), user.getUserId());
     boolean elections =
         h.createQuery("SELECT EXISTS (SELECT 1 FROM election WHERE reference_id = :referenceId)")
             .bind("referenceId", dar.getReferenceId())

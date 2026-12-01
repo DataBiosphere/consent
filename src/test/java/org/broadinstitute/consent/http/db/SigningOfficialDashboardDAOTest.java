@@ -40,8 +40,7 @@ class SigningOfficialDashboardDAOTest extends DAOTestHelper {
     Integer datasetId =
         datasetDAO.insertDataset(
             "Canceled DAR dataset", user.getUserId(), UUID.randomUUID().toString(), "{}", null);
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection("DAR-CANCELED", user.getUserId(), FIXED_DATE);
+    Integer collectionId = darCollectionDAO.insertDarCollection("DAR-CANCELED", user.getUserId());
     String referenceId = UUID.randomUUID().toString();
     DataAccessRequestData data = new DataAccessRequestData();
     data.setStatus("Canceled");
@@ -113,8 +112,7 @@ class SigningOfficialDashboardDAOTest extends DAOTestHelper {
     User user = createUserWithInstitution();
     Integer datasetId = createDataset(user);
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     Date earlier = Date.from(Instant.parse("2026-01-01T00:00:00Z"));
     String original =
         insertSubmittedDar(user, collectionId, datasetId, new DataAccessRequestData(), earlier);
@@ -133,8 +131,7 @@ class SigningOfficialDashboardDAOTest extends DAOTestHelper {
   void decidesAPre2022SubmissionByEveryOriginalDar() {
     User user = createUserWithInstitution();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     Integer denied = createDataset(user);
     Integer approved = createDataset(user);
     // The denied sibling still awaits this SO's approval.
@@ -170,8 +167,7 @@ class SigningOfficialDashboardDAOTest extends DAOTestHelper {
   void ignoresACanceledOriginalDarOfAPre2022Submission() {
     User user = createUserWithInstitution();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     Integer approved = createDataset(user);
     castFinalVote(
         user,
@@ -253,8 +249,7 @@ class SigningOfficialDashboardDAOTest extends DAOTestHelper {
 
   private String createSubmittedDar(User user, Integer datasetId, DataAccessRequestData data) {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     return insertSubmittedDar(user, collectionId, datasetId, data, FIXED_DATE);
   }
 
@@ -275,8 +270,7 @@ class SigningOfficialDashboardDAOTest extends DAOTestHelper {
   /** A closeout is filed as a progress report on an earlier original DAR, as in production. */
   private String fileCloseout(User user, Integer datasetId, DataAccessRequestData closeout) {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     String original =
         insertSubmittedDar(user, collectionId, datasetId, new DataAccessRequestData(), FIXED_DATE);
     return insertProgressReport(user, collectionId, original, datasetId, closeout);

@@ -39,6 +39,7 @@ import org.broadinstitute.consent.http.db.InstitutionDAO;
 import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetProperty;
@@ -79,6 +80,7 @@ public class ElasticSearchService implements ConsentLogger {
   private final OntologyService ontologyService;
   private final InstitutionDAO institutionDAO;
   private final StudyAssets studyAssets = new StudyAssets();
+  private final AssetDataUse assetDataUse;
   private final DatasetDAO datasetDAO;
   private final DatasetServiceDAO datasetServiceDAO;
   private final StudyDAO studyDAO;
@@ -91,7 +93,8 @@ public class ElasticSearchService implements ConsentLogger {
       DatasetServiceDAO datasetServiceDAO,
       RestClient esClient,
       ElasticSearchConfiguration esConfig,
-      OntologyService ontologyService) {
+      OntologyService ontologyService,
+      AssetDataUse assetDataUse) {
     this.esClient = esClient;
     this.esConfig = esConfig;
     this.dacDAO = jdbi.onDemand(DacDAO.class);
@@ -102,6 +105,7 @@ public class ElasticSearchService implements ConsentLogger {
     this.datasetDAO = jdbi.onDemand(DatasetDAO.class);
     this.datasetServiceDAO = datasetServiceDAO;
     this.studyDAO = jdbi.onDemand(StudyDAO.class);
+    this.assetDataUse = assetDataUse;
   }
 
   private static final int MAX_RESULT_WINDOW = 10000;
@@ -439,9 +443,11 @@ public class ElasticSearchService implements ConsentLogger {
     }
 
     // Every promoted list plus the unpromoted legacy keys, as before the promotion, with each
-    // model, workspace and biospecimen's identifier added.
+    // model, workspace and biospecimen's identifier added, and each model and workspace's data use
+    // summary. The raw dataUse stays, so that a client can send an entry back unchanged.
     Map<String, Object> studyAssetsMap =
-        StudyAssetIdentifiers.decorate(studyAssets.assemble(study.getProperties()));
+        StudyAssetIdentifiers.decorate(
+            assetDataUse.withSummaries(studyAssets.assemble(study.getProperties())));
     if (!studyAssetsMap.isEmpty()) {
       term.setAssets(studyAssetsMap);
     }

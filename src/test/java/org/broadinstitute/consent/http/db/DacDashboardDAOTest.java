@@ -96,8 +96,7 @@ class DacDashboardDAOTest extends DAOTestHelper {
     User member = createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dacId);
     User researcher = createUser();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), researcher.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), researcher.getUserId());
     String original =
         insertOriginalDar(
             researcher,
@@ -188,8 +187,7 @@ class DacDashboardDAOTest extends DAOTestHelper {
     User chair = createUserWithRoleInDac(UserRoles.CHAIRPERSON.getRoleId(), dacId);
     User researcher = createUser();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), researcher.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), researcher.getUserId());
     insertDar(researcher, collectionId, createDataset(owner, createDac(owner)), FIXED_DATE);
     insertDar(researcher, collectionId, createDataset(owner, dacId), FIXED_DATE);
 
@@ -203,8 +201,7 @@ class DacDashboardDAOTest extends DAOTestHelper {
     User chair = createUserWithRoleInDac(UserRoles.CHAIRPERSON.getRoleId(), dacId);
     User researcher = createUser();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), researcher.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), researcher.getUserId());
     Integer chairDataset = createDataset(owner, dacId);
     String chairDar =
         insertDar(
@@ -232,8 +229,7 @@ class DacDashboardDAOTest extends DAOTestHelper {
     User chair = createUserWithRoleInDac(UserRoles.CHAIRPERSON.getRoleId(), dacId);
     User researcher = createUser();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), researcher.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), researcher.getUserId());
     String canceled = insertDar(researcher, collectionId, createDataset(owner, dacId), FIXED_DATE);
     dataAccessRequestDAO.cancelByReferenceIds(List.of(canceled));
     Integer decidedDataset = createDataset(owner, dacId);
@@ -253,8 +249,7 @@ class DacDashboardDAOTest extends DAOTestHelper {
     User chair = createUserWithRoleInDac(UserRoles.CHAIRPERSON.getRoleId(), dacId);
     User researcher = createUser();
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), researcher.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), researcher.getUserId());
     Integer decidedDataset = createDataset(owner, dacId);
     String decided = insertDar(researcher, collectionId, decidedDataset, FIXED_DATE);
     createElection(decided, decidedDataset, ElectionStatus.CLOSED);
@@ -293,8 +288,7 @@ class DacDashboardDAOTest extends DAOTestHelper {
   /** A closeout is filed as a progress report on an earlier original DAR, as in production. */
   private String createSubmittedDar(User researcher, Integer datasetId, boolean closeout) {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), researcher.getUserId(), FIXED_DATE);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), researcher.getUserId());
     if (!closeout) {
       return insertOriginalDar(
           researcher,

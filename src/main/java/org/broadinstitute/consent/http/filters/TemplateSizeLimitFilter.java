@@ -1,11 +1,14 @@
 package org.broadinstitute.consent.http.filters;
 
 import jakarta.annotation.Priority;
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.ext.Provider;
+import java.io.InputStream;
+import java.util.Set;
 import org.broadinstitute.consent.http.mappers.TemplateTooLargeExceptionMapper;
 import org.broadinstitute.consent.http.service.studytemplate.StudyTemplateValidationService;
 import org.broadinstitute.consent.http.util.ContentLength;
@@ -22,7 +25,8 @@ import org.broadinstitute.consent.http.util.ContentLength;
  * chunked, or under a {@code Content-Length} that lies, has no length to check, so the entity
  * stream is bounded as well and stops the read at the cap. That second refusal is raised while
  * Jersey is reading the body, after MIMEPull has deleted what it wrote to temporary disk, and is
- * answered with a 413 by {@code RequestTooLargeExceptionMapper}.
+ * answered with a 413 by {@code RequestTooLargeExceptionMapper}. A multipart body is also held to
+ * {@link MultipartLimits}, as other uploads are.
  */
 @Provider
 @TemplateSizeLimited
@@ -48,10 +52,21 @@ public class TemplateSizeLimitFilter implements ContainerRequestFilter {
               StudyTemplateValidationService.TOO_LARGE_MESSAGE));
       return;
     }
-    requestContext.setEntityStream(
+    String boundary;
+    try {
+      boundary = UploadSizeLimitFilter.boundary(requestContext.getMediaType());
+    } catch (BadRequestException e) {
+      requestContext.abortWith(UploadSizeLimitFilter.badBoundary(e));
+      return;
+    }
+    InputStream bounded =
         new BoundedEntityStream(
             requestContext.getEntityStream(),
             MAX_REQUEST_BYTES,
-            StudyTemplateValidationService.TOO_LARGE_MESSAGE));
+            StudyTemplateValidationService.TOO_LARGE_MESSAGE);
+    requestContext.setEntityStream(
+        boundary == null
+            ? bounded
+            : new MultipartLimitStream(bounded, MultipartLimits.DEFAULT, boundary, Set.of()));
   }
 }

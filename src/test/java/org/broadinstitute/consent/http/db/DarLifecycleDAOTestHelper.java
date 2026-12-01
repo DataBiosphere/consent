@@ -56,8 +56,7 @@ abstract class DarLifecycleDAOTestHelper extends DAOTestHelper {
 
   protected String createDar(DataAccessRequestData data, Instant submitted, Integer... datasetIds) {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), Date.from(submitted));
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     return createDarIn(collectionId, data, submitted, datasetIds);
   }
 

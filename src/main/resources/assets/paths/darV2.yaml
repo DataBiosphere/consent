@@ -26,7 +26,10 @@ post:
     401:
       description: Unauthorized.
     404:
-      description: Not Found. The draft being submitted no longer exists.
+      description: >-
+        Not Found. The draft being submitted no longer exists, or the DAR names a dataset that
+        does not exist or that the user cannot see in the Data Library (a study that is not
+        public is hidden from Researchers who did not create it and are not its custodian).
     409:
       description: >-
         Conflict. The submitted draft already has elections and cannot be submitted again, its

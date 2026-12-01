@@ -285,7 +285,7 @@ class DarRenewalMetricsDAOTest extends DAOTestHelper {
   private String createDar(Integer... datasetIds) {
     Date on = Date.from(SUBMITTED);
     Integer collectionId =
-        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId(), on);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     String referenceId = UUID.randomUUID().toString();
     dataAccessRequestDAO.insertDataAccessRequest(
         collectionId, referenceId, user.getUserId(), new DataAccessRequestData(), "era");

@@ -2,6 +2,7 @@ package org.broadinstitute.consent.http.filters;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -9,12 +10,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Map;
 import org.broadinstitute.consent.http.exceptions.RequestTooLargeException;
 import org.broadinstitute.consent.http.models.Error;
 import org.junit.jupiter.api.Test;
@@ -85,6 +89,53 @@ class UploadSizeLimitFilterTest {
     assertEquals(
         new Error("Request is too large. Max size is: 100 MB", 413),
         refusal.getValue().getEntity());
+  }
+
+  @Test
+  void testFilterRefusesAMultipartBodyWithAnInvalidBoundary() {
+    ContainerRequestContext request = request(null, InputStream.nullInputStream());
+    when(request.getMediaType()).thenReturn(multipart("a\"b"));
+
+    filter.filter(request);
+
+    ArgumentCaptor<Response> refusal = ArgumentCaptor.forClass(Response.class);
+    verify(request).abortWith(refusal.capture());
+    assertEquals(
+        new Error("The multipart boundary is missing or invalid", 400),
+        refusal.getValue().getEntity());
+    verify(request, never()).setEntityStream(any());
+  }
+
+  @Test
+  void testTheBoundaryIsUnquotedAsTheMultipartReaderDoes() {
+    assertEquals("B", UploadSizeLimitFilter.boundary(multipart("\"B\"")));
+    assertEquals("a b", UploadSizeLimitFilter.boundary(multipart("a b")));
+    assertEquals("x-", UploadSizeLimitFilter.boundary(multipart("x-")));
+  }
+
+  @Test
+  void testAMissingOrInvalidBoundaryIsRefused() {
+    for (String boundary :
+        new String[] {null, "", "\"", "\"abc", "\"\"abc", "a\"b", "trailing ", "x".repeat(71)}) {
+      MediaType mediaType = multipart(boundary);
+
+      assertThrows(
+          BadRequestException.class,
+          () -> UploadSizeLimitFilter.boundary(mediaType),
+          () -> String.valueOf(boundary));
+    }
+  }
+
+  @Test
+  void testABodyThatIsNotMultipartHasNoBoundary() {
+    assertNull(UploadSizeLimitFilter.boundary(MediaType.valueOf("application/binary")));
+    assertNull(UploadSizeLimitFilter.boundary(null));
+  }
+
+  private static MediaType multipart(String boundary) {
+    return boundary == null
+        ? MediaType.MULTIPART_FORM_DATA_TYPE
+        : new MediaType("multipart", "form-data", Map.of("boundary", boundary));
   }
 
   private static ContainerRequestContext request(String declaredLength, InputStream body) {

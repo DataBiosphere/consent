@@ -142,7 +142,7 @@ class DatasetShowcaseSummaryDAOTest extends DAOTestHelper {
     datasetDAO.deleteDatasetPropertiesByDatasetId(id);
     datasetDAO.deleteDatasetById(id);
 
-    assertTrue(datasetDAO.findShowcaseSummaries(List.of(alias)).isEmpty(), identifier);
+    assertTrue(datasetDAO.findShowcaseSummaries(List.of(alias), false).isEmpty(), identifier);
   }
 
   @Test
@@ -354,13 +354,13 @@ class DatasetShowcaseSummaryDAOTest extends DAOTestHelper {
 
   @Test
   void testEmptyAliases() {
-    assertTrue(datasetDAO.findShowcaseSummaries(List.of()).isEmpty());
+    assertTrue(datasetDAO.findShowcaseSummaries(List.of(), false).isEmpty());
   }
 
   private List<ShowcaseDatasetSummary> find(Integer... datasetIds) {
     List<Integer> aliases =
         List.of(datasetIds).stream().map(id -> datasetDAO.findDatasetById(id).getAlias()).toList();
-    List<ShowcaseDatasetSummary> summaries = datasetDAO.findShowcaseSummaries(aliases);
+    List<ShowcaseDatasetSummary> summaries = datasetDAO.findShowcaseSummaries(aliases, false);
     summaries.forEach(DatasetShowcaseSummaryDAOTest::assertNonNullableFieldsSet);
     return summaries;
   }

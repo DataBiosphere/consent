@@ -82,6 +82,10 @@ failure to record is logged and doesn't fail the request.
   `updateDraftToSubmittedForCollection` when submitting an existing draft, or
   `insertDataAccessRequest` when there is no draft. It also syncs `dar_dataset`, snapshots DAAs,
   and flags `requires_so_approval` when needed.
+- `DarCollectionDAO` writes the collection's `create_date` and `update_date` with `NOW()`. A draft
+  edit or document upload (`DataAccessRequestServiceDAO`) writes the DAR's `update_date` with
+  `NOW()`. When the draft has a collection, it writes the collection's `update_date` in the same
+  transaction, so the two dates are equal.
 - Every write to `submission_date`: those two and `insertProgressReport` write `NOW()`, and
   `updateDataToDraftByReferenceId`, which resubmit calls, writes `NULL`. No `DataAccessRequestDAO`
   write binds a create, update or submission date from Java, so `submission_date` is on the
@@ -92,16 +96,20 @@ failure to record is logged and doesn't fail the request.
   (`DataAccessRequestServiceDAO.updateByReferenceId`) don't write it: they update only rows where
   `submission_date IS NULL` and fail with 422 otherwise, so an edit that races a submit can't turn
   the submitted DAR back into a draft. They also fail with 409 on a draft that has elections.
-  They still write `update_date` from Java until DT-2939.
 - Elections are per (DAR reference id, dataset). A chair opens them
   (`DarCollectionService.createElectionsForDarCollection`), or auto-open DACs and DAC automation
   rules open them (`createElectionsForNewDarCollection`, `DACAutomationRuleService`). None of
-  them opens elections on a draft: the chair gets 409 when any DAR in the collection is a draft,
-  and every path re-checks under the collection lock that its DAR is still submitted with the
-  date it read (`DataAccessRequestDAO.isSubmittedAt`, compared to the millisecond because
-  progress reports store microseconds and Java copies keep milliseconds). The automated paths
+  them opens elections on a draft or a canceled DAR: a chair who governs a dataset of the most
+  recent DAR gets 409 when any DAR in the collection is a draft, or when its DAR is canceled (any
+  other chair gets 403 first, so the draft isn't revealed), and every path re-checks under the
+  collection lock that its DAR is still submitted with the date it read and not canceled
+  (`DataAccessRequestDAO.isUnderReviewAt`, compared to the millisecond because progress reports
+  store microseconds and Java copies keep milliseconds). The automated paths
   skip a DAR that fails the check, and new-DAR processing (elections and new-request emails)
-  skips a collection that holds a draft.
+  skips a collection that holds a draft. Votes and rationale edits on a canceled DAR are refused
+  too (409, `VoteService.validateVotesCanUpdate`, under the collection lock), for an election
+  opened on one before elections refused that; such an election stays open until a chair
+  cancels it.
 - A grant is a (DAR, dataset) pair whose most recent `final` or `radar_approve` vote on a
   DataAccess election approved it. Access runs 8760 hours from **that DAR's own**
   `submission_date` (`DataAccessRequestDAO.findApprovedDARsByDatasetId`,
@@ -115,12 +123,19 @@ failure to record is logged and doesn't fail the request.
   "the latest DAR" must also read the non-canceled sibling originals; see `DacDashboardDAO` and
   `DarCollectionSummaryDAO`.
 - `validateDar` rejects a `closeoutSupplement`. Original DARs cannot close anything out.
+- `validateDar` answers 404 for a dataset that does not exist or that the researcher cannot see
+  in the Data Library (`DatasetService.findDatasetIdsNotRequestable`), after the library card
+  check and before the DAC approval check. A submitted DAR lets its researcher see its datasets, so naming a hidden one would reveal
+  it. Progress reports skip it (they name only the parent's datasets). Draft creation applies it,
+  and a draft save applies it to the datasets the save adds.
 - A signing official's approval (`approving_so_id`, `approving_so_timestamp`) applies to the
   content they approved. Resubmit removes it on every DAR in the collection and keeps
   `requires_so_approval` (`DataAccessRequestDAO.resetDarApprovalSO`); submitting a draft removes
   any left from older data, resets `requires_so_approval` to NULL and sets it again when needed;
   and a signing official can't approve a draft, a collection that has one, a canceled DAR, or a
   DAR whose submission date changed while the approval waited for the collection lock (409).
+  Anyone who isn't the DAR's signing official gets 403 before any of those checks (only a DAR
+  with no form data, which current paths can't save, gets its 409 first).
   A collection approval names the submission the official reviewed (`SubmissionApproval`: the
   latest DAR's reference id and submission date); a different submission under the collection
   lock is a 409. A closeout approval names its DAR in the path, so its body needs only the
@@ -150,6 +165,9 @@ failure to record is logged and doesn't fail the request.
   "ordinary reports only":
   - The caller owns the parent.
   - The parent is not a draft.
+  - The parent is not canceled (409). `postProgressReport` checks this after the owner check and
+    before uploading documents, and `insertProgressReport` checks it again under the lock
+    (`DataAccessRequestDAO.isCanceled`), since a cancel takes the same lock.
   - The collection has no submitted closeout (409). Checked only under `lockCollection`, in
     `insertProgressReport`, before the checks below that run under the lock.
   - Ordinary reports only: the parent has no open DataAccess elections. `postProgressReport`
@@ -158,7 +176,9 @@ failure to record is logged and doesn't fail the request.
     is not blocked by open elections; it cancels them (see below).
   - Ordinary reports only: the datasets are a subset of the parent's datasets (checked in
     validation) and are currently approved (`findDatasetApprovalsByDar`, checked under the lock
-    after the closeout check). That query finds nothing for a closed-out collection, so running it
+    after the closeout check). A canceled DAR's approvals don't count there, or in any other
+    approval query (`findApprovedDARsByDatasetId`, the metrics summaries,
+    `DatasetDAO.getApprovedDatasets`), even if elections were opened after the cancel. That query finds nothing for a closed-out collection, so running it
     first would turn the 409 into a 400. A closeout's datasets are set by the service instead.
 - `insertProgressReport` sets `parent_id`, `collection_id` and `submission_date = now()` in the
   INSERT. There is no draft step and no later "submit". Only resubmit nulls it afterwards (see
@@ -169,7 +189,7 @@ failure to record is logged and doesn't fail the request.
 ### 4. Closeout (terminal)
 
 - **No interim progress report is needed.** A closeout is filed through the progress-report
-  endpoint against a submitted DAR in the collection: the original DAR when no report exists, or
+  endpoint against a submitted, non-canceled DAR in the collection: the original DAR when no report exists, or
   the latest report otherwise (duos-ui uses the newest DAR). So `parent_id` may point at the
   original DAR.
 - A closeout is a progress report with a `closeoutSupplement` (non-empty `reasons` plus a
