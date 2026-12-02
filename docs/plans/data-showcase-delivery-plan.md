@@ -888,7 +888,8 @@ page already hides unavailable records at runtime, so nothing broken is shown to
   to the showcase owners. It also runs on PRs that touch `src/showcases/`, checking links only. It
   calls the authenticated `/api/showcase/datasets` as a DUOS user with only the Researcher role.
   Only scheduled and manual runs on `develop` get that user's token, which goes only to production
-  Consent ([`data-showcase-authenticated-plan.md`](data-showcase-authenticated-plan.md), Task 4).
+  Consent over https; a manual run given another `lookup_url` checks links only
+  ([`data-showcase-authenticated-plan.md`](data-showcase-authenticated-plan.md), Task 4).
   The route has the same contract and cannot diagnose existence or privacy; owners use existing authorized
   catalog tools when investigation is needed. This replaces the database design's admin warnings
   and readiness report.
