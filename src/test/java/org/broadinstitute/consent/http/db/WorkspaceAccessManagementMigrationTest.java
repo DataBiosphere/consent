@@ -7,12 +7,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.models.StudyAssets;
 import org.broadinstitute.consent.http.models.User;
+import org.jdbi.v3.core.Handle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -44,7 +49,16 @@ class WorkspaceAccessManagementMigrationTest extends DAOTestHelper {
         Arguments.of(
             "a JSON null accessManagement",
             "[{\"access\": \"external\", \"accessManagement\": null}]",
-            "[{\"access\": \"external\", \"accessManagement\": \"external\"}]"));
+            "[{\"access\": \"external\", \"accessManagement\": \"external\"}]"),
+        Arguments.of(
+            "open with a JSON null dataUse",
+            "[{\"access\": \"open\", \"dataUse\": null}]",
+            "[{\"access\": \"open\", \"dataUse\": null, \"accessManagement\": \"open\"}]"),
+        // An escaped backslash followed by u0000 is plain text, not a NUL escape.
+        Arguments.of(
+            "a literal backslash before u0000",
+            "[{\"name\": \"a\\\\u0000b\", \"access\": \"open\"}]",
+            "[{\"name\": \"a\\\\u0000b\", \"access\": \"open\", \"accessManagement\": \"open\"}]"));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -171,6 +185,80 @@ class WorkspaceAccessManagementMigrationTest extends DAOTestHelper {
     assertEquals("", property(emptyStudyId, StudyAssets.WORKSPACES));
     assertEquals("[{\"access\": \"open\"", property(brokenStudyId, StudyAssets.WORKSPACES));
     assertWorkspaces(studyId, "[{\"access\": \"open\", \"accessManagement\": \"open\"}]");
+  }
+
+  /**
+   * JSON syntax allows values that jsonb cannot hold, such as a number out of range or a lone
+   * surrogate escape. A cast on one would fail the whole migration, so such a row must be skipped.
+   */
+  @Test
+  void testSkipsValuesThatJsonbRejects() throws Exception {
+    String hugeNumber = "[{\"access\": \"open\", \"n\": 1e1000000}]";
+    String loneSurrogate = "[{\"name\": \"\\ud800\", \"access\": \"open\"}]";
+    Integer numberStudyId = insertStudyWithWorkspaces(hugeNumber);
+    Integer surrogateStudyId = insertStudyWithWorkspaces(loneSurrogate);
+    Integer studyId = insertStudyWithWorkspaces("[{\"access\": \"open\"}]");
+
+    runMigration();
+
+    assertEquals(hugeNumber, property(numberStudyId, StudyAssets.WORKSPACES));
+    assertEquals(loneSurrogate, property(surrogateStudyId, StudyAssets.WORKSPACES));
+    assertWorkspaces(studyId, "[{\"access\": \"open\", \"accessManagement\": \"open\"}]");
+  }
+
+  /**
+   * The app updates a workspaces row in place. An edit that commits while the migration runs must
+   * not be overwritten by a value the migration computed from the older row.
+   */
+  @Test
+  void testKeepsAConcurrentEdit() throws Exception {
+    Integer studyId = insertStudyWithWorkspaces("[{\"name\": \"old\", \"access\": \"open\"}]");
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try (Handle editor = jdbi.open()) {
+      editor.begin();
+      editor
+          .createUpdate(
+              "UPDATE study_property SET value = :value WHERE study_id = :studyId AND key = :key")
+          .bind("value", "[{\"name\": \"edited\", \"access\": \"controlled\"}]")
+          .bind("studyId", studyId)
+          .bind("key", StudyAssets.WORKSPACES)
+          .execute();
+      Future<Void> migration =
+          executor.submit(
+              () -> {
+                runMigration();
+                return null;
+              });
+      awaitALockWaiter();
+      editor.commit();
+      migration.get(30, TimeUnit.SECONDS);
+    } finally {
+      executor.shutdownNow();
+    }
+
+    assertWorkspaces(
+        studyId,
+        "[{\"name\": \"edited\", \"access\": \"controlled\","
+            + " \"accessManagement\": \"controlled\"}]");
+  }
+
+  /** Returns when another session waits for a lock, so the migration is known to be blocked. */
+  private void awaitALockWaiter() {
+    jdbi.useHandle(
+        handle ->
+            handle.execute(
+                """
+                DO $$
+                BEGIN
+                  FOR i IN 1..400 LOOP
+                    IF EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) THEN
+                      RETURN;
+                    END IF;
+                    PERFORM pg_sleep(0.05);
+                  END LOOP;
+                  RAISE EXCEPTION 'the migration did not wait for the row lock';
+                END $$
+                """));
   }
 
   @Test

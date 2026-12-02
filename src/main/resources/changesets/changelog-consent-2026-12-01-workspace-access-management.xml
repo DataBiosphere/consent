@@ -6,7 +6,8 @@
 
   <!--
     DT-4325: copy a workspace's free-text `access` into the `accessManagement` enum. The
-    MATERIALIZED CTEs make each filter run before the jsonb cast that depends on it.
+    MATERIALIZED CTEs make each filter run before the jsonb cast that depends on it. FOR UPDATE
+    stops the overwrite of an edit that commits while this runs.
   -->
   <changeSet id="changelog-consent-2026-12-01-workspace-access-management" author="grushton">
     <sql>
@@ -14,12 +15,13 @@
         SELECT sp.study_property_id, sp.value
         FROM study_property sp
         WHERE sp.key = 'workspaces'
-          AND strpos(sp.value, '\u0000') = 0
+        FOR UPDATE
       ),
       array_rows AS MATERIALIZED (
         SELECT w.study_property_id, w.value::jsonb AS old_value
         FROM workspace_rows w
-        WHERE w.value IS JSON ARRAY
+        WHERE pg_input_is_valid(w.value, 'jsonb')
+          AND w.value IS JSON ARRAY
       ),
       migrated AS MATERIALIZED (
         SELECT a.study_property_id, a.old_value,
