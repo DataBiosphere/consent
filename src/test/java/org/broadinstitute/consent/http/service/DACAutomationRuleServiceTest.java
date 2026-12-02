@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.broadinstitute.consent.http.AbstractTestHelper;
 import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
+import org.broadinstitute.consent.http.db.DACAutomationRuleDAO.InsertedRuleSetting;
 import org.broadinstitute.consent.http.db.DataAccessRequestDAO;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.ElectionDAO;
@@ -245,11 +246,13 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
                     null,
                     null,
                     null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt(), any())).thenReturn(1);
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     AutomationRuleToggleResponse result = service.toggleRule(1, 1, user);
     assertTrue(result.isRuleEnabled());
     assertEquals(1, result.getRuleId());
-    Assertions.assertTrue(result.getEnabledTime() > 1);
+    // The response carries the activation date that the database stored.
+    assertEquals(FIXED_INSTANT.toEpochMilli(), result.getEnabledTime());
   }
 
   @Test
@@ -287,7 +290,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
                     null,
                     null,
                     null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt(), any())).thenReturn(1);
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     when(datasetDAO.findDatasetsAssociatedWithDac(1)).thenReturn(datasetsWithIds(10, 11));
     when(elasticSearchService.indexDatasets(List.of(10, 11))).thenReturn(Response.ok().build());
 
@@ -314,7 +318,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
                     null,
                     null,
                     null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt(), any())).thenReturn(1);
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     when(datasetDAO.findDatasetsAssociatedWithDac(1)).thenReturn(datasetsWithIds(10, 11));
     when(elasticSearchService.indexDatasets(List.of(10, 11))).thenReturn(Response.ok().build());
 
@@ -337,7 +342,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
                     null,
                     null,
                     null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt(), any())).thenReturn(1);
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     when(datasetDAO.findDatasetsAssociatedWithDac(1)).thenReturn(List.of());
 
     service.toggleRule(1, 1, user);
@@ -352,6 +358,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
     service =
         new DACAutomationRuleService(
             jdbi, voteServiceDAO, voteService, elasticSearchService, realExecutor);
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     when(ruleDAO.findAllDACAutomationRulesByDACId(1))
         .thenReturn(
             List.of(
@@ -403,6 +411,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
     service =
         new DACAutomationRuleService(
             jdbi, voteServiceDAO, voteService, elasticSearchService, realExecutor);
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     List<Integer> dacIds = List.of(7, 8, 9);
     dacIds.forEach(
         dacId -> {
@@ -474,7 +484,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
                     null,
                     null,
                     null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt(), any())).thenReturn(1);
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
 
     AutomationRuleToggleResponse result = service.toggleRule(1, 1, user);
     assertTrue(result.isRuleEnabled());
@@ -500,7 +511,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
                     null,
                     null,
                     null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt(), any())).thenReturn(1);
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     when(datasetDAO.findDatasetsAssociatedWithDac(1))
         .thenThrow(new StackOverflowError("boom"))
         .thenReturn(datasetsWithIds(10));
@@ -555,6 +567,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
 
   @Test
   void testToggleRuleRequireSORuleToOnWithAutoOpenOn() {
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     when(ruleDAO.findAllDACAutomationRulesByDACId(1))
         .thenReturn(
             List.of(
@@ -581,6 +595,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
 
   @Test
   void testToggleRuleRAutoOpenOnWithSORuleOff() {
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     when(ruleDAO.findAllDACAutomationRulesByDACId(1))
         .thenReturn(
             List.of(
@@ -607,6 +623,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
 
   @Test
   void testToggleRuleSORuleOnWithAutoOpenOff() {
+    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
     when(ruleDAO.findAllDACAutomationRulesByDACId(1))
         .thenReturn(
             List.of(
