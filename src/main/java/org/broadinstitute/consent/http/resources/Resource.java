@@ -12,6 +12,8 @@ import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.NotAuthorizedException;
 import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.ServiceUnavailableException;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -163,6 +165,20 @@ public abstract class Resource implements ConsentLogger {
                 .entity(
                     new Error(
                         e.getMessage(), Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode()))
+                .build());
+    // An upstream service is limiting Consent's calls; the client may retry after Retry-After.
+    DISPATCH.put(
+        ServiceUnavailableException.class,
+        e ->
+            Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                .type(MediaType.APPLICATION_JSON)
+                .header(
+                    HttpHeaders.RETRY_AFTER,
+                    ((ServiceUnavailableException) e)
+                        .getResponse()
+                        .getHeaderString(HttpHeaders.RETRY_AFTER))
+                .entity(
+                    new Error(e.getMessage(), Response.Status.SERVICE_UNAVAILABLE.getStatusCode()))
                 .build());
     DISPATCH.put(
         MalformedJsonException.class,
