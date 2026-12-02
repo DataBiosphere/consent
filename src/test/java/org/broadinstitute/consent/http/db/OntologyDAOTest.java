@@ -11,9 +11,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.FileInputStream;
-import java.time.Instant;
 import java.util.Collection;
-import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -40,8 +38,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class OntologyDAOTest extends DAOTestHelper {
-
-  private static final Instant FIXED_INSTANT = Instant.parse("2024-01-01T00:00:00Z");
 
   @Mock private GCSService gcsService;
   @Mock private StoreConfiguration storeConfiguration;
@@ -211,8 +207,7 @@ class OntologyDAOTest extends DAOTestHelper {
   private DataAccessRequest insertDarWithOntologies(List<String> termIds) {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), Date.from(FIXED_INSTANT));
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequestData data = new DataAccessRequestData();
     data.setOntologies(
         termIds.stream()

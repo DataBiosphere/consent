@@ -194,7 +194,7 @@ class ShowcaseRankingLookupDAOTest extends DAOTestHelper {
     List<Integer> pageSizes = new ArrayList<>();
     String cursor = null;
     do {
-      ShowcasePageResponse page = service.lookupPage(allLookup(2, cursor));
+      ShowcasePageResponse page = service.lookupPage(allLookup(2, cursor), false);
       pageSizes.add(page.datasets().size());
       seen.addAll(identifiers(page.datasets()));
       cursor = page.nextCursor();
@@ -209,7 +209,7 @@ class ShowcaseRankingLookupDAOTest extends DAOTestHelper {
     dataset("open", "2026-10-01T12:00:00Z", null);
     dataset("open", "2026-10-01T12:00:00Z", null);
 
-    ShowcasePageResponse page = service.lookupPage(allLookup(2, null));
+    ShowcasePageResponse page = service.lookupPage(allLookup(2, null), false);
 
     assertEquals(2, page.datasets().size());
     assertNull(page.nextCursor());
@@ -217,7 +217,7 @@ class ShowcaseRankingLookupDAOTest extends DAOTestHelper {
 
   @Test
   void testEmptyCatalog() {
-    ShowcasePageResponse page = service.lookupPage(allLookup(100, null));
+    ShowcasePageResponse page = service.lookupPage(allLookup(100, null), false);
 
     assertEquals(List.of(), page.datasets());
     assertNull(page.nextCursor());
@@ -233,7 +233,9 @@ class ShowcaseRankingLookupDAOTest extends DAOTestHelper {
     int statements =
         countStatements(
             () ->
-                page.set(service.lookupPage(allLookup(ShowcaseLookupLimits.MAX_PAGE_SIZE, null))));
+                page.set(
+                    service.lookupPage(
+                        allLookup(ShowcaseLookupLimits.MAX_PAGE_SIZE, null), false)));
 
     assertEquals(2, statements);
     assertEquals(ShowcaseLookupLimits.MAX_PAGE_SIZE, page.get().datasets().size());
@@ -247,7 +249,8 @@ class ShowcaseRankingLookupDAOTest extends DAOTestHelper {
       List<String> pins,
       List<String> exclusions) {
     return service.lookupRanking(
-        new ShowcaseRankingLookup(section, ShowcaseRanking.NEWEST, scope, limit, pins, exclusions));
+        new ShowcaseRankingLookup(section, ShowcaseRanking.NEWEST, scope, limit, pins, exclusions),
+        false);
   }
 
   /** Built through the parser, so the cursor is checked as a caller's would be. */

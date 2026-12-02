@@ -350,11 +350,9 @@ class StudyRecommendationDAOTest extends DAOTestHelper {
       DataAccessRequestData data, boolean submitted, Integer... datasetIds) {
     User user = createUser();
     String referenceId = UUID.randomUUID().toString();
-    Date now = new Date();
     if (submitted) {
       Integer collectionId =
-          darCollectionDAO.insertDarCollection(
-              "DAR-" + randomAlphabetic(10), user.getUserId(), now);
+          darCollectionDAO.insertDarCollection("DAR-" + randomAlphabetic(10), user.getUserId());
       dataAccessRequestDAO.insertDataAccessRequest(
           collectionId, referenceId, user.getUserId(), data, randomAlphabetic(10));
     } else {

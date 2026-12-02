@@ -12,7 +12,13 @@ import static org.mockito.Mockito.when;
 import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.FeatureContext;
+import java.io.InputStream;
 import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Set;
+import org.glassfish.jersey.media.multipart.FormDataBodyPart;
+import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
+import org.glassfish.jersey.media.multipart.FormDataParam;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -27,6 +33,14 @@ class UploadSizeLimitFeatureTest {
   void ownLimit() {}
 
   void notAnUpload() {}
+
+  @UploadSizeLimited
+  void withFields(
+      @FormDataParam("dataset") String dataset,
+      @FormDataParam("file") InputStream file,
+      @FormDataParam("file") FormDataContentDisposition detail,
+      @FormDataParam("files") List<FormDataBodyPart> files,
+      @FormDataParam("tags") List<String> tags) {}
 
   @Test
   void testAnUploadGetsTheConfiguredLimit() throws Exception {
@@ -46,6 +60,21 @@ class UploadSizeLimitFeatureTest {
     feature.configure(resource("notAnUpload"), context);
 
     verify(context, never()).register(any(Object.class), anyInt());
+  }
+
+  // Only a field read whole into a value is capped; a streamed file is not.
+  @Test
+  void testTheFieldsReadWholeAreThoseBoundToAValue() throws Exception {
+    Method method =
+        UploadSizeLimitFeatureTest.class.getDeclaredMethod(
+            "withFields",
+            String.class,
+            InputStream.class,
+            FormDataContentDisposition.class,
+            List.class,
+            List.class);
+
+    assertEquals(Set.of("dataset", "tags"), UploadSizeLimitFeature.fieldNames(method));
   }
 
   private long registeredLimit(String method) throws Exception {

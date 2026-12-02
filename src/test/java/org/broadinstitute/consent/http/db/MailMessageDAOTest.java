@@ -839,8 +839,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_reads_a_dar_code_as_its_submitted_dar() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDar(user, collectionId);
     Dataset first = createDatasetFor(dar);
     Dataset second = createDatasetFor(dar);
@@ -863,8 +862,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_reads_a_progress_report_reference_as_its_parent_dar() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest parent = createDar(user, collectionId);
     createDatasetFor(parent);
     DataAccessRequest progressReport = createProgressReport(user, parent);
@@ -885,8 +883,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_reads_an_election_id_as_its_dar_and_dataset() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDar(user, collectionId);
     createDatasetFor(dar);
     Dataset elected = createDatasetFor(dar);
@@ -909,8 +906,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_reads_a_ten_digit_election_id() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDar(user, collectionId);
     Dataset elected = createDatasetFor(dar);
     Integer electionId =
@@ -940,8 +936,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_reads_an_election_without_a_dataset_as_its_dars_datasets() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDar(user, collectionId);
     Dataset requested = createDatasetFor(dar);
     Integer electionId =
@@ -963,8 +958,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_reads_an_older_dar_reference_on_a_dar_code_type() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDar(user, collectionId);
     Dataset requested = createDatasetFor(dar);
     generateSendRow(
@@ -1067,8 +1061,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_lists_the_datasets_a_send_recorded() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDar(user, collectionId);
     Dataset approved = createDatasetFor(dar);
     Dataset alsoApproved = createDatasetFor(dar);
@@ -1102,8 +1095,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_does_not_look_up_a_send_that_recorded_no_datasets() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     createDatasetFor(createDar(user, collectionId));
     generateSendRow(
         user,
@@ -1120,8 +1112,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_reads_an_older_dar_code_on_a_reference_id_type() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     Dataset requested = createDatasetFor(createDar(user, collectionId));
     generateSendRow(user, EmailType.DAR_EXPIRED, darCode, Instant.now().minus(1, ChronoUnit.HOURS));
 
@@ -1216,8 +1207,7 @@ class MailMessageDAOTest extends DAOTestHelper {
   void testFetchSendsByCreateDate_searches_dar_codes_duos_ids_and_types() {
     User user = createUser();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     Dataset dataset = createDatasetFor(createDar(user, collectionId));
     Instant first = Instant.now().minus(1, ChronoUnit.HOURS);
     generateSendRow(user, EmailType.NEW_DAR, darCode, first);

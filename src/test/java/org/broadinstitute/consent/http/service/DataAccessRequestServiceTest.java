@@ -38,7 +38,6 @@ import java.io.IOException;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -63,6 +62,7 @@ import org.broadinstitute.consent.http.enumeration.DarDocumentType;
 import org.broadinstitute.consent.http.enumeration.ElectionType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
+import org.broadinstitute.consent.http.exceptions.LibraryCardRequiredException;
 import org.broadinstitute.consent.http.exceptions.NIHComplianceRuleException;
 import org.broadinstitute.consent.http.exceptions.SubmittedDARCannotBeEditedException;
 import org.broadinstitute.consent.http.mail.message.DarExpirationReminderMessage;
@@ -134,6 +134,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
   @Mock private ElectionDAO electionDAO;
   @Mock private EmailService emailService;
   @Mock private DacService dacService;
+  @Mock private DatasetService datasetService;
   @Mock private VoteDAO voteDAO;
   @Mock private MatchDAO matchDAO;
   @Mock private DataAccessRequestServiceDAO dataAccessRequestServiceDAO;
@@ -207,6 +208,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
             dataAccessRequestServiceDAO,
             counterService,
             dacService,
+            datasetService,
             userService,
             institutionService,
             emailService,
@@ -562,6 +564,99 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     assertNull(saved.getValue().getCollaborationLetterName());
   }
 
+  // Nothing after the commit may fail the request: the submitted DAR is read inside the
+  // transaction.
+  @Test
+  void testCreateDataAccessRequest_ReadsTheDarBeforeTheCommit() {
+    DataAccessRequestDAO transactionDarDAO = mockTransactionalDaosWith();
+    DataAccessRequest dar = newDarToSubmit();
+    User user = createUserWithPrerequisites();
+    when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
+    mockApprovedDatasets(dar.getDatasetIds());
+    when(transactionDarDAO.findByReferenceId(anyString())).thenReturn(dar);
+
+    assertSame(dar, service.createDataAccessRequest(user, dar, request));
+    // Only the draft lookup before the transaction reads outside it.
+    verify(dataAccessRequestDAO).findByReferenceId(anyString());
+  }
+
+  @Test
+  void testCreateDataAccessRequest_ReadsASubmittedDraftBeforeTheCommit() {
+    DataAccessRequestDAO transactionDarDAO = mockTransactionalDaosWith();
+    DataAccessRequest draft = generateDataAccessRequest();
+    draft.addDatasetIds(List.of(1, 2, 3));
+    User user = createUserWithPrerequisites();
+    when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
+    mockApprovedDatasets(draft.getDatasetIds());
+    when(dataAccessRequestDAO.findByReferenceId(draft.getReferenceId())).thenReturn(draft);
+    when(transactionDarDAO.findByReferenceId(draft.getReferenceId())).thenReturn(draft);
+
+    assertSame(draft, service.createDataAccessRequest(user, draft, request));
+    // Only the draft lookup before the transaction reads outside it.
+    verify(dataAccessRequestDAO).findByReferenceId(draft.getReferenceId());
+  }
+
+  /**
+   * Runs transactions with their own DAR DAO, so reads inside and outside them can be told apart.
+   */
+  private DataAccessRequestDAO mockTransactionalDaosWith() {
+    DataAccessRequestDAO transactionDarDAO = mock(DataAccessRequestDAO.class);
+    doAnswer(
+            invocation -> {
+              Function<DataAccessRequestServiceDAO.TransactionDAOs, ?> callback =
+                  invocation.getArgument(0);
+              return callback.apply(
+                  new DataAccessRequestServiceDAO.TransactionDAOs(
+                      transactionDarDAO, daaDAO, darCollectionDAO, counterDAO, electionDAO));
+            })
+        .when(dataAccessRequestServiceDAO)
+        .inTransaction(any());
+    return transactionDarDAO;
+  }
+
+  @Test
+  void testCreateDataAccessRequest_RollsBackWhenTheDarCanNotBeRead() {
+    mockTransactionalDaos();
+    DataAccessRequest dar = newDarToSubmit();
+    User user = createUserWithPrerequisites();
+    when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
+    mockApprovedDatasets(dar.getDatasetIds());
+
+    assertThrows(
+        NotFoundException.class, () -> service.createDataAccessRequest(user, dar, request));
+    verify(ruleService, never()).triggerDACRuleSettings(any(), any(), any(), any());
+  }
+
+  @Test
+  void testCreateDataAccessRequest_IsReturnedWhenTheDACRulesFail() {
+    mockTransactionalDaos();
+    DataAccessRequest dar = newDarToSubmit();
+    User user = createUserWithPrerequisites();
+    when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
+    mockApprovedDatasets(dar.getDatasetIds());
+    when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
+    when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
+    doThrow(new RuntimeException("rules failed"))
+        .when(ruleService)
+        .triggerDACRuleSettings(any(), any(), any(), any());
+
+    assertSame(dar, service.createDataAccessRequest(user, dar, request));
+    verify(ruleService).triggerDACRuleSettings(any(), any(), any(), any());
+  }
+
+  /** A DAR submitted without a draft, with no SO approval required. */
+  private DataAccessRequest newDarToSubmit() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    dar.addDatasetIds(List.of(1, 2, 3));
+    dar.setReferenceId("id");
+    when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(1);
+    when(dataSetDAO.filterDatasetIdsByAutomationRuleType(
+            dar.getDatasetIds(), DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL.name()))
+        .thenReturn(List.of());
+    return dar;
+  }
+
   @Test
   void testCreateDataAccessRequest_Create() {
     mockTransactionalDaos();
@@ -578,8 +673,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
     when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
     when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(randomInt(1, 100));
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(randomInt(1, 100));
     when(dataAccessRequestDAO.insertDataAccessRequest(
             anyInt(), anyString(), anyInt(), any(DataAccessRequestData.class), anyString()))
         .thenReturn(1);
@@ -614,8 +708,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
     when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
     when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(99);
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(99);
     when(dataAccessRequestDAO.insertDataAccessRequest(
             anyInt(), anyString(), anyInt(), any(DataAccessRequestData.class), anyString()))
         .thenReturn(12);
@@ -664,8 +757,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
     when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
     when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(randomInt(1, 100));
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(randomInt(1, 100));
     when(dataAccessRequestDAO.insertDataAccessRequest(
             anyInt(), anyString(), anyInt(), any(DataAccessRequestData.class), anyString()))
         .thenReturn(1);
@@ -722,8 +814,7 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(counterService.getNextDarSequence(counterDAO)).thenReturn(1);
     when(dataAccessRequestDAO.findByReferenceId("id")).thenReturn(null);
     when(dataAccessRequestDAO.findByReferenceId(argThat(new LongerThanTwo()))).thenReturn(dar);
-    when(darCollectionDAO.insertDarCollection(anyString(), anyInt(), any(Date.class)))
-        .thenReturn(randomInt(1, 100));
+    when(darCollectionDAO.insertDarCollection(anyString(), anyInt())).thenReturn(randomInt(1, 100));
     when(dataAccessRequestDAO.insertDataAccessRequest(
             anyInt(), anyString(), anyInt(), any(DataAccessRequestData.class), anyString()))
         .thenReturn(1);
@@ -817,6 +908,83 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
         .insertAllDarDatasets(argThat(new DarDatasetMatcher(progressReport)));
     verify(dataAccessRequestDAO)
         .updateSubmissionInstitution(progressReport.getReferenceId(), user.getInstitutionId());
+  }
+
+  // Nothing after the commit may fail the request: the report is read inside the transaction.
+  @Test
+  void createProgressReportReadsTheReportBeforeTheCommit() {
+    DataAccessRequestDAO transactionDarDAO = mock(DataAccessRequestDAO.class);
+    doAnswer(
+            invocation -> {
+              Function<DataAccessRequestServiceDAO.TransactionDAOs, ?> callback =
+                  invocation.getArgument(0);
+              return callback.apply(
+                  new DataAccessRequestServiceDAO.TransactionDAOs(
+                      transactionDarDAO, daaDAO, darCollectionDAO, counterDAO, electionDAO));
+            })
+        .when(dataAccessRequestServiceDAO)
+        .inTransaction(any());
+    DataAccessRequest parentDar = generateDataAccessRequest();
+    DataAccessRequest progressReport = progressReportOf(parentDar);
+    User user = createUserWithPrerequisites();
+    parentDar.setUserId(user.getUserId());
+    mockApprovedDatasets(progressReport.getDatasetIds());
+    when(transactionDarDAO.findDatasetApprovalsByDar(parentDar.getReferenceId()))
+        .thenReturn(Set.copyOf(progressReport.getDatasetIds()));
+    when(transactionDarDAO.findByReferenceId(progressReport.getReferenceId()))
+        .thenReturn(progressReport);
+
+    assertSame(
+        progressReport, service.createProgressReport(user, progressReport, parentDar, request));
+    verify(dataAccessRequestDAO, never()).findByReferenceId(any());
+  }
+
+  @Test
+  void createProgressReportIsReturnedWhenTheDACRulesFail() {
+    mockTransactionalDaos();
+    DataAccessRequest parentDar = generateDataAccessRequest();
+    DataAccessRequest progressReport = progressReportOf(parentDar);
+    User user = createUserWithPrerequisites();
+    parentDar.setUserId(user.getUserId());
+    mockApprovedDatasets(progressReport.getDatasetIds());
+    when(dataAccessRequestDAO.findDatasetApprovalsByDar(parentDar.getReferenceId()))
+        .thenReturn(Set.copyOf(progressReport.getDatasetIds()));
+    when(dataAccessRequestDAO.findByReferenceId(progressReport.getReferenceId()))
+        .thenReturn(progressReport);
+    doThrow(new RuntimeException("rules failed"))
+        .when(ruleService)
+        .triggerDACRuleSettings(any(), any(), any(), any());
+
+    assertSame(
+        progressReport, service.createProgressReport(user, progressReport, parentDar, request));
+    verify(ruleService)
+        .triggerDACRuleSettings(
+            user, progressReport.getDatasetIds(), progressReport.getReferenceId(), request);
+  }
+
+  @Test
+  void createProgressReportFailsInsideTheTransactionWhenTheReportCanNotBeRead() {
+    mockTransactionalDaos();
+    DataAccessRequest parentDar = generateDataAccessRequest();
+    DataAccessRequest progressReport = progressReportOf(parentDar);
+    User user = createUserWithPrerequisites();
+    parentDar.setUserId(user.getUserId());
+    mockApprovedDatasets(progressReport.getDatasetIds());
+    when(dataAccessRequestDAO.findDatasetApprovalsByDar(parentDar.getReferenceId()))
+        .thenReturn(Set.copyOf(progressReport.getDatasetIds()));
+
+    assertThrows(
+        NotFoundException.class,
+        () -> service.createProgressReport(user, progressReport, parentDar, request));
+    verify(ruleService, never()).triggerDACRuleSettings(any(), any(), any(), any());
+  }
+
+  private DataAccessRequest progressReportOf(DataAccessRequest parentDar) {
+    DataAccessRequest progressReport = generateProgressReport();
+    progressReport.setParentId(parentDar.getId());
+    progressReport.setCollectionId(parentDar.getCollectionId());
+    parentDar.setSubmissionDate(FIXED_TIMESTAMP);
+    return progressReport;
   }
 
   @Test
@@ -1065,6 +1233,46 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     assertThrows(
         NotFoundException.class,
         () -> service.findDatasetDaaSnapshotsByReferenceId(dar.getReferenceId()));
+  }
+
+  // A cancel that committed after the resource loaded the parent is caught under the lock, for a
+  // closeout as for a renewal.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void createProgressReportRejectsParentCanceledBeforeTheLock(boolean closeoutReport) {
+    mockTransactionalDaos();
+    User user = createUserWithPrerequisites();
+    User signingOfficial = createUserWithPrerequisites();
+    signingOfficial.setInstitutionId(user.getInstitutionId());
+    signingOfficial.setSigningOfficialRole();
+    DataAccessRequest parent = generateDataAccessRequest();
+    parent.setSubmissionDate(FIXED_TIMESTAMP);
+    parent.setUserId(user.getUserId());
+    parent.setDatasetIds(List.of(3));
+    DataAccessRequest report = generateProgressReport();
+    report.setParentId(parent.getId());
+    report.setCollectionId(parent.getCollectionId());
+    if (closeoutReport) {
+      report.setDatasetIds(List.of(3));
+      report.getData().setCloseoutSupplement(new CloseoutSupplement(List.of("Completed"), "", 2));
+    } else {
+      parent.setDatasetIds(report.getDatasetIds());
+      mockApprovedDatasets(report.getDatasetIds());
+    }
+    lenient().when(userService.findUserById(2)).thenReturn(signingOfficial);
+    lenient()
+        .when(dataAccessRequestDAO.findDatasetIdsByCollectionId(parent.getCollectionId()))
+        .thenReturn(List.of(3));
+    when(dataAccessRequestDAO.isCanceled(parent.getReferenceId())).thenReturn(true);
+
+    assertThrows(
+        ConsentConflictException.class,
+        () -> service.createProgressReport(user, report, parent, request));
+    InOrder order = inOrder(dataAccessRequestDAO);
+    order.verify(dataAccessRequestDAO).lockCollection(parent.getCollectionId());
+    order.verify(dataAccessRequestDAO).isCanceled(parent.getReferenceId());
+    verify(dataAccessRequestDAO, never())
+        .insertProgressReport(any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -1461,6 +1669,8 @@ class DataAccessRequestServiceTest extends AbstractTestHelper {
     when(userService.findUserById(2)).thenReturn(signingOfficial);
 
     assertDoesNotThrow(() -> service.validateProgressReport(user, progressReport, parentDar));
+    // A progress report names only datasets of its parent, so it skips the visibility check.
+    verifyNoInteractions(datasetService);
   }
 
   @Test
@@ -1698,6 +1908,44 @@ library card) eve@yetanotherdomain.org\
     mockApprovedDatasets(dar.getDatasetIds());
     when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
     assertDoesNotThrow(() -> service.validateDar(user, dar));
+  }
+
+  @Test
+  void validateDarChecksThatTheResearcherCanSeeEachDataset() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = createUserWithPrerequisites();
+    mockApprovedDatasets(dar.getDatasetIds());
+    when(institutionService.findInstitutionForEmail(any())).thenReturn(user.getInstitution());
+
+    assertDoesNotThrow(() -> service.validateDar(user, dar));
+    verify(datasetService).findDatasetIdsNotRequestable(user, dar.getDatasetIds());
+  }
+
+  /**
+   * A dataset the researcher cannot see gets the 404 of a missing dataset, before the approval
+   * check could answer 400 for it.
+   */
+  @Test
+  void validateDarRejectsADatasetTheResearcherCannotSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = createUserWithPrerequisites();
+    when(datasetService.findDatasetIdsNotRequestable(user, dar.getDatasetIds()))
+        .thenReturn(Set.of(dar.getDatasetIds().getFirst()));
+
+    NotFoundException exception =
+        assertThrows(NotFoundException.class, () -> service.validateDar(user, dar));
+    assertEquals("One or more datasets in the request were not found.", exception.getMessage());
+    verify(dataSetDAO, never()).findDatasetsByIdList(any());
+  }
+
+  /** A user without a library card is refused before any dataset is read. */
+  @Test
+  void validateDarChecksTheLibraryCardBeforeTheDatasets() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+
+    assertThrows(NIHComplianceRuleException.class, () -> service.validateDar(user, dar));
+    verifyNoInteractions(datasetService);
   }
 
   @Test
@@ -1940,6 +2188,81 @@ institution or library cards issued: Internal Collaborator member:  \
     when(daaDAO.findDaaIdsByDatasetIds(List.of(d.getDatasetId()))).thenReturn(Set.of());
 
     assertDoesNotThrow(() -> service.hasAcknowledgedRequiredDaas(dar));
+  }
+
+  /** A draft's collection read returns its datasets, so a draft cannot hold a hidden one. */
+  @Test
+  void testInsertDraftDataAccessRequestRejectsADatasetTheResearcherCannotSee() {
+    User user = new User();
+    user.setUserId(1);
+    user.setLibraryCard(new LibraryCard());
+    DataAccessRequest draft = generateDataAccessRequest();
+    when(datasetService.findDatasetIdsNotRequestable(user, draft.getDatasetIds()))
+        .thenReturn(Set.of(draft.getDatasetIds().getFirst()));
+
+    assertThrows(NotFoundException.class, () -> service.insertDraftDataAccessRequest(user, draft));
+    verify(dataAccessRequestDAO, never()).insertDraftDataAccessRequest(any(), any(), any());
+    verify(dataAccessRequestDAO, never()).insertAllDarDatasets(any());
+  }
+
+  /** A draft save checks only the datasets it adds, and refuses a hidden one before saving. */
+  @Test
+  void testUpdateByReferenceIdRejectsAnAddedDatasetTheResearcherCannotSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    Integer held = dar.getDatasetIds().getFirst();
+    dar.setDatasetIds(List.of(held, 999));
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.of(held));
+    when(datasetService.findDatasetIdsNotRequestable(user, Set.of(999))).thenReturn(Set.of(999));
+
+    assertThrows(
+        NotFoundException.class, () -> service.updateByReferenceId(user, dar, List.of("status")));
+    verify(dataAccessRequestServiceDAO, never()).updateByReferenceId(any(), any(), any());
+  }
+
+  @Test
+  void testUpdateByReferenceIdSavesAnAddedDatasetTheResearcherCanSee() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    Integer held = dar.getDatasetIds().getFirst();
+    dar.setDatasetIds(List.of(held, 999));
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.of(held));
+    when(datasetService.findDatasetIdsNotRequestable(user, Set.of(999))).thenReturn(Set.of());
+    when(dataAccessRequestServiceDAO.updateByReferenceId(any(), any(), any()))
+        .thenReturn(new DraftSave(dar, List.of()));
+
+    assertEquals(dar, service.updateByReferenceId(user, dar, List.of("status")));
+  }
+
+  @Test
+  void testInsertDraftDataAccessRequestChecksTheLibraryCardFirst() {
+    User user = new User();
+    user.setUserId(1);
+    DataAccessRequest draft = generateDataAccessRequest();
+
+    assertThrows(
+        LibraryCardRequiredException.class,
+        () -> service.insertDraftDataAccessRequest(user, draft));
+    verifyNoInteractions(datasetService);
+  }
+
+  /**
+   * A dataset the draft already holds is not checked again, so a draft whose dataset was hidden
+   * after it was added can still be saved.
+   */
+  @Test
+  void testUpdateByReferenceIdDoesNotRecheckDatasetsTheDraftHolds() {
+    DataAccessRequest dar = generateDataAccessRequest();
+    User user = new User(1, "email@test.org", "Display Name", FIXED_DATE);
+    when(dataAccessRequestDAO.findAllDARDatasetRelations(List.of(dar.getReferenceId())))
+        .thenReturn(List.copyOf(dar.getDatasetIds()));
+    when(dataAccessRequestServiceDAO.updateByReferenceId(any(), any(), any()))
+        .thenReturn(new DraftSave(dar, List.of()));
+
+    assertEquals(dar, service.updateByReferenceId(user, dar, List.of("status")));
+    verifyNoInteractions(datasetService);
   }
 
   @Test

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -16,6 +17,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -84,6 +86,7 @@ import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.MatchService;
 import org.broadinstitute.consent.http.service.UserService;
 import org.broadinstitute.consent.http.service.dao.DataAccessRequestServiceDAO.DocumentSave;
+import org.broadinstitute.consent.http.util.ComplianceLogger;
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 import org.glassfish.jersey.server.ContainerRequest;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +96,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -178,6 +182,69 @@ class DataAccessRequestResourceTest extends AbstractTestHelper {
     try (var response = resource.createDataAccessRequest(duosUserWithCards, request, info, "")) {
       assertEquals(Status.CREATED.getStatusCode(), response.getStatus());
     }
+  }
+
+  // The DAR is submitted once createDataAccessRequest returns: a failure in a later step must not
+  // answer an error, or the researcher would submit it again.
+  @Test
+  void testCreateDataAccessRequestIsCreatedWhenMatchingFails() {
+    DataAccessRequest dar = mockSubmittedDar();
+    doThrow(new RuntimeException("matching failed"))
+        .when(matchService)
+        .reprocessMatchesForPurpose(dar.getReferenceId());
+    when(datasetService.findDatasetsByIds(any(), any())).thenReturn(List.of());
+
+    assertDarCreated(dar);
+    verify(datasetService).findDatasetsByIds(any(), any());
+  }
+
+  @Test
+  void testCreateDataAccessRequestIsCreatedWhenTheDatasetLookupFails() {
+    DataAccessRequest dar = mockSubmittedDar();
+    when(datasetService.findDatasetsByIds(any(), any()))
+        .thenThrow(new RuntimeException("lookup failed"));
+
+    assertDarCreated(dar);
+  }
+
+  @Test
+  void testCreateDataAccessRequestIsCreatedWhenTheComplianceLogFails() {
+    DataAccessRequest dar = mockSubmittedDar();
+    when(datasetService.findDatasetsByIds(any(), any())).thenReturn(List.of());
+    try (var complianceLogger = mockStatic(ComplianceLogger.class)) {
+      complianceLogger
+          .when(() -> ComplianceLogger.logDARSubmission(any(), any(), any(), anyInt()))
+          .thenThrow(new RuntimeException("log failed"));
+
+      assertDarCreated(dar);
+      complianceLogger.verify(
+          () -> ComplianceLogger.logDARSubmission(any(), any(), any(), anyInt()));
+    }
+  }
+
+  private DataAccessRequest mockSubmittedDar() {
+    DataAccessRequest dar = new DataAccessRequest();
+    dar.setReferenceId(UUID.randomUUID().toString());
+    dar.setCollectionId(1);
+    DataAccessRequestData data = new DataAccessRequestData();
+    data.setReferenceId(dar.getReferenceId());
+    dar.setData(data);
+    when(dataAccessRequestService.createDataAccessRequest(any(), any(), any())).thenReturn(dar);
+    when(builder.build()).thenReturn(URI.create("https://test.domain.org/some/path"));
+    when(info.getRequestUriBuilder()).thenReturn(builder);
+    return dar;
+  }
+
+  private void assertDarCreated(DataAccessRequest dar) {
+    User userWithCards = new User(1, authUser.getEmail(), "Display Name", new Date(), roles);
+    userWithCards.setLibraryCard(new LibraryCard());
+    try (var response =
+        resource.createDataAccessRequest(
+            new DuosUser(authUser, userWithCards), request, info, "")) {
+      assertEquals(Status.CREATED.getStatusCode(), response.getStatus());
+      assertEquals(dar.getReferenceId(), ((Map<?, ?>) response.getEntity()).get("referenceId"));
+    }
+    verify(matchService).reprocessMatchesForPurpose(dar.getReferenceId());
   }
 
   @Test
@@ -972,6 +1039,23 @@ class DataAccessRequestResourceTest extends AbstractTestHelper {
         .thenReturn(List.of());
   }
 
+  // A canceled parent is refused before any document is uploaded.
+  @Test
+  void testPostProgressReportOnCanceledParentIsConflict() throws Exception {
+    DataAccessRequest parentDar = generateDataAccessRequest();
+    parentDar.getData().setStatus("Canceled");
+    mockProgressReportUserAndParentDar(parentDar);
+    Pair<InputStream, FormDataContentDisposition> collabFile = mockFormDataMultiPart("collab.txt");
+
+    try (var response =
+        resource.postProgressReport(
+            duosUser, request, "", "", collabFile.getLeft(), collabFile.getRight(), null, null)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_CONFLICT, response.getStatus());
+    }
+    verify(gcsService, never()).storeDocument(any(), any(), any());
+    verify(dataAccessRequestService, never()).createProgressReport(any(), any(), any(), any());
+  }
+
   @Test
   void testPostProgressReportCollabAndEthicsFiles() {
     DataAccessRequest parentDar = generateDataAccessRequest();
@@ -1316,6 +1400,50 @@ class DataAccessRequestResourceTest extends AbstractTestHelper {
 
     verify(gcsService).deleteDocument("copied-irb");
     verify(gcsService, never()).deleteDocument("parent-irb");
+  }
+
+  // The report exists once createProgressReport returns: a failure while logging it for compliance
+  // must not answer an error, or the researcher would submit it again.
+  @Test
+  void testPostProgressReportIsCreatedWhenTheDatasetLookupFails() {
+    DataAccessRequest childDar = mockCreatedProgressReport();
+    when(datasetService.findDatasetsByIds(user, childDar.getDatasetIds()))
+        .thenThrow(new RuntimeException("lookup failed"));
+
+    assertProgressReportCreated(childDar);
+  }
+
+  @Test
+  void testPostProgressReportIsCreatedWhenTheComplianceLogFails() {
+    DataAccessRequest childDar = mockCreatedProgressReport();
+    when(datasetService.findDatasetsByIds(user, childDar.getDatasetIds())).thenReturn(List.of());
+    try (var complianceLogger = mockStatic(ComplianceLogger.class)) {
+      complianceLogger
+          .when(() -> ComplianceLogger.logDARSubmission(any(), any(), any(), anyInt()))
+          .thenThrow(new RuntimeException("log failed"));
+
+      assertProgressReportCreated(childDar);
+    }
+  }
+
+  private DataAccessRequest mockCreatedProgressReport() {
+    DataAccessRequest parentDar = generateDataAccessRequest();
+    mockProgressReportUserAndParentDar(parentDar);
+    mockNoOpenProgressReportElections(parentDar);
+    DataAccessRequest childDar = generateDataAccessRequest();
+    when(dataAccessRequestService.createProgressReport(eq(user), any(), eq(parentDar), eq(request)))
+        .thenReturn(childDar);
+    return childDar;
+  }
+
+  private void assertProgressReportCreated(DataAccessRequest childDar) {
+    try (var response =
+        resource.postProgressReport(duosUser, request, "", "", null, null, null, null)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+      assertEquals(
+          childDar.getReferenceId(), ((Map<?, ?>) response.getEntity()).get("referenceId"));
+    }
+    verify(gcsService, never()).deleteDocument(any());
   }
 
   @Test
@@ -2361,11 +2489,13 @@ class DataAccessRequestResourceTest extends AbstractTestHelper {
     String referenceId = UUID.randomUUID().toString();
     doNothing()
         .when(dataAccessRequestService)
-        .approveDataAccessRequestCloseout(user, referenceId, null);
+        .approveDataAccessRequestCloseout(
+            user, referenceId, new SubmissionApproval(referenceId, 1L));
     when(dataAccessRequestService.findByReferenceId(referenceId))
         .thenReturn(new DataAccessRequest());
     when(datasetService.findDatasetsByIds(user, List.of())).thenReturn(List.of());
-    try (Response response = resource.approveCloseout(duosUser, request, referenceId, null)) {
+    try (Response response =
+        resource.approveCloseout(duosUser, request, referenceId, "{\"submissionDate\": 1}")) {
       assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
     }
   }
@@ -2417,16 +2547,16 @@ class DataAccessRequestResourceTest extends AbstractTestHelper {
     verify(dataAccessRequestService, never()).approveDataAccessRequestCloseout(any(), any(), any());
   }
 
-  // Clients that predate the named submission send {}, which approves as before.
-  @Test
-  void testApproveCloseoutAcceptsAnEmptyBody() {
-    String referenceId = UUID.randomUUID().toString();
-    when(dataAccessRequestService.findByReferenceId(referenceId))
-        .thenReturn(new DataAccessRequest());
-    try (Response response = resource.approveCloseout(duosUser, request, referenceId, " {} ")) {
-      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+  // An approval must name the submission: no body, a blank one, {} or null is refused.
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", " ", " {} ", "null"})
+  void testApproveCloseoutRequiresTheNamedSubmission(String body) {
+    try (Response response =
+        resource.approveCloseout(duosUser, request, UUID.randomUUID().toString(), body)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_BAD_REQUEST, response.getStatus());
     }
-    verify(dataAccessRequestService).approveDataAccessRequestCloseout(user, referenceId, null);
+    verify(dataAccessRequestService, never()).approveDataAccessRequestCloseout(any(), any(), any());
   }
 
   @Test
@@ -2434,8 +2564,10 @@ class DataAccessRequestResourceTest extends AbstractTestHelper {
     String referenceId = UUID.randomUUID().toString();
     doThrow(BadRequestException.class)
         .when(dataAccessRequestService)
-        .approveDataAccessRequestCloseout(user, referenceId, null);
-    try (Response response = resource.approveCloseout(duosUser, request, referenceId, null)) {
+        .approveDataAccessRequestCloseout(
+            user, referenceId, new SubmissionApproval(referenceId, 1L));
+    try (Response response =
+        resource.approveCloseout(duosUser, request, referenceId, "{\"submissionDate\": 1}")) {
       assertEquals(HttpStatusCodes.STATUS_CODE_BAD_REQUEST, response.getStatus());
     }
   }

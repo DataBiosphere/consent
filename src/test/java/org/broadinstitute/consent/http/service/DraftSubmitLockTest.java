@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import java.util.Date;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -96,8 +95,7 @@ class DraftSubmitLockTest extends DAOTestHelper {
 
   private Draft createDraftInACollection() {
     User user = createUser();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     String referenceId = randomAlphanumeric(10);
     dataAccessRequestDAO.insertDataAccessRequest(
         collectionId, referenceId, user.getUserId(), new DataAccessRequestData(), null);
