@@ -3,15 +3,20 @@ package org.broadinstitute.consent.http.resources;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.InputStream;
+import java.util.concurrent.TimeUnit;
 import org.broadinstitute.consent.http.cloudstore.UploadTooLargeException;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
+import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
+import org.broadinstitute.consent.http.filters.RequestAbort;
 import org.broadinstitute.consent.http.filters.UploadSizeLimited;
 import org.broadinstitute.consent.http.models.support.SupportRequester;
 import org.broadinstitute.consent.http.models.support.TicketFields;
@@ -20,16 +25,26 @@ import org.broadinstitute.consent.http.service.SupportRequestService;
 @Path("support")
 public class SupportResource extends Resource {
 
+  static final String RECEIVE_TIMEOUT_MESSAGE =
+      "The attachment took too long to arrive. Please try again.";
+
   private final SupportRequestService supportRequestService;
 
   /** The largest attachment, the same limit as stored uploads (googleStore.maxUploadBytes). */
   private final long maxUploadBytes;
 
+  /** How long an upload's body may take to arrive ({@code uploadReceiveTimeoutSeconds}). */
+  private final long receiveTimeoutNanos;
+
   @Inject
   public SupportResource(
-      SupportRequestService supportRequestService, StoreConfiguration storeConfiguration) {
+      SupportRequestService supportRequestService,
+      StoreConfiguration storeConfiguration,
+      SupportRateLimitConfiguration supportRateLimitConfiguration) {
     this.supportRequestService = supportRequestService;
     this.maxUploadBytes = storeConfiguration.getMaxUploadBytes();
+    this.receiveTimeoutNanos =
+        TimeUnit.SECONDS.toNanos(supportRateLimitConfiguration.getUploadReceiveTimeoutSeconds());
   }
 
   @POST
@@ -52,11 +67,17 @@ public class SupportResource extends Resource {
   @UploadSizeLimited
   @Consumes("application/binary")
   @Produces(MediaType.APPLICATION_JSON)
-  public Response postUpload(InputStream body) {
+  public Response postUpload(InputStream body, @Context HttpServletRequest servletRequest) {
     try {
-      // Reads one byte past the limit at most, so an oversized body is never read whole. The
-      // limit's bounds (StoreConfiguration) keep that within one array.
-      byte[] content = body.readNBytes(Math.toIntExact(maxUploadBytes + 1));
+      byte[] content;
+      // A body still arriving at the deadline is refused with a 408, even if the read is blocked
+      // on chunk framing that never yields a byte. Only the read is timed, not the call to support.
+      try (RequestAbort abort =
+          RequestAbort.after(servletRequest, receiveTimeoutNanos, RECEIVE_TIMEOUT_MESSAGE)) {
+        // Reads one byte past the limit at most, so an oversized body is never read whole. The
+        // limit's bounds (StoreConfiguration) keep that within one array.
+        content = body.readNBytes(Math.toIntExact(maxUploadBytes + 1));
+      }
       if (content.length > maxUploadBytes) {
         throw new UploadTooLargeException(maxUploadBytes);
       }

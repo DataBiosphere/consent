@@ -24,11 +24,25 @@ public class SupportRateLimitConfiguration {
 
   @NotNull @Positive private Integer requestsPerMinute = DEFAULT_REQUESTS_PER_MINUTE;
 
+  /**
+   * How long an upload's body may take to arrive. 25 MB at 256 kbit/s takes about 13 minutes, so 15
+   * minutes refuses no honest upload while ending one that trickles in for good.
+   */
+  @NotNull @Positive private Integer uploadReceiveTimeoutSeconds = 15 * 60;
+
   public int getRequestsPerMinute() {
     return requestsPerMinute;
   }
 
   public void setRequestsPerMinute(int requestsPerMinute) {
     this.requestsPerMinute = requestsPerMinute;
+  }
+
+  public int getUploadReceiveTimeoutSeconds() {
+    return uploadReceiveTimeoutSeconds;
+  }
+
+  public void setUploadReceiveTimeoutSeconds(int uploadReceiveTimeoutSeconds) {
+    this.uploadReceiveTimeoutSeconds = uploadReceiveTimeoutSeconds;
   }
 }

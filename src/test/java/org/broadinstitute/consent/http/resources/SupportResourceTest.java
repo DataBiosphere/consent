@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
+import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
 import org.broadinstitute.consent.http.enumeration.SupportRequestType;
 import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
 import org.broadinstitute.consent.http.models.support.SupportRequester;
@@ -43,7 +44,9 @@ public class SupportResourceTest extends ResourceTest {
   public void setUp() {
     StoreConfiguration storeConfiguration = new StoreConfiguration();
     storeConfiguration.setMaxUploadBytes(4);
-    supportResource = new SupportResource(supportRequestService, storeConfiguration);
+    supportResource =
+        new SupportResource(
+            supportRequestService, storeConfiguration, new SupportRateLimitConfiguration());
   }
 
   @ParameterizedTest
@@ -203,7 +206,7 @@ public class SupportResourceTest extends ResourceTest {
     JsonObject obj = new JsonObject();
     obj.add("token", new JsonPrimitive("token value"));
     when(supportRequestService.postAttachmentToSupport(any())).thenReturn(obj);
-    try (Response response = supportResource.postUpload(body("test"))) {
+    try (Response response = supportResource.postUpload(body("test"), null)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
     }
     // The whole attachment, at the limit, goes to support.
@@ -215,7 +218,7 @@ public class SupportResourceTest extends ResourceTest {
   void testPostUploadOverTheLimit() throws Exception {
     InputStream body = body("tests and more");
 
-    try (Response response = supportResource.postUpload(body)) {
+    try (Response response = supportResource.postUpload(body, null)) {
       assertEquals(413, response.getStatus());
     }
     assertEquals(" and more", new String(body.readAllBytes()));
@@ -231,7 +234,7 @@ public class SupportResourceTest extends ResourceTest {
     doThrow(new UnprocessableEntityException("Unprocessable"))
         .when(supportRequestService)
         .postAttachmentToSupport(any());
-    try (Response response = supportResource.postUpload(body("test"))) {
+    try (Response response = supportResource.postUpload(body("test"), null)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY, response.getStatus());
     }
   }
