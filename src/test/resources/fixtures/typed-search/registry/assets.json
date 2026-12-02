@@ -38,17 +38,15 @@
         "description",
         "tools",
         "cloud",
-        "access",
         "tags"
       ],
-      "sorts": [ "name", "studyName", "duosIdentifier", "platform", "description", "access" ],
+      "sorts": [ "name", "studyName", "duosIdentifier", "platform", "description" ],
       "filters": {
         "workspaceTools": "text",
         "workspacePlatform": "text",
-        "workspaceCloud": "text",
-        "workspaceAccess": "text"
+        "workspaceCloud": "text"
       },
-      "facets": [ "workspaceTools", "workspacePlatform", "workspaceCloud", "workspaceAccess" ]
+      "facets": [ "workspaceTools", "workspacePlatform", "workspaceCloud" ]
     },
     "biospecimens": {
       "assetKey": "id",
