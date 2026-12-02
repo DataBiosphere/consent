@@ -26,8 +26,9 @@ lists in `registry/`, which stand in for the server registry until DT-3849 build
 
 - `user.roles`: `UserRoles` names. `user.relation` (optional): how the user relates to the data.
   `user.chairDacIds` (optional, with `CHAIRPERSON`): the DACs where the user is the Chairperson.
-  Roles are per DAC, so a `dacTable` row has the `dacTable` fields only for these DACs, and the
-  `dataUse` fields for a DAC where the user is a Member (registry section 5).
+  Roles are per DAC, so a `dacTable` row has all the `dacTable` fields only for these DACs. A row of
+  a DAC where the user is a Member has them without the personal fields that the registry's
+  `dacTableMemberOmits` lists (registry section 5).
 - Each fixture stands alone: an id in one fixture says nothing about the same id in another.
 - `response`: `status` and `body`. An error body is `{ "message", "code" }` with `code` equal to the
   status. Messages and values are illustrative; `total` can be larger than the rows shown.

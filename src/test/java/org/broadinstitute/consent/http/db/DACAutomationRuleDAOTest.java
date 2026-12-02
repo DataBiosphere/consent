@@ -4,9 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import org.broadinstitute.consent.http.db.DACAutomationRuleDAO.InsertedRuleSetting;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.rules.DACAutomationRule;
 import org.broadinstitute.consent.http.rules.DACAutomationRuleAudit;
@@ -43,8 +46,7 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     Integer enabledDacId = createRandomDAC();
     Integer untouchedDacId = createRandomDAC();
     DACAutomationRule soRule = findRule(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL);
-    dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-        enabledDacId, soRule.id(), user.getUserId(), Instant.now());
+    dacAutomationRuleDAO.auditedInsertDACRuleSetting(enabledDacId, soRule.id(), user.getUserId());
 
     List<DACRuleAssignment> assignments = dacAutomationRuleDAO.findEnabledRuleAssignments();
 
@@ -60,8 +62,7 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     User user = createUser();
     Integer dacId = createRandomDAC();
     DACAutomationRule gruRule = findRule(DACAutomationRuleType.GRU_V1);
-    dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-        dacId, gruRule.id(), user.getUserId(), Instant.now());
+    dacAutomationRuleDAO.auditedInsertDACRuleSetting(dacId, gruRule.id(), user.getUserId());
 
     List<DACRuleAssignment> assignments = dacAutomationRuleDAO.findEnabledRuleAssignments();
 
@@ -109,8 +110,9 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     Integer dacId = createRandomDAC();
     List<DACAutomationRule> rules = dacAutomationRuleDAO.findAll();
     Integer settingId =
-        dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-            dacId, rules.get(0).id(), user.getUserId(), Instant.now());
+        dacAutomationRuleDAO
+            .auditedInsertDACRuleSetting(dacId, rules.get(0).id(), user.getUserId())
+            .id();
     Assertions.assertNotNull(settingId);
   }
 
@@ -120,7 +122,7 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     Integer dacId1 = createRandomDAC();
     List<DACAutomationRule> rulesByDacId = dacAutomationRuleDAO.findAll();
     dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-        dacId1, rulesByDacId.get(0).id(), user.getUserId(), Instant.now());
+        dacId1, rulesByDacId.get(0).id(), user.getUserId());
     List<DACAutomationRuleAudit> auditRecords =
         dacAutomationRuleDAO.findAutomationAuditsForDac(dacId1, 5, 0);
     Assertions.assertNotNull(auditRecords);
@@ -133,6 +135,34 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void testAuditedInsertDACRuleSettingWritesNow() {
+    User user = createUser();
+    Integer dacId = createRandomDAC();
+    Integer ruleId = dacAutomationRuleDAO.findAll().get(0).id();
+    AtomicReference<InsertedRuleSetting> inserted = new AtomicReference<>();
+    AtomicReference<Instant> transactionNow = new AtomicReference<>();
+    // An on-demand DAO joins the open transaction, so NOW() here is the value the insert stores.
+    jdbi.useTransaction(
+        h -> {
+          transactionNow.set(
+              h.createQuery("SELECT NOW()").mapTo(OffsetDateTime.class).one().toInstant());
+          inserted.set(
+              dacAutomationRuleDAO.auditedInsertDACRuleSetting(dacId, ruleId, user.getUserId()));
+        });
+
+    assertEquals(transactionNow.get(), inserted.get().activationDate());
+    DACAutomationRule enabled =
+        dacAutomationRuleDAO.findAllDACAutomationRulesByDACId(dacId).stream()
+            .filter(r -> Objects.equals(r.id(), ruleId))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(transactionNow.get(), enabled.activationDate().toInstant());
+    DACAutomationRuleAudit audit =
+        dacAutomationRuleDAO.findAutomationAuditsForDac(dacId, 5, 0).get(0);
+    assertEquals(transactionNow.get(), audit.actionDate().toInstant());
+  }
+
+  @Test
   void testAuditedInsertDACRuleSettingRollback() {
     Integer dacId = createRandomDAC();
     List<DACAutomationRule> rulesByDacId = dacAutomationRuleDAO.findAll();
@@ -141,12 +171,11 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     Assertions.assertEquals(0, auditRecords.size());
 
     Integer ruleId = rulesByDacId.get(0).id();
-    Instant now = Instant.now();
 
     // Use -1 userId to force a failure and trigger a rollback
     Assertions.assertThrows(
         UnableToExecuteStatementException.class,
-        () -> dacAutomationRuleDAO.auditedInsertDACRuleSetting(dacId, ruleId, -1, now));
+        () -> dacAutomationRuleDAO.auditedInsertDACRuleSetting(dacId, ruleId, -1));
 
     List<DACAutomationRuleAudit> auditRecordsAfter =
         dacAutomationRuleDAO.findAutomationAuditsForDac(dacId, 5, 0);
@@ -164,8 +193,9 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     rulesByDacId.forEach(r -> Assertions.assertNull(r.enabledByUserId()));
     User user = createUser();
     Integer settingId =
-        dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-            dacId, rulesByDacId.get(0).id(), user.getUserId(), Instant.now());
+        dacAutomationRuleDAO
+            .auditedInsertDACRuleSetting(dacId, rulesByDacId.get(0).id(), user.getUserId())
+            .id();
     Assertions.assertNotNull(settingId);
     List<DACAutomationRule> updatedRulesByDacId =
         dacAutomationRuleDAO.findAllDACAutomationRulesByDACId(dacId);
@@ -186,8 +216,9 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
         dacAutomationRuleDAO.findAllDACAutomationRulesByDACId(dacId);
     User user = createUser();
     Integer settingId =
-        dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-            dacId, rulesByDacId.get(0).id(), user.getUserId(), Instant.now());
+        dacAutomationRuleDAO
+            .auditedInsertDACRuleSetting(dacId, rulesByDacId.get(0).id(), user.getUserId())
+            .id();
     Assertions.assertNotNull(settingId);
     dacAutomationRuleDAO.auditedDeleteDACRuleSetting(
         dacId, rulesByDacId.get(0).id(), user.getUserId());
@@ -203,7 +234,7 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     Integer dacId1 = createRandomDAC();
     List<DACAutomationRule> rulesByDacId = dacAutomationRuleDAO.findAll();
     dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-        dacId1, rulesByDacId.get(0).id(), user.getUserId(), Instant.now());
+        dacId1, rulesByDacId.get(0).id(), user.getUserId());
 
     dacAutomationRuleDAO.auditedDeleteDACRuleSetting(
         dacId1, rulesByDacId.get(0).id(), auditUser.getUserId());
@@ -229,7 +260,7 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     List<DACAutomationRule> rulesByDacId =
         dacAutomationRuleDAO.findAllDACAutomationRulesByDACId(dacId);
     dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-        dacId, rulesByDacId.get(0).id(), user.getUserId(), Instant.now());
+        dacId, rulesByDacId.get(0).id(), user.getUserId());
     Integer deletedCount =
         dacAutomationRuleDAO.auditedDeleteDACRuleSettingByUser(
             dacId, user.getUserId(), auditUser.getUserId());
@@ -254,10 +285,8 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     List<DACAutomationRule> rulesByDacId = dacAutomationRuleDAO.findAll();
     rulesByDacId.forEach(
         r -> {
-          dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-              dacId1, r.id(), user.getUserId(), Instant.now());
-          dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-              dacId2, r.id(), user.getUserId(), Instant.now());
+          dacAutomationRuleDAO.auditedInsertDACRuleSetting(dacId1, r.id(), user.getUserId());
+          dacAutomationRuleDAO.auditedInsertDACRuleSetting(dacId2, r.id(), user.getUserId());
         });
     Integer deletedCount =
         dacAutomationRuleDAO.auditedDeleteDACRuleSettingByUser(
@@ -281,9 +310,7 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     Integer dacId1 = createRandomDAC();
     List<DACAutomationRule> rulesByDacId = dacAutomationRuleDAO.findAll();
     rulesByDacId.forEach(
-        r ->
-            dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-                dacId1, r.id(), user.getUserId(), Instant.now()));
+        r -> dacAutomationRuleDAO.auditedInsertDACRuleSetting(dacId1, r.id(), user.getUserId()));
     Integer deletedCount =
         dacAutomationRuleDAO.auditedDeleteDACRuleSettingByUser(
             dacId1, user.getUserId(), auditUser.getUserId());
@@ -323,9 +350,9 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     Integer dacId2 = createRandomDAC();
     List<DACAutomationRule> rulesByDacId = dacAutomationRuleDAO.findAll();
     dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-        dacId1, rulesByDacId.get(0).id(), user.getUserId(), Instant.now());
+        dacId1, rulesByDacId.get(0).id(), user.getUserId());
     dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-        dacId2, rulesByDacId.get(0).id(), user.getUserId(), Instant.now());
+        dacId2, rulesByDacId.get(0).id(), user.getUserId());
     Integer deletedCount =
         dacAutomationRuleDAO.auditedDeleteAllDACRuleSettingForUser(
             user.getUserId(), user.getUserId());
@@ -346,9 +373,7 @@ class DACAutomationRuleDAOTest extends DAOTestHelper {
     Integer dacId1 = createRandomDAC();
     List<DACAutomationRule> rulesByDacId = dacAutomationRuleDAO.findAll();
     rulesByDacId.forEach(
-        r ->
-            dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-                dacId1, r.id(), user.getUserId(), Instant.now()));
+        r -> dacAutomationRuleDAO.auditedInsertDACRuleSetting(dacId1, r.id(), user.getUserId()));
     List<DACAutomationRuleAudit> auditRecords =
         dacAutomationRuleDAO.findAutomationAuditsForDac(dacId1, rulesByDacId.size(), 0);
     Assertions.assertEquals(rulesByDacId.size(), auditRecords.size());
