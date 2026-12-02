@@ -11,11 +11,13 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.TimeUnit;
 import org.broadinstitute.consent.http.cloudstore.UploadTooLargeException;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
 import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
+import org.broadinstitute.consent.http.exceptions.RequestTimeoutException;
 import org.broadinstitute.consent.http.filters.RequestAbort;
 import org.broadinstitute.consent.http.filters.UploadSizeLimited;
 import org.broadinstitute.consent.http.models.support.SupportRequester;
@@ -72,11 +74,17 @@ public class SupportResource extends Resource {
       byte[] content;
       // A body still arriving at the deadline is refused with a 408, even if the read is blocked
       // on chunk framing that never yields a byte. Only the read is timed, not the call to support.
-      try (RequestAbort abort =
-          RequestAbort.after(servletRequest, receiveTimeoutNanos, RECEIVE_TIMEOUT_MESSAGE)) {
-        // Reads one byte past the limit at most, so an oversized body is never read whole. The
-        // limit's bounds (StoreConfiguration) keep that within one array.
-        content = body.readNBytes(Math.toIntExact(maxUploadBytes + 1));
+      try (RequestAbort abort = RequestAbort.after(servletRequest, receiveTimeoutNanos)) {
+        try {
+          // Reads one byte past the limit at most, so an oversized body is never read whole. The
+          // limit's bounds (StoreConfiguration) keep that within one array.
+          content = body.readNBytes(Math.toIntExact(maxUploadBytes + 1));
+        } catch (IOException e) {
+          if (abort.ended(e)) {
+            throw new RequestTimeoutException(RECEIVE_TIMEOUT_MESSAGE);
+          }
+          throw e;
+        }
       }
       if (content.length > maxUploadBytes) {
         throw new UploadTooLargeException(maxUploadBytes);

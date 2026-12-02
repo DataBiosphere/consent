@@ -8,6 +8,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.ws.rs.ext.ReaderInterceptor;
+import jakarta.ws.rs.ext.ReaderInterceptorContext;
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
@@ -50,7 +54,8 @@ class SupportUploadAbortJettyTest {
         new ResourceConfig()
             .register(new SupportResource(supportRequestService, new StoreConfiguration(), limits))
             // The size limit wraps the body, as in production.
-            .register(new UploadSizeLimitFeature(new StoreConfiguration().getMaxUploadBytes()));
+            .register(new UploadSizeLimitFeature(new StoreConfiguration().getMaxUploadBytes()))
+            .register(new BusyFirstRead());
     server = new Server(0);
     ServletContextHandler context = new ServletContextHandler();
     context.addServlet(new ServletHolder(new ServletContainer(config)), "/*");
@@ -69,9 +74,14 @@ class SupportUploadAbortJettyTest {
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
-      value = {"1\\r\\nx\\r\\n1;x=|a", "|1\\r\\nx\\r\\n"})
-  void testAnUploadStillArrivingAtTheDeadlineIsRefused(String opening, String trickle)
-      throws Exception {
+      value = {
+        "1\\r\\nx\\r\\n1;x=|a|false",
+        "|1\\r\\nx\\r\\n|false",
+        // The request thread is busy, not waiting for the body, when the deadline passes.
+        "1\\r\\nx\\r\\n1;x=|a|true"
+      })
+  void testAnUploadStillArrivingAtTheDeadlineIsRefused(
+      String opening, String trickle, boolean busyAtDeadline) throws Exception {
     try (Socket socket = new Socket("localhost", port)) {
       socket.setSoTimeout(100);
       OutputStream out = socket.getOutputStream();
@@ -79,6 +89,7 @@ class SupportUploadAbortJettyTest {
       long start = System.nanoTime();
       out.write(
           ("POST /support/upload HTTP/1.1\r\nHost: localhost\r\n"
+                  + (busyAtDeadline ? BusyFirstRead.HEADER + ": true\r\n" : "")
                   + "Content-Type: application/binary\r\nTransfer-Encoding: chunked\r\n\r\n"
                   + unescape(opening))
               .getBytes(StandardCharsets.US_ASCII));
@@ -106,8 +117,42 @@ class SupportUploadAbortJettyTest {
       socket.setSoTimeout(5_000);
       String response = (char) first + new String(in.readNBytes(11), StandardCharsets.US_ASCII);
       assertEquals("HTTP/1.1 408", response);
+      // The rest of the body was never read, so the server closes the connection.
+      in.readAllBytes();
     }
     verify(supportRequestService, never()).postAttachmentToSupport(any());
+  }
+
+  /**
+   * With {@link #HEADER}, holds the first read of the body past the 1-second deadline without
+   * waiting on Jetty, so the abort's first try finds no read waiting and must try again.
+   */
+  private static final class BusyFirstRead implements ReaderInterceptor {
+    static final String HEADER = "X-Test-Busy-At-Deadline";
+
+    @Override
+    public Object aroundReadFrom(ReaderInterceptorContext context) throws IOException {
+      if (context.getHeaders().containsKey(HEADER)) {
+        context.setInputStream(
+            new FilterInputStream(context.getInputStream()) {
+              private boolean held;
+
+              @Override
+              public int read(byte[] b, int off, int len) throws IOException {
+                if (!held) {
+                  held = true;
+                  try {
+                    Thread.sleep(1_500);
+                  } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                  }
+                }
+                return super.read(b, off, len);
+              }
+            });
+      }
+      return context.proceed();
+    }
   }
 
   private static String unescape(String value) {
