@@ -5,43 +5,8 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
 
   <!--
-    Workspaces recorded their access level in the free-text `access` key before DT-4298 added the
-    `accessManagement` enum (open, controlled, external). Copy each `access` value that is one of
-    those three, after trim and lower case, into `accessManagement`. AssetDataUse accepts only the
-    exact lower-case value, so the copy is lower case.
-
-    An entry is left as it is when it already has an `accessManagement`, when its `access` is not
-    a string, or when its text is anything other than the three values: free text cannot map to
-    the enum without a person to review it. `access` itself stays; DT-4305 retires it.
-
-    `open` is not copied onto an entry that has a `dataUse`. DataUsePrimaryValidator requires
-    exactly one primary data use when access management is missing, controlled or external, but
-    none when it is open, so that copy could store a pair the write rules reject. A person reviews
-    those entries instead.
-
-    A row whose text holds the escape \u0000 is skipped. Gson writes a NUL character that way and
-    the text column keeps it, but jsonb rejects it, and one such row would fail the whole
-    migration.
-
-    The `workspaces` study property is the source of truth. The study_workspace rows and the
-    search index are copies of it, so after the release an admin runs
-    POST /api/dataset/study/{studyId}/assets/records for each changed study.
-
-    Each step draws its rows from a MATERIALIZED CTE so a filter runs before the cast or array
-    function that depends on it. In one WHERE, Postgres may evaluate the cast first: a String-typed
-    study property is bare text and raises "invalid input syntax for type json", and a
-    `workspaces` value that is not an array raises in jsonb_array_elements. Either would fail the
-    whole migration. MATERIALIZED, because Postgres 12 and later inline a plain CTE.
-
-    The array check is IS JSON ARRAY (Postgres 16 and later), not a cast. study_property.value is
-    text, so a `workspaces` row can hold an empty string or broken JSON, and a cast on that would
-    also fail the whole migration. IS JSON accepts the escape \u0000, which jsonb rejects, so that
-    row is filtered out by its own check first.
-
-    Only rows whose JSON changes are written. A row with nothing to copy keeps its stored text,
-    and an empty array aggregates to null, which the inequality skips. The SQL has no question
-    mark, which Jdbi reads as a parameter in the migration test, and no left angle bracket, which
-    is not valid XML character data here.
+    DT-4325: copy a workspace's free-text `access` into the `accessManagement` enum. The
+    MATERIALIZED CTEs make each filter run before the jsonb cast that depends on it.
   -->
   <changeSet id="changelog-consent-2026-12-01-workspace-access-management" author="grushton">
     <sql>
