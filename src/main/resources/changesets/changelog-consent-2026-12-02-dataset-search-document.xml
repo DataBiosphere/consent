@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+  <!-- The search document table of the Elasticsearch replacement (DT-4502, storage B in
+       docs/plans/elasticsearch-to-postgresql-plan.md). One row per published dataset: a row means
+       "published in the library". The application builds the document and sets the typed columns,
+       which hold the values of the dataset filters in docs/plans/typed-search-datasets-registry.md.
+       The table starts empty. DT-4516 adds the text search column and its index. -->
+  <changeSet id="changelog-consent-2026-12-02-dataset-search-document" author="grushton">
+    <!-- Raw SQL, because the array columns have no Liquibase type. -->
+    <sql>
+      CREATE TABLE dataset_search_document (
+        dataset_id bigint PRIMARY KEY
+          CONSTRAINT fk_dataset_search_document_dataset
+          REFERENCES dataset (dataset_id) ON DELETE CASCADE,
+        document jsonb NOT NULL,
+        access_management text,
+        data_use_codes text[],
+        data_use_modifier_codes text[],
+        data_types text[],
+        dac_id integer,
+        participant_count integer,
+        so_approval_model text,
+        instant_approval boolean,
+        create_date timestamp with time zone NOT NULL DEFAULT now(),
+        update_date timestamp with time zone NOT NULL DEFAULT now()
+      )
+    </sql>
+    <rollback>
+      <dropTable tableName="dataset_search_document"/>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>
