@@ -22,7 +22,9 @@ import jakarta.ws.rs.ServerErrorException;
 import jakarta.ws.rs.core.MediaType;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.Charset;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
@@ -35,7 +37,10 @@ import java.util.stream.Collectors;
 import org.apache.commons.io.IOUtils;
 import org.apache.hc.client5.http.classic.HttpClient;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.broadinstitute.consent.http.configurations.ServicesConfiguration;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.AuthUser;
@@ -58,11 +63,30 @@ public class HttpClientUtil implements ConsentLogger {
 
   private final HttpClient httpClient;
 
+  /**
+   * Connections for {@link #executeWithDeadline}: a pool of its own, larger than the default of 5
+   * per host, so requests under a deadline don't spend it waiting for a connection.
+   */
+  private static final int DEADLINE_MAX_CONNECTIONS = 20;
+
+  private final HttpClient deadlineClient;
+
   private final ScheduledExecutorService timeoutExecutor;
 
   public HttpClientUtil(ServicesConfiguration configuration) {
     this.configuration = configuration;
     httpClient = HttpClients.createDefault();
+    deadlineClient =
+        HttpClients.custom()
+            .setConnectionManager(
+                PoolingHttpClientConnectionManagerBuilder.create()
+                    .setMaxConnPerRoute(DEADLINE_MAX_CONNECTIONS)
+                    .setMaxConnTotal(DEADLINE_MAX_CONNECTIONS)
+                    .build())
+            // The default retries a 429 or 503 after its Retry-After, in a sleep the deadline's
+            // cancel can't interrupt; and a caller under a deadline answers those itself.
+            .disableAutomaticRetries()
+            .build();
     // Shared pool of daemon threads for request timeouts. A per-request pool leaks
     // threads because ScheduledThreadPoolExecutor core threads never terminate.
     AtomicInteger threadNumber = new AtomicInteger(1);
@@ -130,6 +154,35 @@ public class HttpClientUtil implements ConsentLogger {
                   httpResponse.getCode(),
                   IOUtils.toString(
                       httpResponse.getEntity().getContent(), Charset.defaultCharset())));
+    } finally {
+      cancelTask.cancel(false);
+    }
+  }
+
+  /**
+   * Sends the request and reads its response with the handler, all within the deadline. At the
+   * deadline the request is cancelled, which closes its connection, so the call ends however the
+   * peer behaves: a write blocked on a peer that has stopped reading fails then. A write timeout on
+   * {@code NetHttpTransport} can't do this, since its writer is left blocked and the request waits
+   * on it. The timer is named as for {@link #executeRequest(HttpRequest)}.
+   *
+   * @throws IOException when the request fails, or is cancelled at the deadline
+   */
+  public <T> T executeWithDeadline(
+      HttpUriRequestBase request, Duration deadline, HttpClientResponseHandler<? extends T> handler)
+      throws IOException {
+    String timerLabel;
+    try {
+      timerLabel = timerLabel(new GenericUrl(request.getUri()));
+    } catch (URISyntaxException e) {
+      throw new IOException(e);
+    }
+    Timer timer = defaultMetricRegistry().timer(timerName(request.getMethod(), timerLabel));
+    ScheduledFuture<?> cancelTask =
+        timeoutExecutor.schedule(request::cancel, deadline.toMillis(), TimeUnit.MILLISECONDS);
+    // close() stops the context. Do not also call stop(), because each call records a time.
+    try (Timer.Context _ = timer.time()) {
+      return deadlineClient.execute(request, handler);
     } finally {
       cancelTask.cancel(false);
     }

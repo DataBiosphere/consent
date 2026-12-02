@@ -9,9 +9,15 @@ import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ServerErrorException;
+import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.apache.commons.io.IOUtils;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.broadinstitute.consent.http.configurations.ServicesConfiguration;
 import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
 import org.broadinstitute.consent.http.models.support.DuosTicket;
@@ -24,17 +30,38 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 
 public class SupportRequestService implements ConsentLogger {
 
+  /**
+   * How long an attachment's call to Zendesk may take, from connecting to reading the answer. Each
+   * upload holds its attachment in memory and its place under the upload cap until the call ends,
+   * so a Zendesk that stops reading must not hold them for good. Long enough to send a 25 MB
+   * attachment at under 1 MB a second.
+   */
+  static final Duration UPLOAD_DEADLINE = Duration.ofSeconds(60);
+
   private final HttpClientUtil clientUtil;
   private final ServicesConfiguration configuration;
   private final TicketFactory ticketFactory;
+  private final Duration uploadDeadline;
 
   @Inject
   public SupportRequestService(
       HttpClientUtil clientUtil, TicketFactory ticketFactory, ServicesConfiguration configuration) {
+    this(clientUtil, ticketFactory, configuration, UPLOAD_DEADLINE);
+  }
+
+  SupportRequestService(
+      HttpClientUtil clientUtil,
+      TicketFactory ticketFactory,
+      ServicesConfiguration configuration,
+      Duration uploadDeadline) {
     this.clientUtil = clientUtil;
     this.configuration = configuration;
     this.ticketFactory = ticketFactory;
+    this.uploadDeadline = uploadDeadline;
   }
+
+  /** Zendesk's answer to an attachment, read whole within the upload's deadline. */
+  private record ZendeskResponse(int code, String reason, String content) {}
 
   /**
    * Submit binary content to Zendesk as an attachment. The token in the response can be used in a
@@ -46,28 +73,50 @@ public class SupportRequestService implements ConsentLogger {
    */
   public JsonObject postAttachmentToSupport(byte[] content) throws Exception {
     if (configuration.isActivateSupportNotifications()) {
-      GenericUrl genericUrl = new GenericUrl(configuration.postSupportUploadUrl());
-      ByteArrayContent byteContent = new ByteArrayContent("application/binary", content);
-      HttpRequest request = clientUtil.buildUnAuthedPostRequest(genericUrl, byteContent);
-      HttpResponse response = clientUtil.handleHttpRequest(request);
-
-      if (!response.isSuccessStatusCode()) {
-        String errorMessage = "Error sending attachment to support: " + response.getStatusMessage();
+      HttpPost request = new HttpPost(configuration.postSupportUploadUrl());
+      request.setHeader("X-App-ID", "DUOS");
+      request.setEntity(new ByteArrayEntity(content, ContentType.create("application/binary")));
+      ZendeskResponse response;
+      try {
+        response =
+            clientUtil.executeWithDeadline(
+                request,
+                uploadDeadline,
+                answer ->
+                    new ZendeskResponse(
+                        answer.getCode(),
+                        answer.getReasonPhrase(),
+                        answer.getEntity() == null
+                            ? ""
+                            : EntityUtils.toString(answer.getEntity(), StandardCharsets.UTF_8)));
+      } catch (IOException | IllegalStateException e) {
+        // Failed, or cancelled at the deadline. A cancel that comes while a connection is being
+        // leased or opened ends in an IllegalStateException (a CancellationException is one).
+        String errorMessage = "Error sending attachment to support: " + e.getMessage();
         var errorException =
-            response.getStatusCode() == HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY
+            new ServerErrorException(errorMessage, HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
+        logException(errorMessage, e);
+        throw errorException;
+      }
+
+      if (response.code() < 200 || response.code() >= 300) {
+        String errorMessage =
+            "Error sending attachment to support: " + response.code() + " " + response.reason();
+        // A ServerErrorException takes only a 5xx status, so Zendesk's own status isn't passed on.
+        var errorException =
+            response.code() == HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY
                 ? new UnprocessableEntityException(errorMessage)
-                : new ServerErrorException(response.getStatusMessage(), response.getStatusCode());
+                : new ServerErrorException(errorMessage, HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
         logException(errorMessage, errorException);
         throw errorException;
       }
-      String responseContent = IOUtils.toString(response.getContent(), Charset.defaultCharset());
+      String responseContent = response.content();
       JsonObject obj = GsonUtil.getInstance().fromJson(responseContent, JsonObject.class);
       if (obj != null && obj.get("upload") != null) {
         return obj.get("upload").getAsJsonObject();
       } else {
         var errorException =
-            new ServerErrorException(
-                response.getStatusMessage(), HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
+            new ServerErrorException(response.reason(), HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
         String errorMessage = "Error reading attachment response content: " + responseContent;
         logException(errorMessage, errorException);
         throw errorException;

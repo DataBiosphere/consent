@@ -39,3 +39,15 @@ post:
             type: integer
     500:
       description: Internal Server Error
+    503:
+      description: |
+        Too many support uploads on this pod at once (`rateLimit.support.maxConcurrentUploads`, 8 by
+        default). Refused before the body is read; retry after `Retry-After` seconds.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
