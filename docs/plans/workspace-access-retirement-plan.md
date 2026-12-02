@@ -1,6 +1,6 @@
 # Retire Workspace Access Field Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Status:** done. duos-ui: [DataBiosphere/duos-ui#4204](https://github.com/DataBiosphere/duos-ui/pull/4204). consent: [#3386](https://github.com/DataBiosphere/consent/pull/3386). The plan is kept as a record of the steps.
 
 **Goal:** Remove the free-text workspace `access` field from duos-ui and from the typed search contract, and keep stored values.
 
@@ -14,9 +14,9 @@
 
 - Keep stored `access` values. Never delete `access` from a workspace object on save.
 - `accessManagement` stays optional.
-- duos-ui work goes on a new branch `gr-dt-4305-retire-workspace-access`, cut from `origin/gr-dt-4303-asset-data-use-columns` (PR #4200), in a separate git worktree. Do not touch the user's main duos-ui checkout.
+- duos-ui work goes on a new branch `gr-dt-4305-retire-workspace-access`, cut from `origin/develop`. It needs DT-4303 (duos-ui PR #4200), which is merged.
 - consent work goes on a new branch `gr-dt-4305-retire-workspace-access`, cut from `origin/develop`, not from the DT-4325 commits in this worktree.
-- duos-ui checks: `npx vitest run <spec files>`, then `npm test`, `npm run lint` and `npx tsc --noEmit`.
+- duos-ui checks: `pnpm exec vitest run <spec files>`, then `pnpm test`, `pnpm run lint` and `pnpm exec tsc --noEmit`.
 - PRs are drafts. Titles: `[DT-4305][risk=low] ...`.
 
 ## Review Focus
@@ -36,7 +36,7 @@
 - Modify: `src/types/model.ts` (the workspace type's `access?: string`: add `/** @deprecated Read-only. Use accessManagement. */`)
 - Test: `test/components/workspaces_list/WorkspaceAddEdit.spec.tsx`
 
-- [ ] **Step 1: Create the worktree and branch.** `git -C /Users/grushton/develop/duos-ui worktree add -b gr-dt-4305-retire-workspace-access <path> origin/gr-dt-4303-asset-data-use-columns`, then `npm ci` there.
+- [ ] **Step 1: Create the branch.** In duos-ui: `git switch -c gr-dt-4305-retire-workspace-access origin/develop`, then `pnpm install --frozen-lockfile`.
 - [ ] **Step 2: Change the specs to fail.**
   - Remove the `user.type(... '#access' ...)` lines from the existing tests.
   - `it('shows no free-text Access input')`: `expect(container.querySelector('#access')).toBeNull()`.
@@ -64,7 +64,7 @@
   - Remove `workspaceAccess` from the `EMPTY_FILTERS` objects in `LibraryFilters.spec.tsx` and `filterRegistry.spec.ts`.
 - [ ] **Step 2: Run the specs.** Expected: FAIL on the changed expectations.
 - [ ] **Step 3: Remove `workspaceAccess` and the `access` column and search field from the source files.** Let `tsc` find any use that is left.
-- [ ] **Step 4: Run the specs, then `npm test`, `npm run lint` and `npx tsc --noEmit`.** Expected: all PASS. `git grep -n workspaceAccess src test` finds nothing.
+- [ ] **Step 4: Run the specs, then `pnpm test`, `pnpm run lint` and `pnpm exec tsc --noEmit`.** Expected: all PASS. `git grep -n workspaceAccess src test` finds nothing.
 - [ ] **Step 5: Commit.** `[DT-4305] Remove the free-text Access column, filter and search field`
 
 ### Task 3: Remove access from the typed search contract (consent)
@@ -80,5 +80,5 @@
 
 ### Task 4: Draft PRs
 
-- [ ] **Step 1: duos-ui.** Push and open a draft PR with base `gr-dt-4303-asset-data-use-columns`. Title `[DT-4305][risk=low] Retire the free-text workspace access field`. The description says that it stacks on #4200, that stored values stay, and that DT-4576 adds the backend check.
+- [ ] **Step 1: duos-ui.** Push and open a draft PR with base `develop`. Title `[DT-4305][risk=low] Retire the free-text workspace access field`. The description says that stored values stay, and that DT-4576 adds the backend check.
 - [ ] **Step 2: consent.** Push and open a draft PR with base `develop`. Title `[DT-4305][risk=no] Remove workspace access from the typed search registry`.
