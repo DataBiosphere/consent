@@ -19,7 +19,7 @@
         data_use_codes text[],
         data_use_modifier_codes text[],
         data_types text[],
-        dac_id integer,
+        dac_id bigint,
         participant_count integer,
         so_approval_model text,
         instant_approval boolean,

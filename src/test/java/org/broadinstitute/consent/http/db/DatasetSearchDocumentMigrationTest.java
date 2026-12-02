@@ -48,7 +48,7 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
     expected.put("data_use_codes", "text[] NULL");
     expected.put("data_use_modifier_codes", "text[] NULL");
     expected.put("data_types", "text[] NULL");
-    expected.put("dac_id", "integer NULL");
+    expected.put("dac_id", "bigint NULL");
     expected.put("participant_count", "integer NULL");
     expected.put("so_approval_model", "text NULL");
     expected.put("instant_approval", "boolean NULL");
