@@ -267,32 +267,72 @@ class TypedSearchResponseTest {
       "{'datasetId':1,'dacId':3,'dac':{'dacName':'A','dacEmail':'dac@example.org'},"
           + "'createUserDisplayName':'Dana','dataUse':{'primary':[],'secondary':[]}}";
 
-  /** A row of a DAC where the Chairperson is only a Member: the dataUse fields only. */
+  /**
+   * A row of a DAC where the Chairperson is only a Member: the dacTable fields without the personal
+   * fields (registry dacTableMemberOmits), so the dataset name and study name stay.
+   */
   private static final String MEMBER_ROW =
-      "{'datasetId':2,'dacId':8,'dac':{'dacId':8,'dacName':'B'},"
+      "{'datasetId':2,'datasetName':'Other','dacId':8,'dac':{'dacName':'B'},"
+          + "'study':{'studyId':9,'studyName':'Other study'},"
           + "'dataUse':{'primary':[],'secondary':[]}}";
 
   /**
-   * Roles are per DAC: with dacTable, a row of a DAC that the user chairs may have the dacTable
-   * fields, and a row of a DAC where the user is a Member only the dataUse fields. An Admin gets
-   * the dacTable fields in each row.
+   * Roles are per DAC: with dacTable, a row of a DAC that the user chairs may have all the dacTable
+   * fields, and a row of a DAC where the user is a Member the dacTable fields without the personal
+   * ones. An Admin gets all the dacTable fields in each row.
    */
   static Stream<Arguments> dacTableRows() {
     String chaired = CHAIRED_ROW;
     String memberWithEmail = CHAIRED_ROW.replace("'dacId':3", "'dacId':8");
+    String outside = "row fields outside the projection";
     return Stream.of(
         Arguments.of(Set.of("CHAIRPERSON"), Set.of("3"), rows(chaired, MEMBER_ROW), List.of()),
         Arguments.of(Set.of("ADMIN"), Set.of(), rows(chaired, memberWithEmail), List.of()),
         Arguments.of(
+            Set.of("CHAIRPERSON"), Set.of("3"), rows(chaired, memberWithEmail), List.of(outside)),
+        Arguments.of(
             Set.of("CHAIRPERSON"),
             Set.of("3"),
-            rows(chaired, memberWithEmail),
-            List.of("row fields outside the projection")));
+            rows(chaired, member("'submitter':{'displayName':'Sam'}")),
+            List.of(outside)),
+        Arguments.of(
+            Set.of("CHAIRPERSON"),
+            Set.of("3"),
+            rows(
+                chaired,
+                MEMBER_ROW.replace(
+                    "'dac':{'dacName':'B'}", "'dac':{'dacName':'B','dacEmail':'b@example.org'}")),
+            List.of(outside)),
+        Arguments.of(
+            Set.of("CHAIRPERSON"),
+            Set.of("3"),
+            rows(chaired, member("'study':{'studyId':9,'piName':'Pat'}")),
+            List.of(outside)),
+        Arguments.of(
+            Set.of("CHAIRPERSON"),
+            Set.of("3"),
+            rows(chaired, member("'study':{'studyId':9,'dataCustodianEmail':['c@example.org']}")),
+            List.of(outside)),
+        Arguments.of(
+            Set.of("CHAIRPERSON"),
+            Set.of("3"),
+            rows(chaired, member("'study':{'studyId':9,'dataSubmitterEmail':'s@example.org'}")),
+            List.of(outside)));
+  }
+
+  /** {@link #MEMBER_ROW} with one more field, or with its study replaced. */
+  private static String member(String field) {
+    String row = MEMBER_ROW;
+    if (field.startsWith("'study'")) {
+      row = row.replace("'study':{'studyId':9,'studyName':'Other study'},", "");
+    }
+    return "{" + field + "," + row.substring(1);
   }
 
   /**
    * A Chairperson who names no projection gets dacTable by default, and the per-DAC rule still
-   * holds: a row of a Member DAC with names or emails is outside the projection.
+   * holds: a row of a Member DAC with the DAC email or the creator's name is outside the
+   * projection.
    */
   @Test
   void dacTableByDefaultAppliesPerDac() throws Exception {
