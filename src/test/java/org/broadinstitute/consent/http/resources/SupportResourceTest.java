@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
@@ -329,6 +330,19 @@ public class SupportResourceTest extends ResourceTest {
       try (Response response = supportResource.postUpload(body("test"), from(null))) {
         assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
       }
+    }
+  }
+
+  // Zendesk limiting Consent's calls reaches the client as a 503 with Retry-After.
+  @Test
+  void testUploadWhileSupportIsBusy() throws Exception {
+    doThrow(new ServiceUnavailableException("The support service is busy.", 30L))
+        .when(supportRequestService)
+        .postAttachmentToSupport(any());
+    try (Response response = supportResource.postUpload(body("test"), from(CLIENT))) {
+      assertEquals(503, response.getStatus());
+      assertEquals("30", response.getHeaderString(HttpHeaders.RETRY_AFTER));
+      assertEquals(new Error("The support service is busy.", 503), response.getEntity());
     }
   }
 }

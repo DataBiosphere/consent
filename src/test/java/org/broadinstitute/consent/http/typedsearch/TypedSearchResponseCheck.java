@@ -32,9 +32,10 @@ final class TypedSearchResponseCheck {
 
   /**
    * Adds each rule of the contract that the body breaks to {@code errors}. {@code chairDacIds} are
-   * the DACs that the user chairs: roles are per DAC, so a {@code dacTable} row of another DAC has
-   * only the {@code dataUse} fields (registry section 5). An Admin gets {@code dacTable} in each
-   * row.
+   * the DACs that the user chairs: roles are per DAC, so a {@code dacTable} row of another DAC,
+   * where the user is a Member, has the {@code dacTable} fields without the personal fields that
+   * the registry's {@code dacTableMemberOmits} lists (registry section 5). An Admin gets {@code
+   * dacTable} in each row.
    */
   static void checkBody(
       JsonNode request,
@@ -121,7 +122,8 @@ final class TypedSearchResponseCheck {
                         request.path("scope").fieldNames().next(),
                         roles,
                         chairDacIds));
-    Set<String> dataUseOnly = strings(view.path("projections").get("dataUse"));
+    Set<String> memberRow = new HashSet<>(projected);
+    memberRow.removeAll(strings(view.get("dacTableMemberOmits")));
     String assetType = request.path("assetType").asText(null);
     for (JsonNode row : results) {
       if (!row.isObject()) {
@@ -129,7 +131,7 @@ final class TypedSearchResponseCheck {
         continue;
       }
       Set<String> allowed =
-          perDac && !chairDacIds.contains(row.path("dacId").asText()) ? dataUseOnly : projected;
+          perDac && !chairDacIds.contains(row.path("dacId").asText()) ? memberRow : projected;
       Set<String> paths = new HashSet<>();
       flatten("", row, allowed, paths);
       paths.removeAll(allowed);
