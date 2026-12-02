@@ -8,7 +8,7 @@
 
 **Tech Stack:** duos-ui: React, TypeScript, Vitest, Testing Library. consent: JSON fixtures, Markdown.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-retire-workspace-access-field-design.md` (consent repo)
+**Spec:** `docs/plans/workspace-access-retirement-design.md` (consent repo)
 
 ## Global Constraints
 

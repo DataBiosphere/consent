@@ -38,7 +38,7 @@ The user approved approach A on 2026-12-02.
 
 ## Design
 
-### duos-ui (branch stacked on PR #4200, `gr-dt-4303-asset-data-use-columns`)
+### duos-ui (PR #4204; first stacked on PR #4200, and based on `develop` after DT-4303 merged)
 
 1. `workspaceColumns.tsx`: remove the `access` column. Update its spec.
 2. Remove the `workspaceAccess` filter everywhere: `filterRegistry.ts` (key, kind, default, the
