@@ -59,6 +59,13 @@ import org.broadinstitute.consent.http.util.ConsentLogger;
 public class PublicRateLimitFilter implements ContainerRequestFilter, ConsentLogger {
 
   static final String REAL_IP_HEADER = "X-Real-IP";
+
+  /**
+   * The request property that holds the client key this filter limited the request by, for a
+   * resource that also limits by client.
+   */
+  public static final String CLIENT_KEY_PROPERTY = "consent.publicRateLimit.clientKey";
+
   private static final String SHOWCASE_PATH = "showcase";
   private static final String SUPPORT_PATH = "support";
   private static final String API_PATH = "api";
@@ -144,6 +151,7 @@ public class PublicRateLimitFilter implements ContainerRequestFilter, ConsentLog
         signed.clientIp() != null
             ? clientIpResolver.resolveSigned(signed.clientIp())
             : resolveFromRealIp(requestContext);
+    requestContext.setProperty(CLIENT_KEY_PROPERTY, clientIp.key());
     ConsumptionProbe probe =
         route.buckets().getUnchecked(clientIp.key()).tryConsumeAndReturnRemaining(1);
     if (!probe.isConsumed()) {

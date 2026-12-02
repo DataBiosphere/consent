@@ -1,8 +1,10 @@
 package org.broadinstitute.consent.http.resources;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,13 +12,24 @@ import static org.mockito.Mockito.when;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
+import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
 import org.broadinstitute.consent.http.enumeration.SupportRequestType;
 import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
+import org.broadinstitute.consent.http.filters.PublicRateLimitFilter;
+import org.broadinstitute.consent.http.models.Error;
 import org.broadinstitute.consent.http.models.support.SupportRequester;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,11 +52,14 @@ public class SupportResourceTest extends ResourceTest {
 
   private SupportResource supportResource;
 
+  private static final String CLIENT = "192.0.2.10";
+
   @BeforeEach
   public void setUp() {
     StoreConfiguration storeConfiguration = new StoreConfiguration();
     storeConfiguration.setMaxUploadBytes(4);
-    supportResource = new SupportResource(supportRequestService, storeConfiguration);
+    supportResource =
+        new SupportResource(supportRequestService, storeConfiguration, clientLimits(2));
   }
 
   @ParameterizedTest
@@ -203,7 +219,7 @@ public class SupportResourceTest extends ResourceTest {
     JsonObject obj = new JsonObject();
     obj.add("token", new JsonPrimitive("token value"));
     when(supportRequestService.postAttachmentToSupport(any())).thenReturn(obj);
-    try (Response response = supportResource.postUpload(body("test"))) {
+    try (Response response = supportResource.postUpload(body("test"), from(CLIENT))) {
       assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
     }
     // The whole attachment, at the limit, goes to support.
@@ -215,7 +231,7 @@ public class SupportResourceTest extends ResourceTest {
   void testPostUploadOverTheLimit() throws Exception {
     InputStream body = body("tests and more");
 
-    try (Response response = supportResource.postUpload(body)) {
+    try (Response response = supportResource.postUpload(body, from(CLIENT))) {
       assertEquals(413, response.getStatus());
     }
     assertEquals(" and more", new String(body.readAllBytes()));
@@ -231,8 +247,88 @@ public class SupportResourceTest extends ResourceTest {
     doThrow(new UnprocessableEntityException("Unprocessable"))
         .when(supportRequestService)
         .postAttachmentToSupport(any());
-    try (Response response = supportResource.postUpload(body("test"))) {
+    try (Response response = supportResource.postUpload(body("test"), from(CLIENT))) {
       assertEquals(HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY, response.getStatus());
+    }
+  }
+
+  private static SupportRateLimitConfiguration clientLimits(int perClient) {
+    SupportRateLimitConfiguration config = new SupportRateLimitConfiguration();
+    config.setMaxConcurrentUploadsPerClient(perClient);
+    return config;
+  }
+
+  /** A request PublicRateLimitFilter has keyed to the client, or not keyed when null. */
+  private static ContainerRequestContext from(String client) {
+    ContainerRequestContext request = mock(ContainerRequestContext.class);
+    when(request.getProperty(PublicRateLimitFilter.CLIENT_KEY_PROPERTY)).thenReturn(client);
+    return request;
+  }
+
+  // A client with two uploads in progress is refused a third, with a 429 and before its body is
+  // read. Another client is not affected, and the client may upload again once one ends.
+  @Test
+  void testAClientPastItsUploadLimitIsRefusedWithoutReadingTheBody() throws Exception {
+    CountDownLatch holding = new CountDownLatch(2);
+    CountDownLatch release = new CountDownLatch(1);
+    when(supportRequestService.postAttachmentToSupport(any()))
+        .thenAnswer(
+            _ -> {
+              holding.countDown();
+              assertTrue(release.await(10, TimeUnit.SECONDS));
+              return new JsonObject();
+            })
+        .thenAnswer(
+            _ -> {
+              holding.countDown();
+              assertTrue(release.await(10, TimeUnit.SECONDS));
+              return new JsonObject();
+            })
+        .thenReturn(new JsonObject());
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<Response>> inProgress =
+          List.of(
+              executor.submit(() -> supportResource.postUpload(body("test"), from(CLIENT))),
+              executor.submit(() -> supportResource.postUpload(body("test"), from(CLIENT))));
+      assertTrue(holding.await(10, TimeUnit.SECONDS));
+      ByteArrayInputStream refusedBody = new ByteArrayInputStream("test".getBytes());
+
+      try (Response refused = supportResource.postUpload(refusedBody, from(CLIENT))) {
+        assertEquals(429, refused.getStatus());
+        assertEquals(
+            Integer.toString(SupportResource.CLIENT_UPLOADS_RETRY_AFTER_SECONDS),
+            refused.getHeaderString(HttpHeaders.RETRY_AFTER));
+        assertEquals(new Error(SupportResource.CLIENT_UPLOADS_MESSAGE, 429), refused.getEntity());
+      }
+      assertEquals(4, refusedBody.available());
+      try (Response other = supportResource.postUpload(body("test"), from("192.0.2.11"))) {
+        assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, other.getStatus());
+      }
+
+      release.countDown();
+      for (Future<Response> upload : inProgress) {
+        try (Response response = upload.get(10, TimeUnit.SECONDS)) {
+          assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
+        }
+      }
+      try (Response again = supportResource.postUpload(body("test"), from(CLIENT))) {
+        assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, again.getStatus());
+      }
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+    }
+  }
+
+  // A request without a client key, as only a misconfigured server would have, is still taken.
+  @Test
+  void testAnUploadWithoutAClientKeyIsNotLimitedByClient() throws Exception {
+    when(supportRequestService.postAttachmentToSupport(any())).thenReturn(new JsonObject());
+    for (int i = 0; i < 3; i++) {
+      try (Response response = supportResource.postUpload(body("test"), from(null))) {
+        assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
+      }
     }
   }
 }

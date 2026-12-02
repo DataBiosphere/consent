@@ -24,11 +24,25 @@ public class SupportRateLimitConfiguration {
 
   @NotNull @Positive private Integer requestsPerMinute = DEFAULT_REQUESTS_PER_MINUTE;
 
+  /**
+   * How many {@code POST /support/upload} requests one client IP may have in progress on a pod. The
+   * form sends one attachment at a time, so two leaves room for a retry.
+   */
+  @NotNull @Positive private Integer maxConcurrentUploadsPerClient = 2;
+
   public int getRequestsPerMinute() {
     return requestsPerMinute;
   }
 
   public void setRequestsPerMinute(int requestsPerMinute) {
     this.requestsPerMinute = requestsPerMinute;
+  }
+
+  public int getMaxConcurrentUploadsPerClient() {
+    return maxConcurrentUploadsPerClient;
+  }
+
+  public void setMaxConcurrentUploadsPerClient(int maxConcurrentUploadsPerClient) {
+    this.maxConcurrentUploadsPerClient = maxConcurrentUploadsPerClient;
   }
 }
