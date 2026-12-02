@@ -9,13 +9,18 @@ import static com.github.tomakehurst.wiremock.client.WireMock.exactly;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.google.api.client.http.HttpStatusCodes;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ServerErrorException;
+import jakarta.ws.rs.ServiceUnavailableException;
+import jakarta.ws.rs.core.HttpHeaders;
 import java.net.URI;
 import java.net.URL;
 import java.util.ArrayList;
@@ -34,6 +39,8 @@ import org.broadinstitute.consent.http.util.HttpClientUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -223,6 +230,86 @@ class SupportRequestServiceTest extends WireMockTestHelper {
     assertThrows(
         UnprocessableEntityException.class,
         () -> service.postAttachmentToSupport("Test".getBytes()));
+  }
+
+  // Zendesk limiting Consent's calls is a 503 for the client, with Zendesk's Retry-After. A
+  // ServerErrorException can't carry a 4xx, so this used to fail with an IllegalArgumentException.
+  @Test
+  void testPostAttachmentToSupportTooManyRequests() {
+    when(config.isActivateSupportNotifications()).thenReturn(true);
+    when(config.postSupportUploadUrl()).thenReturn(mockServerBaseUrl() + "/");
+    stubZendeskStatus(429, "30");
+
+    ServiceUnavailableException e =
+        assertThrows(
+            ServiceUnavailableException.class,
+            () -> service.postAttachmentToSupport("Test".getBytes()));
+
+    assertEquals(503, e.getResponse().getStatus());
+    assertEquals("30", e.getResponse().getHeaderString(HttpHeaders.RETRY_AFTER));
+    assertEquals(SupportRequestService.SUPPORT_BUSY_MESSAGE, e.getMessage());
+  }
+
+  @Test
+  void testPostTicketToSupportTooManyRequests() {
+    DuosTicket ticket = generateTicket();
+    when(config.isActivateSupportNotifications()).thenReturn(true);
+    when(config.postSupportRequestUrl()).thenReturn(mockServerBaseUrl() + "/");
+    stubZendeskStatus(429, null);
+
+    ServiceUnavailableException e =
+        assertThrows(ServiceUnavailableException.class, () -> service.postTicketToSupport(ticket));
+
+    assertNull(e.getResponse().getHeaderString(HttpHeaders.RETRY_AFTER));
+  }
+
+  // Any other status Zendesk returns, a 4xx included, is a server error: Consent's call failed,
+  // not the client's request. A 401 or 404 must not tell the browser it is unauthorized or lost.
+  @ParameterizedTest
+  @ValueSource(ints = {400, 401, 403, 404, 409, 413})
+  void testPostAttachmentToSupportOtherClientError(int status) {
+    when(config.isActivateSupportNotifications()).thenReturn(true);
+    when(config.postSupportUploadUrl()).thenReturn(mockServerBaseUrl() + "/");
+    stubZendeskStatus(status, null);
+
+    ServerErrorException e =
+        assertThrows(
+            ServerErrorException.class, () -> service.postAttachmentToSupport("Test".getBytes()));
+
+    assertEquals(500, e.getResponse().getStatus());
+    assertTrue(e.getMessage().contains(Integer.toString(status)), e.getMessage());
+  }
+
+  @Test
+  void testPostTicketToSupportOtherClientError() {
+    DuosTicket ticket = generateTicket();
+    when(config.isActivateSupportNotifications()).thenReturn(true);
+    when(config.postSupportRequestUrl()).thenReturn(mockServerBaseUrl() + "/");
+    stubZendeskStatus(401, null);
+
+    ServerErrorException e =
+        assertThrows(ServerErrorException.class, () -> service.postTicketToSupport(ticket));
+
+    assertEquals(500, e.getResponse().getStatus());
+  }
+
+  // Only a number of seconds is passed on; a date, or anything else, is dropped.
+  @Test
+  void testRetryAfterSeconds() {
+    assertEquals(30L, SupportRequestService.retryAfterSeconds("30"));
+    assertEquals(0L, SupportRequestService.retryAfterSeconds(" 0 "));
+    assertNull(SupportRequestService.retryAfterSeconds(null));
+    assertNull(SupportRequestService.retryAfterSeconds("Wed, 21 Oct 2026 07:28:00 GMT"));
+    assertNull(SupportRequestService.retryAfterSeconds("-1"));
+    assertNull(SupportRequestService.retryAfterSeconds("9999999999"));
+  }
+
+  private void stubZendeskStatus(int status, String retryAfter) {
+    var response = aResponse().withHeader("Content-Type", "application/json").withStatus(status);
+    if (retryAfter != null) {
+      response = response.withHeader(HttpHeaders.RETRY_AFTER, retryAfter);
+    }
+    wireMockServer.stubFor(any(anyUrl()).willReturn(response));
   }
 
   // Creates support ticket with random values
