@@ -56,8 +56,8 @@ those that duos-ui reads into the row today, with the names of the source entry:
 
 | `assetType` | Fields |
 | --- | --- |
-| `models` | `modelId`, `duosIdentifier`, `name`, `description`, `url`, `format`, `license`, `cloud`, `trainedOnDatasets`, `maintainer` (`name`, `email`), `tags` |
-| `workspaces` | `workspaceId`, `duosIdentifier`, `name`, `platform`, `url`, `description`, `tools`, `cloud`, `tags` |
+| `models` | `modelId`, `duosIdentifier`, `name`, `description`, `url`, `format`, `license`, `cloud`, `trainedOnDatasets`, `maintainer` (`name`, `email`), `tags`, `accessManagement`, `dataUse` |
+| `workspaces` | `workspaceId`, `duosIdentifier`, `name`, `platform`, `url`, `description`, `tools`, `cloud`, `tags`, `accessManagement`, `dataUse` |
 | `biospecimens` | `biospecimenId`, `sampleId`, `duosIdentifier`, `donorId`, `specimenType`, `preservationMethod`, `preservationDetails`, `dateOfCollection`, `postMortemInterval` (`value`, `unit`), `sex`, `age`, `race`, `countryOfOrigin`, `extractedDiagnoses`, `pathology`, `organization`, `sourceSite`, `optionalDataUse` |
 | `clinical_trials` | `clinicalTrialId`, `title`, `registry`, `identifier`, `status`, `sponsor`, `startDate`, `endDate`, `interventionType`, `description`, `phase`, `url`, `tags` |
 | `publications` | `publicationId`, `title`, `pubmedId`, `publishedDate`, `authors` (`name`, `orcId`), `bibliographicCitation`, `datasetCitation`, `citation`, `journal`, `doi`, `url`, `access`, `tags` |
@@ -77,6 +77,14 @@ those that duos-ui reads into the row today, with the names of the source entry:
   last; the server does not fail on it (design section 4.2, "safe cast").
 - `duosIdentifier` is the identifier that consent adds to models, workspaces, and biospecimens
   (`DUOS-M-000045`, DT-4209).
+- **Access management and data use (DT-4580).** A `models` or `workspaces` row has the
+  `accessManagement` of the source entry (`controlled`, `open`, or `external`) and its `dataUse`.
+  `dataUse` has the shape of the `datasets` view
+  ([`typed-search-datasets-registry.md`](typed-search-datasets-registry.md) section 4): the summary
+  that consent derives from the stored data use of the entry (`dataUseSummary`, DT-4301). It is
+  always present, with empty lists when the entry has no data use (contract section 7).
+  `accessManagement` is absent when the entry has no value. The two fields are row fields only: no
+  sort key, filter key, facet key, or search field reads them. DT-4304 adds the filters.
 
 ## 3. Sort keys
 

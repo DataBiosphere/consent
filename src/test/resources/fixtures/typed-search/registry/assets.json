@@ -20,7 +20,9 @@
         "trainedOnDatasets",
         "maintainer.name",
         "maintainer.email",
-        "tags"
+        "tags",
+        "accessManagement",
+        "dataUse"
       ],
       "sorts": [ "name", "studyName", "duosIdentifier", "format", "license", "maintainerName" ],
       "filters": { "modelFormat": "text", "modelLicense": "text", "modelCloud": "text", "modelTags": "text" },
@@ -38,7 +40,9 @@
         "description",
         "tools",
         "cloud",
-        "tags"
+        "tags",
+        "accessManagement",
+        "dataUse"
       ],
       "sorts": [ "name", "studyName", "duosIdentifier", "platform", "description" ],
       "filters": {

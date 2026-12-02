@@ -59,7 +59,9 @@ A Researcher searches the full library, with a row filter (`modelLicense`), a st
       "cloud": ["GCP"],
       "trainedOnDatasets": ["DUOS-000101"],
       "maintainer": { "name": "Example Maintainer", "email": "maintainer@example.org" },
-      "tags": ["cardiology"]
+      "tags": ["cardiology"],
+      "accessManagement": "controlled",
+      "dataUse": { "primary": [ { "code": "GRU", "description": "General research use" } ], "secondary": [] }
     }
   ]
 }
