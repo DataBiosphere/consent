@@ -20,6 +20,12 @@ import org.broadinstitute.consent.http.service.SupportRequestService;
 @Path("support")
 public class SupportResource extends Resource {
 
+  /**
+   * The largest support request body: a ticket is a name, an email, a subject, a description, a URL
+   * and attachment tokens. Larger is refused with a 413 before the body is read whole.
+   */
+  public static final long MAX_REQUEST_BYTES = 64_000;
+
   private final SupportRequestService supportRequestService;
 
   /** The largest attachment, the same limit as stored uploads (googleStore.maxUploadBytes). */
@@ -34,6 +40,7 @@ public class SupportResource extends Resource {
 
   @POST
   @Path("request")
+  @UploadSizeLimited(maxBytes = MAX_REQUEST_BYTES)
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
   public Response postRequest(String body) {

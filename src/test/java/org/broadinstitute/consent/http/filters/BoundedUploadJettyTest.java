@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.mappers.RequestTooLargeExceptionMapper;
 import org.broadinstitute.consent.http.service.studytemplate.StudyTemplateValidationService;
+import org.broadinstitute.consent.http.util.gson.JerseyGsonProvider;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee10.servlet.ServletHolder;
 import org.eclipse.jetty.server.Server;
@@ -94,9 +95,19 @@ class BoundedUploadJettyTest {
     public Response binary(byte[] body) {
       return Response.ok(Integer.toString(body.length)).build();
     }
+
+    // A JSON body read whole into a String, as the support request routes read theirs.
+    @POST
+    @Path("json")
+    @UploadSizeLimited(maxBytes = JSON_LIMIT)
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response json(String body) {
+      return Response.ok(Integer.toString(body.length())).build();
+    }
   }
 
   private static final long UPLOAD_LIMIT = 100_000;
+  private static final long JSON_LIMIT = 64_000;
 
   @TempDir private static java.nio.file.Path tempDir;
   private static Server server;
@@ -109,6 +120,7 @@ class BoundedUploadJettyTest {
             .register(new UploadResource())
             .register(TemplateSizeLimitFilter.class)
             .register(RequestTooLargeExceptionMapper.class)
+            .register(JerseyGsonProvider.class)
             .register(new UploadSizeLimitFeature(UPLOAD_LIMIT))
             .register(MultiPartFeature.class)
             .register(new MultiPartProperties().tempDir(tempDir.toString()).resolver());
@@ -184,6 +196,34 @@ class BoundedUploadJettyTest {
     assertEquals(
         "{\"message\":\"Request is too large. Max size is: 0.1 MB\",\"code\":413}",
         response.body());
+  }
+
+  // A JSON body past its limit, sent chunked, is a 413 from the bounded stream: not the 400 or 500
+  // a
+  // JSON read cut short would give. How much of it is read is pinned by BoundedEntityStreamTest.
+  @Test
+  void testAJsonBodySentChunkedPastTheLimitIsRefused() throws Exception {
+    HttpResponse<String> response =
+        sendChunked("json", MediaType.APPLICATION_JSON, jsonString((int) JSON_LIMIT + 1_000));
+
+    assertEquals(Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode(), response.statusCode());
+    assertEquals(
+        "{\"message\":\"Request is too large. Max size is: 0.064 MB\",\"code\":413}",
+        response.body());
+  }
+
+  @Test
+  void testAJsonBodySentChunkedAtTheLimitIsRead() throws Exception {
+    HttpResponse<String> response =
+        sendChunked("json", MediaType.APPLICATION_JSON, jsonString((int) JSON_LIMIT));
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.statusCode());
+    assertEquals(Long.toString(JSON_LIMIT), response.body());
+  }
+
+  /** A JSON string of exactly {@code bytes} bytes. */
+  private static byte[] jsonString(int bytes) {
+    return ("\"" + "x".repeat(bytes - 2) + "\"").getBytes(StandardCharsets.UTF_8);
   }
 
   @Test

@@ -28,6 +28,14 @@ post:
         Bad Request: a required field is missing, or the server is not configured for support requests
     401:
       description: Unauthorized
+    413:
+      description: |
+        Payload Too Large: the request body is over 64,000 bytes. The body is not read past the
+        limit.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
     422:
       description: |
         Unprocessable Entity: provided content is not processable
