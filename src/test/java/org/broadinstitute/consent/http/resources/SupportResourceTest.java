@@ -261,7 +261,7 @@ public class SupportResourceTest extends ResourceTest {
   /** A request PublicRateLimitFilter has keyed to the client, or not keyed when null. */
   private static ContainerRequestContext from(String client) {
     ContainerRequestContext request = mock(ContainerRequestContext.class);
-    when(request.getProperty(PublicRateLimitFilter.CLIENT_KEY_PROPERTY)).thenReturn(client);
+    when(request.getProperty(PublicRateLimitFilter.CLIENT_IP_PROPERTY)).thenReturn(client);
     return request;
   }
 

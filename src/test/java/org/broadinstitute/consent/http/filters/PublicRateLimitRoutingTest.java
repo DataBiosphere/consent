@@ -131,7 +131,7 @@ class PublicRateLimitRoutingTest {
   public static class SupportKeyResource {
     @GET
     public String key(@Context ContainerRequestContext request) {
-      return String.valueOf(request.getProperty(PublicRateLimitFilter.CLIENT_KEY_PROPERTY));
+      return String.valueOf(request.getProperty(PublicRateLimitFilter.CLIENT_IP_PROPERTY));
     }
   }
 

@@ -80,7 +80,7 @@ public class SupportResource extends Resource {
     // The key PublicRateLimitFilter limited this request by. It sets one on every support request;
     // without one, as only a misconfigured server would have, the upload is not limited by client.
     String client =
-        request.getProperty(PublicRateLimitFilter.CLIENT_KEY_PROPERTY) instanceof String key
+        request.getProperty(PublicRateLimitFilter.CLIENT_IP_PROPERTY) instanceof String key
             ? key
             : null;
     if (client == null) {
