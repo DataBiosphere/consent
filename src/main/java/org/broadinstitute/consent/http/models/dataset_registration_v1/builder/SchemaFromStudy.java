@@ -37,9 +37,11 @@ import static org.broadinstitute.consent.http.models.dataset_registration_v1.bui
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.StudyAssetIdentifiers;
 import org.broadinstitute.consent.http.models.StudyAssets;
@@ -56,6 +58,11 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 public class SchemaFromStudy {
 
   private final StudyAssets studyAssets = new StudyAssets();
+  private final AssetDataUse assetDataUse;
+
+  public SchemaFromStudy(AssetDataUse assetDataUse) {
+    this.assetDataUse = assetDataUse;
+  }
 
   public DatasetRegistrationSchemaV1 build(Study study) {
     DatasetRegistrationSchemaV1 schemaV1 = new DatasetRegistrationSchemaV1();
@@ -159,14 +166,17 @@ public class SchemaFromStudy {
           AlternativeDataSharingPlanAccessManagement.fromValue(
               alternativeDataSharingPlanAccessManagementVal));
     }
+    // Each model and workspace that has a data use gets its summary, as in the index. A save of
+    // this payload drops the summary again, so only the raw data use is stored. One call enriches
+    // the assembled assets, so that each distinct data use is translated once for both the
+    // top-level lists and the assets object.
+    Map<String, Object> assets =
+        assetDataUse.withSummaries(studyAssets.assemble(study.getProperties()));
     schemaV1.setModels(
-        StudyAssetIdentifiers.strip(
-            StudyAssets.MODELS,
-            studyAssets.findAssetList(study.getProperties(), StudyAssets.MODELS)));
+        StudyAssetIdentifiers.strip(StudyAssets.MODELS, assetList(assets, StudyAssets.MODELS)));
     schemaV1.setWorkspaces(
         StudyAssetIdentifiers.strip(
-            StudyAssets.WORKSPACES,
-            studyAssets.findAssetList(study.getProperties(), StudyAssets.WORKSPACES)));
+            StudyAssets.WORKSPACES, assetList(assets, StudyAssets.WORKSPACES)));
     schemaV1.setPresentations(
         studyAssets.findAssetList(study.getProperties(), StudyAssets.PRESENTATIONS));
     schemaV1.setPublications(
@@ -182,7 +192,7 @@ public class SchemaFromStudy {
     schemaV1.setFunding(studyAssets.findAssetList(study.getProperties(), StudyAssets.FUNDING));
     // The deprecated assets object still round-trips every promoted list alongside whatever
     // unpromoted keys remain, so a client editing this payload does not lose them.
-    schemaV1.setAssets(StudyAssetIdentifiers.strip(studyAssets.assemble(study.getProperties())));
+    schemaV1.setAssets(StudyAssetIdentifiers.strip(assets));
     schemaV1.setData(findMapPropValue(study.getProperties(), data));
     schemaV1.setExternalIdentifier(findStringPropValue(study.getProperties(), externalIdentifier));
     schemaV1.setExternalIdentifierType(
@@ -192,6 +202,16 @@ public class SchemaFromStudy {
   }
 
   @Nullable
+  /**
+   * One promoted list out of an assets object that {@link StudyAssets#assemble} built. It equals
+   * {@link StudyAssets#findAssetList}: assemble puts every non-empty promoted list under its exact
+   * name, and a missing or non-list value reads as no entries.
+   */
+  @SuppressWarnings("unchecked")
+  private static List<Object> assetList(Map<String, Object> assets, String key) {
+    return assets.get(key) instanceof List<?> entries ? (List<Object>) entries : List.of();
+  }
+
   private List<String> findListStringPropValue(Set<StudyProperty> props, String key) {
     if (Objects.nonNull(props) && !props.isEmpty()) {
       return props.stream()

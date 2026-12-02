@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,6 +28,7 @@ import static org.mockito.Mockito.when;
 
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.ByteArrayInputStream;
@@ -61,6 +63,8 @@ import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
+import org.broadinstitute.consent.http.matching.TranslationUtil;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
 import org.broadinstitute.consent.http.models.DataAccessRequest;
 import org.broadinstitute.consent.http.models.DataUse;
@@ -125,6 +129,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
   @Mock private Jdbi jdbi;
 
+  @Mock private TranslationUtil translationUtil;
+
   @BeforeEach
   void initService() {
     when(jdbi.onDemand(DacDAO.class)).thenReturn(dacDAO);
@@ -134,7 +140,13 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     when(jdbi.onDemand(DatasetDAO.class)).thenReturn(datasetDAO);
     when(jdbi.onDemand(StudyDAO.class)).thenReturn(studyDAO);
     service =
-        new ElasticSearchService(jdbi, datasetServiceDAO, esClient, esConfig, ontologyService);
+        new ElasticSearchService(
+            jdbi,
+            datasetServiceDAO,
+            esClient,
+            esConfig,
+            ontologyService,
+            new AssetDataUse(translationUtil));
     service.setIndexKey("_index");
   }
 
@@ -428,6 +440,50 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     List<?> workspaces = (List<?>) term.getAssets().get("workspaces");
     assertEquals("DUOS-W-000012", ((Map<?, ?>) workspaces.get(0)).get("duosIdentifier"));
     assertFalse(((Map<?, ?>) workspaces.get(1)).containsKey("duosIdentifier"));
+  }
+
+  @Test
+  void testToStudyTermIndexesEachModelsDataUseSummaryAndKeepsTheRawDataUse() {
+    DataUseSummary summary =
+        new DataUseSummary(List.of(new DataUseTerm("HMB", "description")), List.of());
+    when(translationUtil.translateSummary(any())).thenReturn(summary);
+    Study study = new Study();
+    study.setStudyId(1);
+    study.addProperty(
+        new StudyProperty(
+            "models",
+            GsonUtil.getInstance()
+                .toJsonTree(
+                    List.of(
+                        Map.of("modelId", 3, "dataUse", Map.of("hmbResearch", true)),
+                        Map.of("modelId", 4))),
+            PropertyType.Json));
+
+    StudyTerm term = service.toStudyTerm(study);
+
+    List<?> models = (List<?>) term.getAssets().get("models");
+    Map<?, ?> withDataUse = (Map<?, ?>) models.get(0);
+    assertEquals(Map.of("hmbResearch", true), withDataUse.get("dataUse"));
+    assertSame(summary, withDataUse.get("dataUseSummary"));
+    assertEquals("DUOS-M-000003", withDataUse.get("duosIdentifier"));
+    assertFalse(((Map<?, ?>) models.get(1)).containsKey("dataUseSummary"));
+    JsonObject indexedModel =
+        GsonUtil.getInstance()
+            .toJsonTree(term)
+            .getAsJsonObject()
+            .getAsJsonObject("assets")
+            .getAsJsonArray("models")
+            .get(0)
+            .getAsJsonObject();
+    assertEquals(
+        "HMB",
+        indexedModel
+            .getAsJsonObject("dataUseSummary")
+            .getAsJsonArray("primary")
+            .get(0)
+            .getAsJsonObject()
+            .get("code")
+            .getAsString());
   }
 
   @ParameterizedTest

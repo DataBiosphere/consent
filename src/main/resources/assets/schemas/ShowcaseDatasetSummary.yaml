@@ -34,8 +34,9 @@ properties:
     type: [string, 'null']
     format: date
     description: >
-      The "new in DUOS" date: `create_date` for open and external datasets,
-      `dac_approval_date` for controlled datasets.
+      The "new in DUOS" date. On `POST /showcase/datasets`: `create_date` for open and
+      external datasets, `dac_approval_date` for controlled datasets. On
+      `POST /api/showcase/datasets`: `create_date` for every dataset.
   accessUrl:
     type: [string, 'null']
     description: The http(s) provider link of an open or external dataset; null for others.

@@ -39,8 +39,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -90,6 +92,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -1118,6 +1121,159 @@ class DatasetServiceTest extends AbstractTestHelper {
 
     assertEquals(List.of(stays), datasetService.findStudyDatasets(viewer, study));
     verify(studyDAO, never()).findStudyDetailsById(any());
+  }
+
+  /** A Researcher may request a dataset of a public study, but not one of a hidden study. */
+  @Test
+  void testFindDatasetIdsNotRequestableHidesNonPublicStudiesFromAResearcher() {
+    User researcher = new User();
+    researcher.setUserId(7);
+    researcher.setResearcherRole();
+    Study hidden = privateStudy(1, 99, Set.of(10));
+    Study shown = privateStudy(2, 99, Set.of(11));
+    shown.setPublicVisibility(true);
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(10, 11)))
+        .thenReturn(List.of(datasetInStudy(10, 1, 99), datasetInStudy(11, 2, 99)));
+    when(studyDAO.findStudyDetailsById(1)).thenReturn(hidden);
+    when(studyDAO.findStudyDetailsById(2)).thenReturn(shown);
+
+    assertEquals(
+        Set.of(10), datasetService.findDatasetIdsNotRequestable(researcher, List.of(10, 11)));
+  }
+
+  /** A study visibility of null is unset, not public, as in the Data Library. */
+  @Test
+  void testFindDatasetIdsNotRequestableTreatsUnsetVisibilityAsHidden() {
+    User researcher = new User();
+    researcher.setUserId(7);
+    Study unset = privateStudy(1, 99, Set.of(10));
+    unset.setPublicVisibility(null);
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(10)))
+        .thenReturn(List.of(datasetInStudy(10, 1, 99)));
+    when(studyDAO.findStudyDetailsById(1)).thenReturn(unset);
+
+    assertEquals(Set.of(10), datasetService.findDatasetIdsNotRequestable(researcher, List.of(10)));
+  }
+
+  /** The creator of a dataset in a hidden study may request it, as they may read it. */
+  @Test
+  void testFindDatasetIdsNotRequestableLetsTheCreatorRequestTheirDataset() {
+    User creator = new User();
+    creator.setUserId(7);
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(10)))
+        .thenReturn(List.of(datasetInStudy(10, 1, creator.getUserId())));
+
+    assertEquals(Set.of(), datasetService.findDatasetIdsNotRequestable(creator, List.of(10)));
+    verify(studyDAO, never()).findStudyDetailsById(any());
+  }
+
+  /** A data custodian of a hidden study may request its datasets. */
+  @Test
+  void testFindDatasetIdsNotRequestableLetsACustodianRequestTheStudysDatasets() {
+    User custodian = new User();
+    custodian.setUserId(7);
+    custodian.setEmail("custodian@example.org");
+    Study study = privateStudy(1, 99, Set.of(10));
+    StudyProperty custodians = new StudyProperty();
+    custodians.setKey(dataCustodianEmail);
+    custodians.setType(PropertyType.Json);
+    custodians.setValue(GsonUtil.getInstance().toJson(List.of(custodian.getEmail())));
+    study.addProperty(custodians);
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(10)))
+        .thenReturn(List.of(datasetInStudy(10, 1, 98)));
+    when(studyDAO.findStudyDetailsById(1)).thenReturn(study);
+
+    assertEquals(Set.of(), datasetService.findDatasetIdsNotRequestable(custodian, List.of(10)));
+  }
+
+  /**
+   * The roles that see each study in the Data Library may request a dataset of a hidden study. An
+   * id with no dataset is still not requestable.
+   */
+  @ParameterizedTest
+  @EnumSource(
+      value = UserRoles.class,
+      names = {"ADMIN", "CHAIRPERSON", "DATASUBMITTER", "SIGNINGOFFICIAL"})
+  void testFindDatasetIdsNotRequestableLetsLibraryRolesRequestHiddenDatasets(UserRoles role) {
+    User user = new User();
+    user.setUserId(7);
+    user.addRole(new UserRole(role.getRoleId(), role.getRoleName()));
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(10, 404)))
+        .thenReturn(List.of(datasetInStudy(10, 1, 99)));
+
+    assertEquals(Set.of(404), datasetService.findDatasetIdsNotRequestable(user, List.of(10, 404)));
+    verify(studyDAO, never()).findStudyDetailsById(any());
+  }
+
+  /** A DAC Member sees the library as a Researcher does, so the role alone grants nothing. */
+  @Test
+  void testFindDatasetIdsNotRequestableGivesADacMemberNoLibraryGrant() {
+    User member = new User();
+    member.setUserId(7);
+    member.addRole(new UserRole(UserRoles.MEMBER.getRoleId(), UserRoles.MEMBER.getRoleName()));
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(10)))
+        .thenReturn(List.of(datasetInStudy(10, 1, 99)));
+    when(studyDAO.findStudyDetailsById(1)).thenReturn(privateStudy(1, 99, Set.of(10)));
+
+    assertEquals(Set.of(10), datasetService.findDatasetIdsNotRequestable(member, List.of(10)));
+  }
+
+  @Test
+  void testFindDatasetIdsNotRequestableReportsAMissingDataset() {
+    User researcher = new User();
+    researcher.setUserId(7);
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(404))).thenReturn(List.of());
+
+    assertEquals(
+        Set.of(404), datasetService.findDatasetIdsNotRequestable(researcher, List.of(404)));
+  }
+
+  /** Two datasets of one hidden study read the study once. */
+  @Test
+  void testFindDatasetIdsNotRequestableReadsEachStudyOnce() {
+    User researcher = new User();
+    researcher.setUserId(7);
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(10, 11)))
+        .thenReturn(List.of(datasetInStudy(10, 1, 99), datasetInStudy(11, 1, 98)));
+    when(studyDAO.findStudyDetailsById(1)).thenReturn(privateStudy(1, 99, Set.of(10, 11)));
+
+    assertEquals(
+        Set.of(10, 11), datasetService.findDatasetIdsNotRequestable(researcher, List.of(10, 11)));
+    verify(studyDAO, times(1)).findStudyDetailsById(1);
+  }
+
+  /** A null id names no dataset: it is not requestable, and it does not reach the query. */
+  @Test
+  void testFindDatasetIdsNotRequestableReportsANullId() {
+    User researcher = new User();
+    researcher.setUserId(7);
+    Study shown = privateStudy(1, 99, Set.of(10));
+    shown.setPublicVisibility(true);
+    when(datasetDAO.findDatasetsByIdListWithoutFiles(Set.of(10)))
+        .thenReturn(List.of(datasetInStudy(10, 1, 99)));
+    when(studyDAO.findStudyDetailsById(1)).thenReturn(shown);
+    List<Integer> ids = new ArrayList<>();
+    ids.add(null);
+    ids.add(10);
+
+    Set<Integer> expected = new HashSet<>();
+    expected.add(null);
+    assertEquals(expected, datasetService.findDatasetIdsNotRequestable(researcher, ids));
+  }
+
+  @Test
+  void testFindDatasetIdsNotRequestableWithOnlyANullIdReadsNothing() {
+    List<Integer> ids = new ArrayList<>();
+    ids.add(null);
+
+    assertEquals(1, datasetService.findDatasetIdsNotRequestable(new User(), ids).size());
+    verifyNoInteractions(datasetDAO);
+  }
+
+  @Test
+  void testFindDatasetIdsNotRequestableWithNoIdsReadsNothing() {
+    assertEquals(Set.of(), datasetService.findDatasetIdsNotRequestable(new User(), List.of()));
+    verifyNoInteractions(datasetDAO);
   }
 
   @Test

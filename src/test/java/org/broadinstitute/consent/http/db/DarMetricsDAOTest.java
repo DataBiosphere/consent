@@ -463,8 +463,7 @@ class DarMetricsDAOTest extends DAOTestHelper {
   @Test
   void volumeExcludesDrafts() {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), SUBMITTED);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     String referenceId = UUID.randomUUID().toString();
     dataAccessRequestDAO.insertDataAccessRequest(
         collectionId, referenceId, user.getUserId(), new DataAccessRequestData(), "era");
@@ -889,8 +888,7 @@ class DarMetricsDAOTest extends DAOTestHelper {
 
   private String createDar(DataAccessRequestData data, Date submitted, Integer... datasetIds) {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + UUID.randomUUID(), user.getUserId(), submitted);
+        darCollectionDAO.insertDarCollection("DAR-" + UUID.randomUUID(), user.getUserId());
     return createDarIn(collectionId, data, submitted, datasetIds);
   }
 

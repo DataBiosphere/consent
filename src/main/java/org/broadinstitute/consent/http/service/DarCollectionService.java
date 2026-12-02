@@ -77,14 +77,17 @@ public class DarCollectionService implements ConsentLogger {
 
   public static final String CANCEL_ROLE_ERROR =
       "Only chairpersons and researchers can cancel a collection";
+  public static final String DRAFT_COLLECTION_CANCEL_ERROR =
+      "A draft collection cannot be canceled; delete the draft instead.";
   private static final String CREATE_ELECTION_ROLE_ERROR = "Only chairpersons can create elections";
   private static final String CREATE_ELECTION_DAC_ERROR =
       "User is not a chairperson for any dataset in this collection";
   private static final String DRAFT_ELECTION_ERROR =
       "Cannot open elections on a collection that has a draft.";
+  private static final String CANCELED_ELECTION_ERROR =
+      "Cannot open elections on a data access request its researcher canceled.";
   private static final String CHANGED_ELECTION_ERROR =
       "The collection changed since it was loaded. Reload it and try again.";
-  private static final String CREATE_ELECTION_DATASET_ERROR = "At least one dataset is required";
 
   private final SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
   private final DacDAO dacDAO;
@@ -100,6 +103,7 @@ public class DarCollectionService implements ConsentLogger {
   private final EmailService emailService;
   private final DACAutomationRuleService dacAutomationRuleService;
   private final OntologyService ontologyService;
+  private final DatasetService datasetService;
 
   @Inject
   public DarCollectionService(
@@ -107,7 +111,8 @@ public class DarCollectionService implements ConsentLogger {
       DarCollectionServiceDAO darCollectionServiceDAO,
       EmailService emailService,
       DACAutomationRuleService dacAutomationRuleService,
-      OntologyService ontologyService) {
+      OntologyService ontologyService,
+      DatasetService datasetService) {
     this.dacDAO = jdbi.onDemand(DacDAO.class);
     this.daaDAO = jdbi.onDemand(DaaDAO.class);
     this.darCollectionDAO = jdbi.onDemand(DarCollectionDAO.class);
@@ -121,6 +126,7 @@ public class DarCollectionService implements ConsentLogger {
     this.emailService = emailService;
     this.ontologyService = ontologyService;
     this.dacAutomationRuleService = dacAutomationRuleService;
+    this.datasetService = datasetService;
   }
 
   private void updateStatusCount(Map<String, Integer> statusCount, String status) {
@@ -705,7 +711,7 @@ public class DarCollectionService implements ConsentLogger {
       throw new NotFoundException(
           "Collection with the reference id of " + referenceId + " was not found");
     }
-    return filterCollectionVotesForUser(user, addDatasetsToCollection(collection));
+    return filterCollectionVotesForUser(user, addDatasetsToCollection(user, collection));
   }
 
   public DarCollection getByCollectionId(User user, Integer collectionId) {
@@ -714,7 +720,7 @@ public class DarCollectionService implements ConsentLogger {
       throw new NotFoundException(
           "Collection with the collection id of " + collectionId + " was not found");
     }
-    return filterCollectionVotesForUser(user, addDatasetsToCollection(collection));
+    return filterCollectionVotesForUser(user, addDatasetsToCollection(user, collection));
   }
 
   /**
@@ -741,6 +747,20 @@ public class DarCollectionService implements ConsentLogger {
                     .values()
                     .forEach(election -> election.setVotes(deIdentifyVotes(election.getVotes()))));
     return collection;
+  }
+
+  /** The ids of datasets that only drafts of the collection name and the user cannot see. */
+  private Set<Integer> draftOnlyDatasetIdsHiddenFrom(User user, DarCollection collection) {
+    Set<Integer> draftOnly = new HashSet<>();
+    Set<Integer> submitted = new HashSet<>();
+    collection
+        .getDars()
+        .values()
+        .forEach(dar -> (dar.getDraft() ? draftOnly : submitted).addAll(dar.getDatasetIds()));
+    draftOnly.removeAll(submitted);
+    return draftOnly.isEmpty()
+        ? Set.of()
+        : datasetService.findDatasetIdsNotRequestable(user, draftOnly);
   }
 
   /**
@@ -773,7 +793,7 @@ public class DarCollectionService implements ConsentLogger {
       throw new NotFoundException(
           "Collection with the collection id of " + collectionId + " was not found");
     }
-    return filterCollectionVotesForUser(user, addDatasetsToCollection(collection));
+    return filterCollectionVotesForUser(user, addDatasetsToCollection(user, collection));
   }
 
   public DarCollection getCollectionWithElectionsByCollectionIdAndDatasetIds(
@@ -785,17 +805,24 @@ public class DarCollectionService implements ConsentLogger {
       throw new NotFoundException(
           "Collection with the collection id of " + collectionId + " was not found");
     }
-    return filterCollectionVotesForUser(user, addDatasetsToCollection(collection));
+    return filterCollectionVotesForUser(user, addDatasetsToCollection(user, collection));
   }
 
   /**
    * Given a DarCollection, add its relevant datasets.
    *
+   * <p>A dataset that only drafts name is returned only when the viewer can see it in the Data
+   * Library ({@link DatasetService#findDatasetIdsNotRequestable}). A researcher chooses a draft's
+   * datasets, and a resubmitted collection's draft could otherwise name a hidden dataset and read
+   * it here. A dataset of a submitted DAR passed that check when it was submitted, and DAC
+   * reviewers need it, so it is returned as before.
+   *
+   * @param user The user reading the collection
    * @param collection The list of DarCollections to iterate over.
    * @return collection with datasets added
    */
   @VisibleForTesting
-  protected DarCollection addDatasetsToCollection(DarCollection collection) {
+  protected DarCollection addDatasetsToCollection(User user, DarCollection collection) {
     // get datasetIds from each DAR from each collection
     List<String> referenceIds = List.copyOf(collection.getDars().keySet());
     List<Integer> datasetIds =
@@ -810,10 +837,12 @@ public class DarCollectionService implements ConsentLogger {
               .distinct()
               .collect(Collectors.toMap(Dataset::getDatasetId, Function.identity()));
 
+      Set<Integer> hidden = draftOnlyDatasetIdsHiddenFrom(user, collection);
       Set<Dataset> collectionDatasets =
           collection.getDars().values().stream()
               .map(DataAccessRequest::getDatasetIds)
               .flatMap(Collection::stream)
+              .filter(id -> !hidden.contains(id))
               .map(datasetMap::get)
               .filter(Objects::nonNull) // filtering out nulls which were getting captured by map
               .collect(Collectors.toSet());
@@ -889,14 +918,31 @@ public class DarCollectionService implements ConsentLogger {
     if (!user.getUserId().equals(collection.getCreateUserId())) {
       throw new NotFoundException();
     }
+    // Read the DARs again under the collection lock: the caller's copy was read before it, and a
+    // resubmit that committed while this request waited has turned them back into drafts.
+    DarCollection locked =
+        darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId());
+    if (locked == null) {
+      throw new NotFoundException();
+    }
+    Collection<DataAccessRequest> dars = locked.getDars().values();
+    // A resubmitted collection holds only drafts, which the researcher deletes rather than cancels.
+    if (dars.stream().allMatch(DataAccessRequest::getDraft)) {
+      throw new BadRequestException(DRAFT_COLLECTION_CANCEL_ERROR);
+    }
     DarCollectionSummary summary =
         darCollectionSummaryDAO.getDarCollectionSummaryByCollectionId(
             collection.getDarCollectionId());
-    if (summary.getProgressReport()) {
+    // The summary needs dar_dataset rows, which a DAC converted to external removes from submitted
+    // DARs too. Without it, the DARs themselves say whether a progress report was submitted.
+    boolean progressReport =
+        summary != null
+            ? summary.getProgressReport()
+            : dars.stream().anyMatch(d -> !d.getDraft() && d.getParentId() != null);
+    if (progressReport) {
       throw new BadRequestException("Cannot cancel a progress report");
     }
 
-    Collection<DataAccessRequest> dars = collection.getDars().values();
     List<String> referenceIds = dars.stream().map(DataAccessRequest::getReferenceId).toList();
 
     List<Election> elections = electionDAO.findLastElectionsByReferenceIds(referenceIds);
@@ -970,6 +1016,14 @@ public class DarCollectionService implements ConsentLogger {
   public DarCollection approveDarCollection(
       User user, DarCollection collection, ContainerRequest request, SubmissionApproval approved)
       throws ConsentConflictException, BadRequestException, ForbiddenException {
+    DataAccessRequest dar = collection.getMostRecentDar();
+    if (dar == null) {
+      throw new NotFoundException(
+          "DAR Collection ID: [%s] has no data access request"
+              .formatted(collection.getDarCollectionId()));
+    }
+    // Only the request's signing official learns anything more about the collection.
+    requireSigningOfficialOf(user, dar);
     // A draft can still change, so a collection that holds one can't be approved.
     if (collection.getDars().values().stream()
         .anyMatch(d -> Objects.isNull(d.getSubmissionDate()))) {
@@ -981,7 +1035,6 @@ public class DarCollectionService implements ConsentLogger {
           "Approval of collection %s doesn't name a submission"
               .formatted(collection.getDarCollectionId()));
     }
-    DataAccessRequest dar = collection.getMostRecentDar();
     if (dar.getRequiresSOApproval()) {
       approveDataAccessRequestBySigningOfficial(user, dar, request, approved);
       return darCollectionDAO.findDARCollectionByCollectionId(dar.getCollectionId());
@@ -1001,26 +1054,26 @@ public class DarCollectionService implements ConsentLogger {
     if (!user.hasUserRole(UserRoles.CHAIRPERSON)) {
       throw new ForbiddenException(CREATE_ELECTION_ROLE_ERROR);
     }
-    // A draft isn't under review, so a collection that holds one gets no elections.
-    // A DAR loaded as a draft but submitted since is rejected too: the copy here would be stale.
-    if (collection.getDars().values().stream()
-        .anyMatch(d -> Objects.isNull(d.getSubmissionDate()))) {
-      throw new ConsentConflictException(DRAFT_ELECTION_ERROR);
-    }
     DataAccessRequest dar = collection.getMostRecentDar();
     if (Objects.isNull(dar)) {
       throw new BadRequestException(
           "DAR Collection ID: [%s] does not have any associated DAR ids"
               .formatted(collection.getDarCollectionId()));
     }
+    // No chair governs a DAR without datasets, so it gets the same 403 as another DAC's chair.
     List<Integer> darDatasetIds = dar.getDatasetIds();
-    if (darDatasetIds.isEmpty()) {
-      throw new BadRequestException(CREATE_ELECTION_DATASET_ERROR);
-    }
     Set<Integer> governedDatasetIds =
         Set.copyOf(getDatasetIdsForUserAndRoleId(user, UserRoles.CHAIRPERSON.getRoleId()));
     if (darDatasetIds.stream().noneMatch(governedDatasetIds::contains)) {
       throw new ForbiddenException(CREATE_ELECTION_DAC_ERROR);
+    }
+    // Checked only after the chair is known to govern the collection, so no other chair learns
+    // that it holds a draft. A draft isn't under review, so a collection that holds one gets no
+    // elections. A DAR loaded as a draft but submitted since is rejected too: the copy here
+    // would be stale.
+    if (collection.getDars().values().stream()
+        .anyMatch(d -> Objects.isNull(d.getSubmissionDate()))) {
+      throw new ConsentConflictException(DRAFT_ELECTION_ERROR);
     }
     return dar;
   }
@@ -1037,15 +1090,20 @@ public class DarCollectionService implements ConsentLogger {
   public DarCollection createElectionsForDarCollection(User user, DarCollection collection)
       throws BadRequestException, ForbiddenException, ConsentConflictException {
     DataAccessRequest dar = validateElectionCreation(user, collection);
+    // After the role and DAC checks, so only a chair who governs the DAR learns it was canceled.
+    // The check under the lock below catches a cancel that committed after the load.
+    if (DataAccessRequest.isCanceled(dar)) {
+      throw new ConsentConflictException(CANCELED_ELECTION_ERROR);
+    }
     if ((!dar.getRequiresSOApproval() || dar.getApprovingSigningOfficialUserId() != null)) {
       try {
         List<String> createdElectionReferenceIds =
             dataAccessRequestDAO.inTransaction(
                 dao -> {
                   CollectionLocks.lockOpenCollection(dao, collection.getDarCollectionId());
-                  // Resubmit takes the same lock, so this sees a resubmit (and any submit after
-                  // it) that committed after the collection was loaded.
-                  if (!dao.isSubmittedAt(dar.getReferenceId(), dar.getSubmissionDate())) {
+                  // Resubmit and cancel take the same lock, so this sees a resubmit (and any
+                  // submit after it) or a cancel that committed after the collection was loaded.
+                  if (!dao.isUnderReviewAt(dar.getReferenceId(), dar.getSubmissionDate())) {
                     throw new ConsentConflictException(CHANGED_ELECTION_ERROR);
                   }
                   return collectionServiceDAO.createElectionsForDarByUser(user, dar);
@@ -1108,11 +1166,12 @@ public class DarCollectionService implements ConsentLogger {
     dataAccessRequestDAO.inTransaction(
         dao -> {
           CollectionLocks.lockOpenCollection(dao, collectionId);
-          // The DAR was read before the lock. If it is no longer submitted, it gets no elections.
+          // The DAR was read before the lock. If it is no longer submitted, or was canceled, it
+          // gets no elections.
           DataAccessRequest latestDar = context.latestDar();
-          if (!dao.isSubmittedAt(latestDar.getReferenceId(), latestDar.getSubmissionDate())) {
+          if (!dao.isUnderReviewAt(latestDar.getReferenceId(), latestDar.getSubmissionDate())) {
             logWarn(
-                "Skipping elections for DAR %s: no longer submitted"
+                "Skipping elections for DAR %s: no longer submitted, or canceled"
                     .formatted(latestDar.getReferenceId()));
             return null;
           }
@@ -1681,18 +1740,23 @@ public class DarCollectionService implements ConsentLogger {
         && locked.getSubmissionDate().getTime() == loaded.getSubmissionDate().getTime();
   }
 
-  private void validateSigningOfficialApproval(User signingOfficial, DataAccessRequest dar) {
+  /** Rejects a user who isn't the request's signing official, before any check on its state. */
+  private void requireSigningOfficialOf(User signingOfficial, DataAccessRequest dar) {
     if (dar.getData() == null) {
       throw new ConsentConflictException(
           ("This data access request does not support this operation"));
     }
     String darSigningOfficialEmail = dar.data.getSigningOfficialEmail();
-    if (dar.getApprovingSigningOfficialUserId() != null) {
-      throw new BadRequestException("This data access request has already been approved");
-    }
     if (signingOfficial.getEmail() == null
         || !signingOfficial.getEmail().equalsIgnoreCase(darSigningOfficialEmail)) {
       throw new ForbiddenException("You are not the Signing Official for this request.");
+    }
+  }
+
+  private void validateSigningOfficialApproval(User signingOfficial, DataAccessRequest dar) {
+    requireSigningOfficialOf(signingOfficial, dar);
+    if (dar.getApprovingSigningOfficialUserId() != null) {
+      throw new BadRequestException("This data access request has already been approved");
     }
     // A draft can still change, so an approval would not apply to what gets submitted.
     if (dar.getSubmissionDate() == null) {

@@ -19,7 +19,10 @@ get:
           schema:
             $ref: '../schemas/DarCollection.yaml'
     404:
-      description: Not Found
+      description: >-
+        Not Found. Also returned to a DAC Member or Chairperson when the collection has no
+        dataset of their DAC, including when its only dataset of their DAC is named by
+        drafts alone and they cannot see it in the Data Library.
 
     429:
       description: Too Many Requests - rate limit exceeded

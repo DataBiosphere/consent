@@ -4,11 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
 import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.models.ShowcaseDatasetSummary;
 import org.broadinstitute.consent.http.models.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,7 +59,7 @@ class ShowcaseCatalogQueriesDAOTest extends DAOTestHelper {
     approvedDataset(null, dacX);
 
     assertEquals(
-        List.of(eligible), datasetDAO.findShowcaseNewestAliases(false, null, List.of(), 1));
+        List.of(eligible), datasetDAO.findShowcaseNewestAliases(false, null, List.of(), 1, false));
   }
 
   @Test
@@ -108,6 +110,70 @@ class ShowcaseCatalogQueriesDAOTest extends DAOTestHelper {
     assertEquals(List.of(loose, legacy), newest(true, null));
   }
 
+  /**
+   * The authenticated route dates every dataset by its creation: a controlled dataset ranks by its
+   * create date, and an approved one with no approval date enters the ranking. Eligibility still
+   * needs the approval. The anonymous date, for contrast, ranks by approval.
+   */
+  @Test
+  void testDatedByCreationRanksEveryDatasetByCreation() {
+    Integer controlled = approvedDataset("2026-10-05T12:00:00Z", "2026-09-01 12:00:00", dacX);
+    Integer open = dataset("open", "2026-10-03T12:00:00Z", null);
+    Integer legacy = approvedDataset("2026-10-01T12:00:00Z", null, dacX);
+    dataset("controlled", "2026-10-09T12:00:00Z", dacX);
+
+    assertEquals(
+        List.of(controlled, open, legacy),
+        datasetDAO.findShowcaseNewestAliases(false, null, null, 12, true));
+    assertEquals(
+        List.of(open, controlled),
+        datasetDAO.findShowcaseNewestAliases(false, null, null, 12, false));
+  }
+
+  /** The switch changes only the date: the open-access filter and the DAC scope still apply. */
+  @Test
+  void testDatedByCreationKeepsTheFilters() {
+    Integer controlledInX = approvedDataset("2026-10-05T12:00:00Z", "2026-09-01 12:00:00", dacX);
+    approvedDataset("2026-10-07T12:00:00Z", "2026-09-02 12:00:00", dacY);
+    Integer openInX = dataset("open", "2026-10-03T12:00:00Z", dacX);
+    Integer open = dataset("open", "2026-10-04T12:00:00Z", null);
+
+    assertEquals(
+        List.of(open, openInX), datasetDAO.findShowcaseNewestAliases(true, null, null, 12, true));
+    assertEquals(
+        List.of(controlledInX, openInX),
+        datasetDAO.findShowcaseNewestAliases(false, List.of("Example DAC X"), null, 12, true));
+  }
+
+  /** The summary date follows the same switch as the ranking, and eligibility does not change. */
+  @Test
+  void testDatedByCreationDatesTheSummaryByCreation() {
+    Integer controlled = approvedDataset("2026-10-05T12:00:00Z", "2026-09-01 12:00:00", dacX);
+    Integer legacy = approvedDataset("2026-10-01T12:00:00Z", null, dacX);
+    Integer open = dataset("open", "2026-10-03T12:00:00Z", null);
+    // Not eligible: an unapproved controlled dataset and an open one in a private study.
+    Integer unapproved = dataset("controlled", "2026-10-09T12:00:00Z", dacX);
+    Integer hidden = dataset(privateStudyId, "open", "2026-10-09T12:00:00Z", null);
+    List<Integer> aliases = List.of(controlled, legacy, open, unapproved, hidden);
+
+    assertEquals(
+        List.of(controlled, legacy, open),
+        datasetDAO.findShowcaseSummaries(aliases, true).stream()
+            .map(summary -> Dataset.parseIdentifierToAlias(summary.identifier()))
+            .toList());
+
+    assertEquals(
+        List.of("2026-10-05", "2026-10-01", "2026-10-03"),
+        datasetDAO.findShowcaseSummaries(aliases, true).stream()
+            .map(ShowcaseDatasetSummary::availableDate)
+            .toList());
+    assertEquals(
+        Arrays.asList("2026-09-01", null, "2026-10-03"),
+        datasetDAO.findShowcaseSummaries(aliases, false).stream()
+            .map(ShowcaseDatasetSummary::availableDate)
+            .toList());
+  }
+
   @Test
   void testExclusionsAndLimit() {
     Integer oldest = dataset("open", "2026-09-01T12:00:00Z", null);
@@ -116,12 +182,13 @@ class ShowcaseCatalogQueriesDAOTest extends DAOTestHelper {
 
     assertEquals(
         List.of(newest, oldest),
-        datasetDAO.findShowcaseNewestAliases(false, null, List.of(middle), 12));
+        datasetDAO.findShowcaseNewestAliases(false, null, List.of(middle), 12, false));
     assertEquals(
         List.of(newest, middle, oldest),
-        datasetDAO.findShowcaseNewestAliases(false, null, null, 12));
-    assertEquals(List.of(newest), datasetDAO.findShowcaseNewestAliases(false, null, List.of(), 1));
-    assertEquals(List.of(), datasetDAO.findShowcaseNewestAliases(false, null, List.of(), 0));
+        datasetDAO.findShowcaseNewestAliases(false, null, null, 12, false));
+    assertEquals(
+        List.of(newest), datasetDAO.findShowcaseNewestAliases(false, null, List.of(), 1, false));
+    assertEquals(List.of(), datasetDAO.findShowcaseNewestAliases(false, null, List.of(), 0, false));
   }
 
   @Test
@@ -133,7 +200,7 @@ class ShowcaseCatalogQueriesDAOTest extends DAOTestHelper {
     assertEquals(
         List.of(kept),
         datasetDAO.findShowcaseNewestAliases(
-            false, List.of("Example DAC X"), List.of(excluded), 12));
+            false, List.of("Example DAC X"), List.of(excluded), 12, false));
   }
 
   /** Pages are in alias order, start after the given alias, and skip ineligible datasets. */
@@ -162,7 +229,7 @@ class ShowcaseCatalogQueriesDAOTest extends DAOTestHelper {
   }
 
   private List<Integer> newest(boolean openAccessOnly, List<String> dacNames) {
-    return datasetDAO.findShowcaseNewestAliases(openAccessOnly, dacNames, List.of(), 12);
+    return datasetDAO.findShowcaseNewestAliases(openAccessOnly, dacNames, List.of(), 12, false);
   }
 
   private Integer dataset(String access, String created, Integer dacId) {
@@ -192,7 +259,11 @@ class ShowcaseCatalogQueriesDAOTest extends DAOTestHelper {
 
   /** A DAC-approved controlled dataset; a null date leaves it with no "new in DUOS" date. */
   private Integer approvedDataset(String approvalDate, Integer dacId) {
-    Integer alias = dataset("controlled", "2020-01-01T12:00:00Z", dacId);
+    return approvedDataset("2020-01-01T12:00:00Z", approvalDate, dacId);
+  }
+
+  private Integer approvedDataset(String created, String approvalDate, Integer dacId) {
+    Integer alias = dataset("controlled", created, dacId);
     jdbi.useHandle(
         handle ->
             handle.execute(

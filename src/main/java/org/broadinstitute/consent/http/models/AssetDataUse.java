@@ -7,20 +7,28 @@ import com.google.gson.JsonParseException;
 import jakarta.ws.rs.BadRequestException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup.AccessManagement;
 import org.broadinstitute.consent.http.models.datause.DataUsePrimaryValidator;
+import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
+import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 
 /**
  * Data use and access management on study asset entries. Each entry is a client-supplied map, so
  * only these keys are read; every other key is kept exactly as sent.
+ *
+ * <p>The static methods are the write side: they validate and strip what a client sends. An
+ * instance is the read side: it adds the {@code dataUseSummary} that is derived from each stored
+ * {@code dataUse}, as a dataset's summary is derived from its data use.
  */
-public final class AssetDataUse {
+public final class AssetDataUse implements ConsentLogger {
 
   public static final String DATA_USE = "dataUse";
   public static final String ACCESS_MANAGEMENT = "accessManagement";
@@ -34,7 +42,72 @@ public final class AssetDataUse {
           .map(AccessManagement::value)
           .collect(Collectors.joining(", "));
 
-  private AssetDataUse() {}
+  private final TranslationUtil translator;
+
+  public AssetDataUse(TranslationUtil translator) {
+    this.translator = translator;
+  }
+
+  /**
+   * An assets object, as {@link StudyAssets#assemble} builds it, with a fresh summary on each model
+   * and workspace entry. Identical data use across both lists is translated once.
+   */
+  public Map<String, Object> withSummaries(Map<String, Object> assetsByType) {
+    Map<JsonElement, DataUseSummary> summaries = new HashMap<>();
+    Map<String, Object> assets = new LinkedHashMap<>(assetsByType);
+    for (String key : ASSET_KEYS) {
+      if (assets.get(key) instanceof List<?> entries) {
+        assets.put(key, withSummaries(key, entries, summaries));
+      }
+    }
+    return assets;
+  }
+
+  /**
+   * One asset list with a fresh summary on each entry that has a {@code dataUse}. A stored summary
+   * is always replaced or removed. An entry with no {@code dataUse} and no stored summary, a
+   * non-map entry, and the list of any other asset type are returned as they are. A {@code dataUse}
+   * that does not read back exactly gets no summary, with a warning. A null list stays null.
+   */
+  public List<Object> withSummaries(String assetKey, List<Object> entries) {
+    if (entries == null || !ASSET_KEYS.contains(assetKey)) {
+      return entries;
+    }
+    return withSummaries(assetKey, entries, new HashMap<>());
+  }
+
+  private List<Object> withSummaries(
+      String assetKey, List<?> entries, Map<JsonElement, DataUseSummary> summaries) {
+    List<Object> enriched = new ArrayList<>(entries.size());
+    for (int i = 0; i < entries.size(); i++) {
+      Object entry = entries.get(i);
+      enriched.add(
+          entry instanceof Map<?, ?> map
+              ? withSummary("%s[%d]".formatted(assetKey, i), map, summaries)
+              : entry);
+    }
+    return enriched;
+  }
+
+  private Object withSummary(
+      String location, Map<?, ?> entry, Map<JsonElement, DataUseSummary> summaries) {
+    Object rawDataUse = entry.get(DATA_USE);
+    if (rawDataUse == null) {
+      return withoutSummary(entry);
+    }
+    ReadDataUse dataUse = readDataUse(rawDataUse);
+    if (dataUse.problem() != null) {
+      logWarn("No data use summary for %s: %s".formatted(location, dataUse.problem()));
+      return withoutSummary(entry);
+    }
+    JsonElement memoKey = GsonUtil.getInstance().toJsonTree(rawDataUse);
+    DataUseSummary summary =
+        summaries.computeIfAbsent(memoKey, key -> translator.translateSummary(dataUse.value()));
+    Map<Object, Object> copy = new LinkedHashMap<>(entry);
+    copy.remove(DATA_USE_SUMMARY);
+    copy.put(DATA_USE_SUMMARY, summary);
+    return copy;
+  }
 
   /**
    * One message per invalid field of one asset list, prefixed with its location. Never throws.
@@ -136,6 +209,18 @@ public final class AssetDataUse {
     }
     Gson gson = GsonUtil.getInstance();
     JsonObject sent = gson.toJsonTree(raw).getAsJsonObject();
+    // Gson keeps a null list element, but the ontology lookup fails on one and drops every
+    // disease restriction, so the summary would silently lose valid terms.
+    List<String> withNullElements =
+        sent.keySet().stream()
+            .filter(key -> sent.get(key).isJsonArray())
+            .filter(
+                key -> sent.getAsJsonArray(key).asList().stream().anyMatch(JsonElement::isJsonNull))
+            .toList();
+    if (!withNullElements.isEmpty()) {
+      return new ReadDataUse(
+          null, "null list elements in fields " + String.join(", ", withNullElements));
+    }
     try {
       DataUse dataUse = gson.fromJson(sent, DataUse.class);
       if (sent.equals(gson.toJsonTree(dataUse))) {

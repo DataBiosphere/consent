@@ -56,6 +56,7 @@ import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.AssetCatalogEntry;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
 import org.broadinstitute.consent.http.models.DataUse;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
@@ -1936,7 +1937,10 @@ class DatasetServiceDAOTest extends DAOTestHelper {
 
     Study reloaded = studyDAO.findStudyById(study.getStudyId());
     assertNull(reloaded.getPiInstitution());
-    assertNull(new SchemaFromStudy().build(reloaded).getPiInstitution());
+    assertNull(
+        new SchemaFromStudy(new AssetDataUse(new TranslationUtil(jdbi)))
+            .build(reloaded)
+            .getPiInstitution());
 
     // Third leg: pushing that registration payload back through an update must not restore the
     // institution. This is the leg that made the old behaviour a P1 - the clear looked applied
@@ -1950,7 +1954,9 @@ class DatasetServiceDAOTest extends DAOTestHelper {
             reloaded.getPiName(),
             reloaded.getPiEmail(),
             new DatasetServiceDAO.StudyPiDetails(
-                new SchemaFromStudy().build(reloaded).getPiInstitution(),
+                new SchemaFromStudy(new AssetDataUse(new TranslationUtil(jdbi)))
+                    .build(reloaded)
+                    .getPiInstitution(),
                 reloaded.getPiOrcid(),
                 reloaded.getPiLinkedinUrl(),
                 reloaded.getPiWebsiteUrl()),
@@ -2078,7 +2084,11 @@ class DatasetServiceDAOTest extends DAOTestHelper {
     // The registration GET reports the patched institution, not the stale property.
     Study reloaded = studyDAO.findStudyById(study.getStudyId());
     assertEquals(patchedInstitutionId, reloaded.getPiInstitution().getId());
-    assertEquals(patchedInstitutionId, new SchemaFromStudy().build(reloaded).getPiInstitution());
+    assertEquals(
+        patchedInstitutionId,
+        new SchemaFromStudy(new AssetDataUse(new TranslationUtil(jdbi)))
+            .build(reloaded)
+            .getPiInstitution());
 
     // ...so pushing that payload back through an update leaves the column where PATCH put it.
     StudyUpdate update =
@@ -2090,7 +2100,9 @@ class DatasetServiceDAOTest extends DAOTestHelper {
             reloaded.getPiName(),
             reloaded.getPiEmail(),
             new DatasetServiceDAO.StudyPiDetails(
-                new SchemaFromStudy().build(reloaded).getPiInstitution(),
+                new SchemaFromStudy(new AssetDataUse(new TranslationUtil(jdbi)))
+                    .build(reloaded)
+                    .getPiInstitution(),
                 reloaded.getPiOrcid(),
                 reloaded.getPiLinkedinUrl(),
                 reloaded.getPiWebsiteUrl()),

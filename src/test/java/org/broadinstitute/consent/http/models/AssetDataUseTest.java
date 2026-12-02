@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -164,6 +165,23 @@ class AssetDataUseTest {
         AssetDataUse.violations(StudyAssets.MODELS, List.of(Map.of("dataUse", dataUse)), List.of());
 
     assertTrue(violations.isEmpty());
+  }
+
+  /** The ontology lookup fails on a null ID and drops every disease restriction. */
+  @Test
+  void testNullListElementIsReported() {
+    List<Object> diseases = new ArrayList<>();
+    diseases.add("DOID_0000001");
+    diseases.add(null);
+
+    List<String> violations =
+        AssetDataUse.violations(
+            StudyAssets.MODELS,
+            List.of(Map.of("dataUse", Map.of("diseaseRestrictions", diseases))),
+            List.of());
+
+    assertEquals(
+        List.of("models[0].dataUse: null list elements in fields diseaseRestrictions"), violations);
   }
 
   @Test

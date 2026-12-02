@@ -217,8 +217,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
   void testCreate() {
     User user = createUserWithInstitution();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     Dataset d1 = createDARDAOTestDataset();
     Dataset d2 = createDARDAOTestDataset();
@@ -531,7 +530,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
   protected DataAccessRequest createDAR(
       User user, Dataset dataset, String darCode, Timestamp submissionDate) {
     var now = new Timestamp(new Date().getTime());
-    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId(), now);
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     DataAccessRequest testDar = new DataAccessRequest();
     testDar.setCollectionId(collectionId);
     testDar.setReferenceId(UUID.randomUUID().toString());
@@ -772,13 +771,34 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
     assertTrue(approvedDatasetIds.contains(dataset1.getDatasetId()));
   }
 
+  // A canceled DAR's approval doesn't count, even when elections were opened after the cancel.
+  @Test
+  void testFindDatasetApprovalsByDar_ExcludesCanceled() {
+    Dataset dataset = createDARDAOTestDataset();
+    User user = createUserWithInstitution();
+    DataAccessRequest dar = createDAR(user, dataset, uniqueDarCode());
+    Election election = createDataAccessElection(dar.getReferenceId(), dataset.getDatasetId());
+    Vote vote = createFinalVote(dataset.getCreateUserId(), election.getElectionId());
+    Date now = new Date();
+    updateVote(true, "", now, vote.getVoteId(), false, election.getElectionId(), now, false);
+    assertEquals(
+        Set.of(dataset.getDatasetId()),
+        dataAccessRequestDAO.findDatasetApprovalsByDar(dar.getReferenceId()));
+
+    assertFalse(dataAccessRequestDAO.isCanceled(dar.getReferenceId()));
+
+    dataAccessRequestDAO.cancelByReferenceIds(List.of(dar.getReferenceId()));
+
+    assertTrue(dataAccessRequestDAO.isCanceled(dar.getReferenceId()));
+    assertTrue(dataAccessRequestDAO.findDatasetApprovalsByDar(dar.getReferenceId()).isEmpty());
+  }
+
   @Test
   void testFindDatasetApprovalsByDAR_ExcludeCloseouts() {
     // Create a dar collection
     User user = createUserWithInstitution();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
 
     // Create an approved DAR on a dataset
     Dataset dataset = createDataset();
@@ -1105,8 +1125,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
     // Create a dar collection
     User user = createUserWithInstitution();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
 
     // Create an approved DAR on a dataset
     Dataset dataset = createDataset();
@@ -1154,7 +1173,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
 
     // Approved collection: an approved DAR, a progress report on it, and a closeout supplement
     Integer approvedCollectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
 
     // Create an approved DAR on a dataset
     DataAccessRequest approvedDAR = createDataAccessRequest(user.getUserId(), approvedCollectionId);
@@ -1194,7 +1213,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
 
     // Expired collection: an approved DAR submitted two years ago, still included in metrics
     Integer expiredCollectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     String expiredReferenceId = UUID.randomUUID().toString();
     Timestamp expiredSubmissionDate = Timestamp.from(Instant.now().minus(730, ChronoUnit.DAYS));
     dataAccessRequestDAO.insertDataAccessRequest(
@@ -1270,8 +1289,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
     User user = createUserWithInstitution();
     Date now = new Date();
 
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
 
     // Earlier DAR linked to the queried dataset and approved — this qualifies the collection
     DataAccessRequest approvedDAR =
@@ -1302,6 +1320,41 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
     assertNotNull(summaries.getFirst().institutionName());
   }
 
+  // A canceled DAR's approval counts in none of the approval queries, metrics included.
+  @Test
+  void testApprovalQueriesExcludeACanceledDar() {
+    User user = createUserWithInstitution();
+    Integer studyId = createStudy(user);
+    Dataset dataset = createStudyDataset(studyId);
+    DataAccessRequest dar = createDAR(user, dataset, uniqueDarCode());
+    Election election = createDataAccessElection(dar.getReferenceId(), dataset.getDatasetId());
+    Vote vote = createFinalVote(dataset.getCreateUserId(), election.getElectionId());
+    Date now = new Date();
+    updateVote(true, "", now, vote.getVoteId(), false, election.getElectionId(), now, false);
+    assertEquals(
+        1, dataAccessRequestDAO.findApprovedDARsByDatasetId(dataset.getDatasetId()).size());
+    assertEquals(
+        1,
+        dataAccessRequestDAO
+            .findSummaryMetricApprovedDARsByDatasetIdIncludesExpired(dataset.getDatasetId())
+            .size());
+    assertEquals(
+        1,
+        dataAccessRequestDAO.findSummaryMetricApprovedDARsByStudyIdIncludesExpired(studyId).size());
+
+    dataAccessRequestDAO.cancelByReferenceIds(List.of(dar.getReferenceId()));
+
+    assertTrue(dataAccessRequestDAO.findApprovedDARsByDatasetId(dataset.getDatasetId()).isEmpty());
+    assertTrue(
+        dataAccessRequestDAO
+            .findSummaryMetricApprovedDARsByDatasetIdIncludesExpired(dataset.getDatasetId())
+            .isEmpty());
+    assertTrue(
+        dataAccessRequestDAO
+            .findSummaryMetricApprovedDARsByStudyIdIncludesExpired(studyId)
+            .isEmpty());
+  }
+
   /** The submitter's institution comes through on the study route; their name does not. */
   @Test
   void testFindSummaryMetricApprovedDARsCarriesTheSubmittersInstitution() {
@@ -1319,8 +1372,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
             user.getUserId(),
             UUID.randomUUID());
     datasetDAO.updateStudyId(dataset.getDatasetId(), studyId);
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
 
     String referenceId = UUID.randomUUID().toString();
     DataAccessRequestData data = new DataAccessRequestData();
@@ -2398,8 +2450,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
 
   private void approveDarForDataset(User user, Dataset dataset, Date now) {
     Integer collectionId =
-        darCollectionDAO.insertDarCollection(
-            "DAR-" + randomAlphabetic(10), user.getUserId(), new Date());
+        darCollectionDAO.insertDarCollection("DAR-" + randomAlphabetic(10), user.getUserId());
     DataAccessRequest dar = createDataAccessRequest(collectionId, user.getUserId(), now);
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), dataset.getDatasetId());
     Election election = createDataAccessElection(dar.getReferenceId(), dataset.getDatasetId());
@@ -2422,8 +2473,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
             user.getUserId(),
             UUID.randomUUID());
     datasetDAO.updateStudyId(dataset.getDatasetId(), studyId);
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
 
     // The originating DAR has no parent, so it is never a progress report
     DataAccessRequest parentDar = createDataAccessRequest(user.getUserId(), collectionId);
@@ -3149,7 +3199,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
     setDarSubmissionDate(draftReferenceId, null);
 
     assertTrue(
-        dataAccessRequestDAO.isSubmittedAt(stored.getReferenceId(), stored.getSubmissionDate()));
+        dataAccessRequestDAO.isUnderReviewAt(stored.getReferenceId(), stored.getSubmissionDate()));
     // The chair's copy comes from the collection query.
     DataAccessRequest fromCollection =
         darCollectionDAO
@@ -3157,13 +3207,13 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
             .getDars()
             .get(stored.getReferenceId());
     assertTrue(
-        dataAccessRequestDAO.isSubmittedAt(
+        dataAccessRequestDAO.isUnderReviewAt(
             fromCollection.getReferenceId(), fromCollection.getSubmissionDate()));
     // Submitted again since it was read: a different submission date.
     assertFalse(
-        dataAccessRequestDAO.isSubmittedAt(
+        dataAccessRequestDAO.isUnderReviewAt(
             stored.getReferenceId(), new Date(stored.getSubmissionDate().getTime() + 60_000)));
-    assertFalse(dataAccessRequestDAO.isSubmittedAt(draftReferenceId, new Date()));
+    assertFalse(dataAccessRequestDAO.isUnderReviewAt(draftReferenceId, new Date()));
 
     // Progress reports store now(), with microseconds. A caller's copy keeps milliseconds.
     jdbi.useHandle(
@@ -3175,15 +3225,23 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
     DataAccessRequest micro = dataAccessRequestDAO.findByReferenceId(stored.getReferenceId());
     assertEquals(123_456_000, micro.getSubmissionDate().getNanos());
     assertTrue(
-        dataAccessRequestDAO.isSubmittedAt(micro.getReferenceId(), micro.getSubmissionDate()));
+        dataAccessRequestDAO.isUnderReviewAt(micro.getReferenceId(), micro.getSubmissionDate()));
     assertTrue(
-        dataAccessRequestDAO.isSubmittedAt(
+        dataAccessRequestDAO.isUnderReviewAt(
             micro.getReferenceId(), new Date(micro.getSubmissionDate().getTime())));
     assertFalse(
-        dataAccessRequestDAO.isSubmittedAt(
+        dataAccessRequestDAO.isUnderReviewAt(
             micro.getReferenceId(), new Date(micro.getSubmissionDate().getTime() + 1)));
-    assertFalse(dataAccessRequestDAO.isSubmittedAt("no-such-reference-id", new Date()));
-    assertFalse(dataAccessRequestDAO.isSubmittedAt(draftReferenceId, null));
+    assertFalse(dataAccessRequestDAO.isUnderReviewAt("no-such-reference-id", new Date()));
+    assertFalse(dataAccessRequestDAO.isUnderReviewAt(draftReferenceId, null));
+
+    // Canceled by its researcher: no longer under review, whatever the date.
+    List<String> referenceIds = List.of(micro.getReferenceId(), draftReferenceId);
+    assertFalse(dataAccessRequestDAO.hasCanceledForReferenceIds(referenceIds));
+    dataAccessRequestDAO.cancelByReferenceIds(List.of(micro.getReferenceId()));
+    assertFalse(
+        dataAccessRequestDAO.isUnderReviewAt(micro.getReferenceId(), micro.getSubmissionDate()));
+    assertTrue(dataAccessRequestDAO.hasCanceledForReferenceIds(referenceIds));
   }
 
   /** Archives the pair's elections and opens a new one with no vote cast, as a reopen does. */
@@ -3223,14 +3281,13 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
 
   private Integer createDarCollection(Integer createUserId) {
     String darCode = randomAlphabetic(20);
-    return darCollectionDAO.insertDarCollection(darCode, createUserId, new Date());
+    return darCollectionDAO.insertDarCollection(darCode, createUserId);
   }
 
   private DarCollection createDarCollection() {
     User user = createUserWithInstitution();
     String darCode = uniqueDarCode();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(darCode, user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(darCode, user.getUserId());
     Dataset dataset = createDataset();
     DataAccessRequest dar = createDataAccessRequest(user.getUserId(), collectionId);
     dataAccessRequestDAO.insertDARDatasetRelation(dar.getReferenceId(), dataset.getDatasetId());
@@ -3309,8 +3366,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
   @Test
   void testFindByReferenceIdKeepsQuotedFreeText() {
     User user = createUserWithInstitution();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     String referenceId = insertDarWithQuotedFreeText(collectionId, user.getUserId());
 
     DataAccessRequest found = dataAccessRequestDAO.findByReferenceId(referenceId);
@@ -3323,8 +3379,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
   @Test
   void testFindByReferenceIdsKeepsQuotedFreeText() {
     User user = createUserWithInstitution();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     String referenceId = insertDarWithQuotedFreeText(collectionId, user.getUserId());
 
     List<DataAccessRequest> found = dataAccessRequestDAO.findByReferenceIds(List.of(referenceId));
@@ -3337,8 +3392,7 @@ class DataAccessRequestDAOTest extends DAOTestHelper {
   @Test
   void testFindDARCollectionByCollectionIdKeepsQuotedFreeText() {
     User user = createUserWithInstitution();
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId(), new Date());
+    Integer collectionId = darCollectionDAO.insertDarCollection(uniqueDarCode(), user.getUserId());
     String referenceId = insertDarWithQuotedFreeText(collectionId, user.getUserId());
 
     DarCollection collection = darCollectionDAO.findDARCollectionByCollectionId(collectionId);

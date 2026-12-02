@@ -47,7 +47,8 @@ class SigningOfficialApprovalLockTest extends DAOTestHelper {
             new DarCollectionServiceDAO(jdbi),
             mock(EmailService.class),
             mock(DACAutomationRuleService.class),
-            mock(OntologyService.class));
+            mock(OntologyService.class),
+            mock(DatasetService.class));
   }
 
   @AfterEach
