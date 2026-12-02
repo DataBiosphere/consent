@@ -187,6 +187,14 @@ class TypedSearchResponseTest {
         Arguments.of(REQUEST, page("1", rows("{'datasetId':1}"), noFacets), "dataUse is always"),
         Arguments.of(
             REQUEST,
+            page("1", rows(row("'accessManagement':'unknown'")), noFacets),
+            "accessManagement must be one of"),
+        Arguments.of(
+            REQUEST,
+            page("1", rows(row("'accessManagement':true")), noFacets),
+            "accessManagement must be one of"),
+        Arguments.of(
+            REQUEST,
             page("1", rows(ROW.replace("'secondary':[]", "'secondary':[],'extra':1")), noFacets),
             "dataUse is always"),
         Arguments.of(REQUEST, page("0", "[]", null), "body.facets must have one entry"),
