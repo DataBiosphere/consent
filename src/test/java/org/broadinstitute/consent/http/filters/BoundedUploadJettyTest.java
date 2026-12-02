@@ -198,9 +198,9 @@ class BoundedUploadJettyTest {
         response.body());
   }
 
-  // A JSON body past its limit, sent chunked, is a 413 from the bounded stream: not the 400 or 500
-  // a
-  // JSON read cut short would give. How much of it is read is pinned by BoundedEntityStreamTest.
+  // A JSON body past its limit, sent chunked, is a 413 from the bounded stream, not the 400 or 500
+  // that a JSON read cut short would give. How much of it is read is pinned by
+  // BoundedEntityStreamTest.
   @Test
   void testAJsonBodySentChunkedPastTheLimitIsRefused() throws Exception {
     HttpResponse<String> response =

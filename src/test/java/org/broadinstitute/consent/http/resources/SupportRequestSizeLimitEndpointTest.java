@@ -110,6 +110,17 @@ class SupportRequestSizeLimitEndpointTest {
     verify(SUPPORT_SERVICE, never()).submitTicket(any(), any());
   }
 
+  // The limit counts bytes, not characters: 40,000 characters, most of them two bytes in UTF-8.
+  @ParameterizedTest
+  @ValueSource(strings = {"support/request", "api/support/request"})
+  void testTheLimitCountsBytes(String path) throws Exception {
+    String body = request(40_000).replace('x', 'é');
+    try (Response response = post(path, body, null)) {
+      assertEquals(TOO_LARGE, response.readEntity(Error.class));
+    }
+    verify(SUPPORT_SERVICE, never()).submitTicket(any(), any());
+  }
+
   /** A valid support request of exactly {@code bytes} bytes, padded in its description. */
   private static String request(int bytes) {
     String template =
