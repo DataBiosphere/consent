@@ -40,6 +40,7 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.ssl.TlsSocketStrategy;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.broadinstitute.consent.http.configurations.ServicesConfiguration;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
@@ -74,6 +75,14 @@ public class HttpClientUtil implements ConsentLogger {
   private final ScheduledExecutorService timeoutExecutor;
 
   public HttpClientUtil(ServicesConfiguration configuration) {
+    this(configuration, null);
+  }
+
+  /**
+   * With the TLS the deadline client uses: null for Apache's default, or a test's, to reach a
+   * server with its own certificate.
+   */
+  HttpClientUtil(ServicesConfiguration configuration, TlsSocketStrategy tls) {
     this.configuration = configuration;
     httpClient = HttpClients.createDefault();
     deadlineClient =
@@ -82,6 +91,7 @@ public class HttpClientUtil implements ConsentLogger {
                 PoolingHttpClientConnectionManagerBuilder.create()
                     .setMaxConnPerRoute(DEADLINE_MAX_CONNECTIONS)
                     .setMaxConnTotal(DEADLINE_MAX_CONNECTIONS)
+                    .setTlsSocketStrategy(tls)
                     .build())
             // The default retries a 429 or 503 after its Retry-After, in a sleep the deadline's
             // cancel can't interrupt; and a caller under a deadline answers those itself.
