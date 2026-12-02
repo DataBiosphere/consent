@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
 import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
+import org.broadinstitute.consent.http.filters.UploadSizeLimitFeature;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee10.servlet.ServletHolder;
@@ -47,7 +48,9 @@ class SupportUploadAbortJettyTest {
     limits.setUploadReceiveTimeoutSeconds(1);
     ResourceConfig config =
         new ResourceConfig()
-            .register(new SupportResource(supportRequestService, new StoreConfiguration(), limits));
+            .register(new SupportResource(supportRequestService, new StoreConfiguration(), limits))
+            // The size limit wraps the body, as in production.
+            .register(new UploadSizeLimitFeature(new StoreConfiguration().getMaxUploadBytes()));
     server = new Server(0);
     ServletContextHandler context = new ServletContextHandler();
     context.addServlet(new ServletHolder(new ServletContainer(config)), "/*");

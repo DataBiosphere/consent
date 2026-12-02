@@ -25,15 +25,14 @@ public final class RequestAbort implements AutoCloseable {
   private RequestAbort() {}
 
   /**
-   * Schedules the abort. Without a Jetty request (a test calling the resource directly), nothing is
-   * scheduled.
+   * Schedules the abort. With no request (a test calling the resource directly), nothing is
+   * scheduled; a request that didn't come through Jetty is an {@link IllegalStateException}.
    */
   public static RequestAbort after(HttpServletRequest request, long timeoutNanos, String message) {
-    ServletContextRequest jetty =
-        request == null ? null : ServletContextRequest.getServletContextRequest(request);
-    if (jetty == null) {
+    if (request == null) {
       return NONE;
     }
+    ServletContextRequest jetty = ServletContextRequest.getServletContextRequest(request);
     return schedule(
         jetty.getComponents().getScheduler(),
         timeoutNanos,
