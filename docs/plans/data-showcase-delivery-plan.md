@@ -885,13 +885,17 @@ page already hides unavailable records at runtime, so nothing broken is shown to
 - **Implement:** a scheduled job (GitHub Action or equivalent) resolves every configured identifier
   and pin against the production lookup and checks configured external links, then reports
   identifiers that return `unavailable`, computed shelves that resolve empty, and broken links
-  to the showcase owners. It also runs on PRs that touch `src/showcases/`. It uses the same anonymous
-  contract and cannot diagnose existence or privacy; owners use existing authorized catalog tools
-  when investigation is needed. This replaces the database design's admin warnings and readiness report.
+  to the showcase owners. It also runs on PRs that touch `src/showcases/`, checking links only. It
+  calls the authenticated `/api/showcase/datasets` as a DUOS user with only the Researcher role.
+  Only scheduled and manual runs on `develop` get that user's token, which goes only to production
+  Consent ([`data-showcase-authenticated-plan.md`](data-showcase-authenticated-plan.md), Task 4).
+  The route has the same contract and cannot diagnose existence or privacy; owners use existing authorized
+  catalog tools when investigation is needed. This replaces the database design's admin warnings
+  and readiness report.
 - **Acceptance/tests:** synthetic private and nonexistent identifiers produce the same unavailable
   report; a broken link is reported separately. Transient failures retry before alerting; the job
   never blocks the page, which already hides ineligible records at runtime.
-- **Dependencies/PR boundary:** S2.2 + S1.2.
+- **Dependencies/PR boundary:** S1.2 and the authenticated lookup route (`data-showcase-authenticated-plan.md`, Task 1).
 
 ### E5 — Flagship, partner pilot and measured launch (MVP)
 
