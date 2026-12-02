@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ServerErrorException;
+import jakarta.ws.rs.ServiceUnavailableException;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +30,11 @@ import org.broadinstitute.consent.http.util.HttpClientUtil;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 
 public class SupportRequestService implements ConsentLogger {
+
+  static final String SUPPORT_BUSY_MESSAGE =
+      "The support service is busy. Please try again in a few minutes.";
+
+  private static final int TOO_MANY_REQUESTS = 429;
 
   /**
    * How long an attachment's call to Zendesk may take, from connecting to reading the answer. Each
@@ -61,7 +67,7 @@ public class SupportRequestService implements ConsentLogger {
   }
 
   /** Zendesk's answer to an attachment, read whole within the upload's deadline. */
-  private record ZendeskResponse(int code, String reason, String content) {}
+  private record ZendeskResponse(int code, String reason, String retryAfter, String content) {}
 
   /**
    * Submit binary content to Zendesk as an attachment. The token in the response can be used in a
@@ -86,6 +92,9 @@ public class SupportRequestService implements ConsentLogger {
                     new ZendeskResponse(
                         answer.getCode(),
                         answer.getReasonPhrase(),
+                        answer.getFirstHeader("Retry-After") == null
+                            ? null
+                            : answer.getFirstHeader("Retry-After").getValue(),
                         answer.getEntity() == null
                             ? ""
                             : EntityUtils.toString(answer.getEntity(), StandardCharsets.UTF_8)));
@@ -100,15 +109,11 @@ public class SupportRequestService implements ConsentLogger {
       }
 
       if (response.code() < 200 || response.code() >= 300) {
-        String errorMessage =
-            "Error sending attachment to support: " + response.code() + " " + response.reason();
-        // A ServerErrorException takes only a 5xx status, so Zendesk's own status isn't passed on.
-        var errorException =
-            response.code() == HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY
-                ? new UnprocessableEntityException(errorMessage)
-                : new ServerErrorException(errorMessage, HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
-        logException(errorMessage, errorException);
-        throw errorException;
+        throw zendeskError(
+            response.code(),
+            response.reason(),
+            response.retryAfter(),
+            "Error sending attachment to support: ");
       }
       String responseContent = response.content();
       JsonObject obj = GsonUtil.getInstance().fromJson(responseContent, JsonObject.class);
@@ -154,20 +159,58 @@ public class SupportRequestService implements ConsentLogger {
           new ByteArrayContent(
               "application/json", ticket.toString().getBytes(StandardCharsets.UTF_8));
       HttpRequest request = clientUtil.buildUnAuthedPostRequest(genericUrl, content);
-      HttpResponse response = clientUtil.handleHttpRequest(request);
+      HttpResponse response = clientUtil.executeRequest(request);
 
       if (!response.isSuccessStatusCode()) {
-        String errorMessage = "Error posting ticket to support: " + response.getStatusMessage();
-        var errorException =
-            response.getStatusCode() == HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY
-                ? new UnprocessableEntityException(errorMessage)
-                : new ServerErrorException(response.getStatusMessage(), response.getStatusCode());
-        logException(errorMessage, errorException);
-        throw errorException;
+        throw zendeskError(
+            response.getStatusCode(),
+            response.getStatusMessage(),
+            response.getHeaders().getRetryAfter(),
+            "Error posting ticket to support: ");
       }
       return ticketFactory.parseZendeskResponse(
           IOUtils.toString(response.getContent(), Charset.defaultCharset()));
     }
     throw new BadRequestException("Not configured to send support requests");
+  }
+
+  /**
+   * The error for a Zendesk response that did not succeed. Tickets are sent with {@code
+   * executeRequest} and attachments with {@code executeWithDeadline}, so every status reaches this.
+   * A 422 is the client's content. A 429 means Zendesk is limiting Consent's calls, so the client
+   * gets a 503 and Zendesk's {@code Retry-After}. Any other status, such as a 401 or 404, is
+   * Consent's fault and a server error: a {@link ServerErrorException} takes only a 5xx status, so
+   * the 4xx can't be passed to it.
+   */
+  private RuntimeException zendeskError(
+      int status, String reason, String retryAfter, String context) {
+    return switch (status) {
+      case HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY ->
+          // The exception's message names the call: "<context>Unprocessable Entity".
+          logged("Zendesk answered 422:", new UnprocessableEntityException(context + reason));
+      case TOO_MANY_REQUESTS ->
+          // The exception's message is the client's, so the log line names the call.
+          logged(
+              context + status,
+              new ServiceUnavailableException(SUPPORT_BUSY_MESSAGE, retryAfterSeconds(retryAfter)));
+      // Not logged here: Resource logs an unmapped error and sends it to Sentry itself.
+      default ->
+          new ServerErrorException(
+              context + status + " " + reason, HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
+    };
+  }
+
+  // Logs an error that Resource answers without logging, and sends it to Sentry once.
+  private RuntimeException logged(String message, RuntimeException e) {
+    logException(message, e);
+    return e;
+  }
+
+  /** Zendesk's Retry-After in seconds, or null when it sent none, or a date instead. */
+  static Long retryAfterSeconds(String retryAfter) {
+    if (retryAfter == null || !retryAfter.trim().matches("\\d{1,9}")) {
+      return null;
+    }
+    return Long.parseLong(retryAfter.trim());
   }
 }

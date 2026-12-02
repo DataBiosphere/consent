@@ -8,6 +8,7 @@ Use this directory for documents that describe a proposed path forward, migratio
 
 | Plan | Purpose |
 | --- | --- |
+| `typed-search-examples-datasets.md` | [DT-3848] Examples for the `datasets` view of `POST /api/search`: one request and response for each caller that reads dataset rows today (Data Library, facet metadata, branded library, Submissions, DAC pages, DAR review, dataset page, study page), with error examples. |
 | `data-showcase-delivery-plan.md` | Plan for Data Showcase ([DT-3904](https://broadworkbench.atlassian.net/browse/DT-3904)) across consent and duos-ui: showcases as typed code entries authored by PR (like `libraryVersions.ts`), a public catalog lookup in consent, and a six-section MVP. |
 | `data-showcase-post-mvp-plan.md` | Detailed post-MVP epics (E6–E10) for the Data Showcase plan (DT-3904): ranked discovery and charts, subscriptions, RADAR automation, archive notices, and publications/impact. Each is re-planned before it starts. |
 | `data-showcase-artifact-review.md` | Companion to the Data Showcase plan (DT-3904): what the supplied design artifact actually implements, its structure, accessibility gaps, and how each finding maps to plan stories. |
@@ -36,3 +37,4 @@ Use this directory for documents that describe a proposed path forward, migratio
 | `typed-search-assets-registry.md` | [DT-3848] Registry of the `assets` view of `POST /api/search`: the eight asset types, row keys and fields, sort, filter and facet keys, search fields, and the personal data in the rows. |
 | `timestamptz-migration-plan.md` | [DT-4452] Plan for changing 50 Consent date columns from `timestamp` to `timestamptz`: the column list, the stacked PRs, the checks to do on each environment before merge, and the expected behavior changes. Related: [DT-4457](https://broadworkbench.atlassian.net/browse/DT-4457). |
 | `postgres-18-upgrade-plan.md` | [DT-3587] Runbook for the upgrade of the Consent Cloud SQL instances from PostgreSQL 16 to 18 in place: the changes in consent, terra-helmfile, duos-ui and terraform-ap-deployments, the compatibility review, the pre-checks, the rehearsal on a clone, the upgrade from the Google Cloud console, the Terraform change after it, and rollback. Prod is [DT-4324](https://broadworkbench.atlassian.net/browse/DT-4324). |
+| `typed-search-datasets-registry.md` | [DT-3848] Registry of the `datasets` view of `POST /api/search`: its keys, search fields, the rules the server adds for each scope, its projections, which projections each scope and role may use, and the personal data in each. |

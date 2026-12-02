@@ -42,7 +42,8 @@ post:
     503:
       description: |
         Too many support uploads on this pod at once (`rateLimit.support.maxConcurrentUploads`, 8 by
-        default). Refused before the body is read; retry after `Retry-After` seconds.
+        default), refused before the body is read; or Zendesk is limiting Consent's calls. Retry
+        after `Retry-After` seconds when it is given.
       content:
         application/json:
           schema:

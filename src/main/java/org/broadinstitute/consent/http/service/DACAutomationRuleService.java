@@ -116,11 +116,11 @@ public class DACAutomationRuleService implements ConsentLogger {
       reindexDatasetsForRuleChange(dacId);
       return new AutomationRuleToggleResponse(ruleId, false, -1, null, null);
     }
-    Instant insertTime = Instant.now();
-    ruleDAO.auditedInsertDACRuleSetting(dacId, ruleId, user.getUserId(), insertTime);
+    Instant activationDate =
+        ruleDAO.auditedInsertDACRuleSetting(dacId, ruleId, user.getUserId()).activationDate();
     reindexDatasetsForRuleChange(dacId);
     return new AutomationRuleToggleResponse(
-        ruleId, true, insertTime.toEpochMilli(), user.getDisplayName(), user.getEmail());
+        ruleId, true, activationDate.toEpochMilli(), user.getDisplayName(), user.getEmail());
   }
 
   /**
