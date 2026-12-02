@@ -6,7 +6,10 @@
        docs/plans/elasticsearch-to-postgresql-plan.md). One row per published dataset: a row means
        "published in the library". The application builds the document and sets the typed columns,
        which hold the values of the dataset filters in docs/plans/typed-search-datasets-registry.md.
-       The table starts empty. DT-4516 adds the text search column and its index. -->
+       The table starts empty. DT-4516 adds the text search column and its index.
+       dac_id follows dataset.dac_id: the delete of a DAC clears it here too, so a row never holds
+       the id of a DAC that is gone. The document itself still needs a new build after that delete.
+       update_date gets now() only on insert: the code that writes a row sets it on each update. -->
   <changeSet id="changelog-consent-2026-12-02-dataset-search-document" author="grushton">
     <!-- Raw SQL, because the array columns have no Liquibase type. -->
     <sql>
@@ -19,7 +22,9 @@
         data_use_codes text[],
         data_use_modifier_codes text[],
         data_types text[],
-        dac_id bigint,
+        dac_id bigint
+          CONSTRAINT fk_dataset_search_document_dac
+          REFERENCES dac (dac_id) ON DELETE SET NULL,
         participant_count integer,
         so_approval_model text,
         instant_approval boolean,

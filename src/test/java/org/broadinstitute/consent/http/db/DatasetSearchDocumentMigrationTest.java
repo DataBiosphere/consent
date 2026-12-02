@@ -34,6 +34,7 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
 
   @Override
   protected void createPreMigrationSchema() throws SQLException {
+    execute("CREATE TABLE dac (dac_id bigserial PRIMARY KEY, name text)");
     execute("CREATE TABLE dataset (dataset_id bigserial PRIMARY KEY, name text)");
   }
 
@@ -93,7 +94,9 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
             + " so_approval_model, instant_approval) VALUES ("
             + datasetId
             + ", '{\"datasetName\": \"one\"}', 'controlled', '{GRU,HMB}', '{NPU,RS-G}',"
-            + " '{WGS,RNA}', 7, 120, 'DEFAULT', true)");
+            + " '{WGS,RNA}', "
+            + insertDac()
+            + ", 120, 'DEFAULT', true)");
 
     assertEquals(
         "one",
@@ -163,6 +166,42 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
   }
 
   @Test
+  void tableRefusesARowForADacThatDoesNotExist() throws Exception {
+    update();
+    long datasetId = insertDataset();
+
+    assertThrows(
+        SQLException.class,
+        () ->
+            execute(
+                "INSERT INTO "
+                    + TABLE
+                    + " (dataset_id, document, dac_id) VALUES ("
+                    + datasetId
+                    + ", '{}', 999)"));
+  }
+
+  @Test
+  void deleteOfADacClearsTheDacIdAndKeepsTheRow() throws Exception {
+    update();
+    long datasetId = insertDataset();
+    long dacId = insertDac();
+    execute(
+        "INSERT INTO "
+            + TABLE
+            + " (dataset_id, document, dac_id) VALUES ("
+            + datasetId
+            + ", '{}', "
+            + dacId
+            + ")");
+
+    execute("DELETE FROM dac WHERE dac_id = " + dacId);
+
+    assertEquals(1, queryLong("SELECT count(*) FROM " + TABLE));
+    assertNull(queryObject("SELECT dac_id FROM " + TABLE));
+  }
+
+  @Test
   void rollbackDropsTheTableAndKeepsTheDatasets() throws Exception {
     insertDataset();
     update();
@@ -175,6 +214,10 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
 
   private long insertDataset() throws SQLException {
     return queryLong("INSERT INTO dataset (name) VALUES ('one') RETURNING dataset_id");
+  }
+
+  private long insertDac() throws SQLException {
+    return queryLong("INSERT INTO dac (name) VALUES ('dac') RETURNING dac_id");
   }
 
   /** Each column in table order, as "type NULL" or "type NOT NULL". */
