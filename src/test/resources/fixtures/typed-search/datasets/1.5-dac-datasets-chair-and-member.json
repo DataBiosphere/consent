@@ -47,9 +47,14 @@
         },
         {
           "datasetId": 801,
+          "datasetIdentifier": "DUOS-000801",
+          "datasetName": "Other Cohort",
           "dacId": 8,
-          "dac": { "dacId": 8, "dacName": "Other DAC" },
-          "dataUse": { "primary": [{"code": "GRU", "description": "General research use"}], "secondary": [] }
+          "dac": { "dacName": "Other DAC" },
+          "dacApproval": true,
+          "deletable": false,
+          "dataUse": { "primary": [{"code": "GRU", "description": "General research use"}], "secondary": [] },
+          "study": { "studyId": 9, "studyName": "Other Study", "dataTypes": [ "WES" ] }
         }
       ]
     }
