@@ -13,6 +13,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -239,11 +244,14 @@ class SupportRequestServiceTest extends WireMockTestHelper {
     when(config.isActivateSupportNotifications()).thenReturn(true);
     when(config.postSupportUploadUrl()).thenReturn(mockServerBaseUrl() + "/");
     stubZendeskStatus(429, "30");
+    SupportRequestService logging = spy(service);
 
     ServiceUnavailableException e =
         assertThrows(
             ServiceUnavailableException.class,
-            () -> service.postAttachmentToSupport("Test".getBytes()));
+            () -> logging.postAttachmentToSupport("Test".getBytes()));
+    // Resource doesn't log a 503, so it is logged and sent to Sentry here, once.
+    verify(logging).logException("Error sending attachment to support: 429", e);
 
     assertEquals(503, e.getResponse().getStatus());
     assertEquals("30", e.getResponse().getHeaderString(HttpHeaders.RETRY_AFTER));
@@ -286,11 +294,14 @@ class SupportRequestServiceTest extends WireMockTestHelper {
     when(config.isActivateSupportNotifications()).thenReturn(true);
     when(config.postSupportRequestUrl()).thenReturn(mockServerBaseUrl() + "/");
     stubZendeskStatus(401, null);
+    SupportRequestService logging = spy(service);
 
     ServerErrorException e =
-        assertThrows(ServerErrorException.class, () -> service.postTicketToSupport(ticket));
+        assertThrows(ServerErrorException.class, () -> logging.postTicketToSupport(ticket));
 
     assertEquals(500, e.getResponse().getStatus());
+    // Resource logs it and sends it to Sentry; logging it here too would send it twice.
+    verify(logging, never()).logException(anyString(), any());
   }
 
   // Only a number of seconds is passed on; a date, or anything else, is dropped.

@@ -117,26 +117,38 @@ public class SupportRequestService implements ConsentLogger {
   }
 
   /**
-   * The error for a Zendesk response that did not succeed, logged. The requests are sent with
-   * {@code executeRequest}, so every status reaches this. A 422 is the client's content. A 429
-   * means Zendesk is limiting Consent's calls, so the client gets a 503 and Zendesk's {@code
+   * The error for a Zendesk response that did not succeed. The requests are sent with {@code
+   * executeRequest}, so every status reaches this. A 422 is the client's content. A 429 means
+   * Zendesk is limiting Consent's calls, so the client gets a 503 and Zendesk's {@code
    * Retry-After}. Any other status, such as a 401 or 404, is Consent's fault and a server error: a
    * {@link ServerErrorException} takes only a 5xx status, so the 4xx can't be passed to it.
    */
   private RuntimeException zendeskError(HttpResponse response, String context) {
-    String errorMessage = context + response.getStatusCode() + " " + response.getStatusMessage();
-    RuntimeException errorException =
-        switch (response.getStatusCode()) {
-          case HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY ->
-              new UnprocessableEntityException(context + response.getStatusMessage());
-          case TOO_MANY_REQUESTS ->
+    int status = response.getStatusCode();
+    return switch (status) {
+      case HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY ->
+          // The exception's message names the call: "<context>Unprocessable Entity".
+          logged(
+              "Zendesk answered 422:",
+              new UnprocessableEntityException(context + response.getStatusMessage()));
+      case TOO_MANY_REQUESTS ->
+          // The exception's message is the client's, so the log line names the call.
+          logged(
+              context + status,
               new ServiceUnavailableException(
-                  SUPPORT_BUSY_MESSAGE, retryAfterSeconds(response.getHeaders().getRetryAfter()));
-          default ->
-              new ServerErrorException(errorMessage, HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
-        };
-    logException(errorMessage, errorException);
-    return errorException;
+                  SUPPORT_BUSY_MESSAGE, retryAfterSeconds(response.getHeaders().getRetryAfter())));
+      // Not logged here: Resource logs an unmapped error and sends it to Sentry itself.
+      default ->
+          new ServerErrorException(
+              context + status + " " + response.getStatusMessage(),
+              HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
+    };
+  }
+
+  // Logs an error that Resource answers without logging, and sends it to Sentry once.
+  private RuntimeException logged(String message, RuntimeException e) {
+    logException(message, e);
+    return e;
   }
 
   /** Zendesk's Retry-After in seconds, or null when it sent none, or a date instead. */
