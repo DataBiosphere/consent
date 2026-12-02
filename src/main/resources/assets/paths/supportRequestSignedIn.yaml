@@ -51,3 +51,11 @@ post:
             type: integer
     500:
       description: Internal Server Error
+    503:
+      description: |
+        Zendesk is limiting Consent's calls; retry later, after `Retry-After` seconds when it is
+        given.
+      headers:
+        Retry-After:
+          schema:
+            type: integer

@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.db;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import org.broadinstitute.consent.http.db.mapper.DACAutomationRuleAuditMapper;
 import org.broadinstitute.consent.http.db.mapper.DACAutomationRuleMapper;
@@ -24,20 +25,26 @@ public interface DACAutomationRuleDAO extends Transactional<DACAutomationRuleDAO
       """)
   List<DACAutomationRule> findAll();
 
-  default Integer auditedInsertDACRuleSetting(
-      int dacId, int ruleId, int userId, Instant activationDate) {
+  /** The id and the stored activation date of a new rule setting. */
+  record InsertedRuleSetting(Integer id, Instant activationDate) {}
+
+  /**
+   * Enables a rule for a DAC and audits it. The database writes the audit action_date and the
+   * setting's activation_date with NOW() in one transaction, so the two are equal.
+   */
+  default InsertedRuleSetting auditedInsertDACRuleSetting(int dacId, int ruleId, int userId) {
     return inTransaction(
         d -> {
           Handle handle = getHandle();
           String auditSql =
               """
         INSERT INTO dac_rule_audit (action, dac_id, rule_id, user_id, action_date)
-        VALUES (:auditType::rule_audit_action, :dacId, :ruleId, :auditUserId, :actionDate)
+        VALUES (:auditType::rule_audit_action, :dacId, :ruleId, :auditUserId, NOW())
         """;
           String insertRuleSql =
               """
         INSERT INTO dac_rule_settings (dac_id, rule_id, user_id, activation_date)
-        VALUES (:dacId, :ruleId, :userId, current_timestamp)
+        VALUES (:dacId, :ruleId, :userId, NOW())
         """;
 
           handle
@@ -46,7 +53,6 @@ public interface DACAutomationRuleDAO extends Transactional<DACAutomationRuleDAO
               .bind("ruleId", ruleId)
               .bind("auditUserId", userId)
               .bind("auditType", RuleAuditAction.ADD)
-              .bind("actionDate", activationDate)
               .execute();
 
           return handle
@@ -54,8 +60,12 @@ public interface DACAutomationRuleDAO extends Transactional<DACAutomationRuleDAO
               .bind("dacId", dacId)
               .bind("ruleId", ruleId)
               .bind("userId", userId)
-              .executeAndReturnGeneratedKeys("id")
-              .mapTo(Integer.class)
+              .executeAndReturnGeneratedKeys("id", "activation_date")
+              .map(
+                  (rs, ctx) ->
+                      new InsertedRuleSetting(
+                          rs.getInt("id"),
+                          rs.getObject("activation_date", OffsetDateTime.class).toInstant()))
               .one();
         });
   }
@@ -67,7 +77,7 @@ public interface DACAutomationRuleDAO extends Transactional<DACAutomationRuleDAO
           String auditSql =
               """
           INSERT INTO dac_rule_audit (action, dac_id, rule_id, user_id, action_date)
-          SELECT :auditType::rule_audit_action, s.dac_id, s.rule_id, :auditUserId, current_timestamp
+          SELECT :auditType::rule_audit_action, s.dac_id, s.rule_id, :auditUserId, NOW()
           FROM dac_rule_settings s
           WHERE s.dac_id = :dacId AND s.rule_id = :ruleId
           """;
@@ -96,7 +106,7 @@ public interface DACAutomationRuleDAO extends Transactional<DACAutomationRuleDAO
           String auditSql =
               """
           INSERT INTO dac_rule_audit (action, dac_id, rule_id, user_id, action_date)
-          SELECT :auditType::rule_audit_action, s.dac_id, s.rule_id, :auditUserId, current_timestamp
+          SELECT :auditType::rule_audit_action, s.dac_id, s.rule_id, :auditUserId, NOW()
           FROM dac_rule_settings s
           WHERE s.dac_id = :dacId  AND s.user_id = :userId;
           """;
@@ -127,7 +137,7 @@ public interface DACAutomationRuleDAO extends Transactional<DACAutomationRuleDAO
           String auditSql =
               """
           INSERT INTO dac_rule_audit (action, dac_id, rule_id, user_id, action_date)
-          SELECT :auditType::rule_audit_action, s.dac_id, s.rule_id, :auditUserId, current_timestamp
+          SELECT :auditType::rule_audit_action, s.dac_id, s.rule_id, :auditUserId, NOW()
           FROM dac_rule_settings s
           WHERE s.user_id = :userId;
           """;

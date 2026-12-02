@@ -667,7 +667,7 @@ class DatasetDAOTest extends DAOTestHelper {
     assertFalse(rules.isEmpty());
 
     dacAutomationRuleDAO.auditedInsertDACRuleSetting(
-        dac.getDacId(), rules.getFirst().id(), user.getUserId(), Instant.now());
+        dac.getDacId(), rules.getFirst().id(), user.getUserId());
 
     List<Integer> filteredDatasetIds =
         datasetDAO.filterDatasetIdsByAutomationRuleType(
