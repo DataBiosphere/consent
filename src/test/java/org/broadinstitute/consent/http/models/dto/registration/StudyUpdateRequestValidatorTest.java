@@ -23,6 +23,7 @@ import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.StudyProperty;
+import org.broadinstitute.consent.http.models.WorkspaceAccess;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup.AccessManagement;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.DatasetRegistrationSchemaV1.NihAnvilUse;
 import org.broadinstitute.consent.http.models.datause.DataUsePrimaryValidator;
@@ -588,6 +589,79 @@ class StudyUpdateRequestValidatorTest {
     StudyUpdateRequest registration = createValidRegistration(study);
     registration.setModels(List.of(Map.of("name", "new", "accessManagement", "Open")));
     assertTrue(validator.validate(study, datasets, registration));
+  }
+
+  // ── Workspace access (DT-4576) ──────────────────────────────────────────
+
+  private static final String STORED_WORKSPACES =
+      "[{\"workspaceId\":5,\"name\":\"W\",\"access\":\"by request\","
+          + "\"accessManagement\":\"controlled\"}]";
+
+  private Study createStudyWithStoredWorkspace() {
+    Study study = createMockStudy();
+    StudyProperty workspaces = new StudyProperty();
+    workspaces.setKey("workspaces");
+    workspaces.setType(PropertyType.Json);
+    workspaces.setValue(STORED_WORKSPACES);
+    study.addProperty(workspaces);
+    return study;
+  }
+
+  @Test
+  void testValidate_storedWorkspaceAccessSentBack_accepted() {
+    Study study = createStudyWithStoredWorkspace();
+    StudyUpdateRequest registration = createValidRegistration(study);
+    registration.setWorkspaces(
+        List.of(
+            Map.of(
+                "workspaceId", 5,
+                "name", "renamed",
+                "access", "by request",
+                "accessManagement", "open")));
+    assertTrue(validator.validate(study, datasets, registration));
+  }
+
+  @Test
+  void testValidate_absentOrBlankWorkspaceAccess_accepted() {
+    Study study = createStudyWithStoredWorkspace();
+    StudyUpdateRequest registration = createValidRegistration(study);
+    registration.setWorkspaces(
+        List.of(Map.of("workspaceId", 5, "name", "W"), Map.of("name", "new", "access", " ")));
+    assertTrue(validator.validate(study, datasets, registration));
+  }
+
+  /** The stored access management and data use pair must not excuse a changed access. */
+  @Test
+  void testValidate_changedWorkspaceAccess_rejected() {
+    Study study = createStudyWithStoredWorkspace();
+    StudyUpdateRequest registration = createValidRegistration(study);
+    registration.setWorkspaces(
+        List.of(
+            Map.of(
+                "workspaceId", 5,
+                "name", "W",
+                "access", "open to all",
+                "accessManagement", "controlled")));
+    BadRequestException e =
+        assertThrows(
+            BadRequestException.class, () -> validator.validate(study, datasets, registration));
+    assertEquals("workspaces[0].access: " + WorkspaceAccess.MESSAGE, e.getMessage());
+  }
+
+  @Test
+  void testValidate_workspaceAccessOnNewEntry_rejected() {
+    Study study = createStudyWithStoredWorkspace();
+    StudyUpdateRequest registration = createValidRegistration(study);
+    registration.setAssets(
+        Map.of(
+            "workspaces",
+            List.of(
+                Map.of("workspaceId", 5, "access", "by request"),
+                Map.of("name", "new", "access", "by request"))));
+    BadRequestException e =
+        assertThrows(
+            BadRequestException.class, () -> validator.validate(study, datasets, registration));
+    assertEquals("workspaces[1].access: " + WorkspaceAccess.MESSAGE, e.getMessage());
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
