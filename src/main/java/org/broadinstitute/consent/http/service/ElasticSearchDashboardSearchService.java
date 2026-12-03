@@ -24,7 +24,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
  * <p>Keeping these queries together prevents the Data Library counts and malformed-asset handling
  * from drifting as new dashboards are added.
  */
-public class ElasticSearchDashboardSearchService {
+public class ElasticSearchDashboardSearchService implements DashboardSearchService {
 
   private static final String ASSETS_FIELD = "assets";
   private static final String VALUE_FIELD = "value";
@@ -38,17 +38,6 @@ public class ElasticSearchDashboardSearchService {
           "publications",
           "presentations",
           "intellectualProperties");
-
-  /**
-   * Roles that see every study in the Data Library, public or not. A Researcher sees only public
-   * studies there. DatasetService applies the same list to the datasets a DAR may name.
-   */
-  static final List<UserRoles> UNRESTRICTED_VISIBILITY_ROLES =
-      List.of(
-          UserRoles.CHAIRPERSON,
-          UserRoles.DATASUBMITTER,
-          UserRoles.ADMIN,
-          UserRoles.SIGNINGOFFICIAL);
 
   private static final String ALL_DATASETS_FILTER = "{\"match_all\": {}}";
 
@@ -76,10 +65,7 @@ public class ElasticSearchDashboardSearchService {
     this.elasticSearchService = elasticSearchService;
   }
 
-  public DataLibrary getDataLibraryCounts(User user) {
-    return getDataLibraryCounts(isRestrictedToPublicVisibility(user));
-  }
-
+  @Override
   public DataLibrary getDataLibraryCounts(boolean restrictToPublicVisibility) {
     String visibilityClause =
         restrictToPublicVisibility ? ", {\"term\": {\"study.publicVisibility\": true}}" : "";
@@ -92,7 +78,7 @@ public class ElasticSearchDashboardSearchService {
         .dataLibrary();
   }
 
-  /** Sums the nine tabs shown by My Data Submissions for records owned or managed by the user. */
+  @Override
   public long getDataSubmissionCount(User user) {
     if (!user.hasUserRole(UserRoles.DATASUBMITTER)) {
       return 0;
@@ -123,11 +109,8 @@ public class ElasticSearchDashboardSearchService {
         + counts.assetTotals().stream().mapToLong(Long::longValue).sum();
   }
 
-  /**
-   * Gets Data Library counts scoped to public studies or the caller's DACs and, for chairs only,
-   * the dataset count shown by My DAC's Datasets in one Elasticsearch request. Members skip the
-   * global chair-only aggregation entirely.
-   */
+  /** One Elasticsearch request. Members skip the global chair-only aggregation entirely. */
+  @Override
   public DacSearchCounts getDacSearchCounts(boolean isChair, List<Integer> dacIds) {
     String dacIdsJson = String.join(",", dacIds.stream().map(String::valueOf).toList());
     String dacDatasetAggregation = "";
@@ -180,6 +163,7 @@ public class ElasticSearchDashboardSearchService {
     return new DacSearchCounts(counts.dataLibrary(), dacDatasets);
   }
 
+  @Override
   public InstitutionLibrary getInstitutionLibraryCounts(Integer institutionId) {
     String query =
         """
@@ -276,15 +260,9 @@ public class ElasticSearchDashboardSearchService {
     return assets.getAsJsonArray(assetName).size();
   }
 
-  private boolean isRestrictedToPublicVisibility(User user) {
-    return !user.hasAnyUserRole(UNRESTRICTED_VISIBILITY_ROLES);
-  }
-
   private String toJsonString(String value) {
     return GsonUtil.getInstance().toJson(Objects.toString(value, ""));
   }
-
-  public record DacSearchCounts(DataLibrary dataLibrary, long dacDatasets) {}
 
   private record TabCounts(
       DataLibrary dataLibrary, List<Long> assetTotals, JsonObject aggregations) {}

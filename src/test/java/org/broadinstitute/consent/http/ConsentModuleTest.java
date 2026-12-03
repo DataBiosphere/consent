@@ -2,6 +2,7 @@ package org.broadinstitute.consent.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,10 +63,12 @@ import org.broadinstitute.consent.http.service.DACAutomationRuleService;
 import org.broadinstitute.consent.http.service.DaaService;
 import org.broadinstitute.consent.http.service.DacService;
 import org.broadinstitute.consent.http.service.DarCollectionService;
+import org.broadinstitute.consent.http.service.DashboardSearchService;
 import org.broadinstitute.consent.http.service.DataAccessRequestService;
 import org.broadinstitute.consent.http.service.DatasetRegistrationService;
 import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.ElasticSearchCapabilityService;
+import org.broadinstitute.consent.http.service.ElasticSearchDashboardSearchService;
 import org.broadinstitute.consent.http.service.ElasticSearchService;
 import org.broadinstitute.consent.http.service.ElectionService;
 import org.broadinstitute.consent.http.service.EmailService;
@@ -132,6 +135,13 @@ class ConsentModuleTest extends AbstractTestHelper {
         limits.getMaxConcurrentUploads());
     assertEquals(2, limits.getMaxConcurrentUploadsPerClient());
     assertEquals(900, limits.getUploadReceiveTimeoutSeconds());
+  }
+
+  @Test
+  void testProvidesTheElasticsearchDashboardSearchByDefault() {
+    assertInstanceOf(
+        ElasticSearchDashboardSearchService.class,
+        injector.getInstance(DashboardSearchService.class));
   }
 
   @Test

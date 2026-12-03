@@ -56,6 +56,9 @@ public class ConsentConfiguration extends Configuration {
   @Valid @NotNull @JsonProperty
   private final UploadConfiguration uploads = new UploadConfiguration();
 
+  @Valid @NotNull @JsonProperty
+  private final DashboardSearchConfiguration dashboardSearch = new DashboardSearchConfiguration();
+
   public DataSourceFactory getDataSourceFactory() {
     return database;
   }
@@ -98,6 +101,10 @@ public class ConsentConfiguration extends Configuration {
 
   public ShowcaseConfiguration getShowcaseConfiguration() {
     return showcase;
+  }
+
+  public DashboardSearchConfiguration getDashboardSearchConfiguration() {
+    return dashboardSearch;
   }
 
   /**
