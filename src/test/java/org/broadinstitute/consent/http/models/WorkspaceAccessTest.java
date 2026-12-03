@@ -128,7 +128,9 @@ class WorkspaceAccessTest {
     assertTrue(WorkspaceAccess.violations(legacyId, STORED).isEmpty());
     assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(notText, STORED));
     assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(rowFormText, STORED));
-    // A study with no stored entries has no row that the id can name.
+    // A study with no rows has none that the id can name, and the save does not check it.
+    List<Object> storedBeforeTheSync = List.of(Map.of("workspaceId", "u-2", "access", "old"));
     assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(legacyId, List.of()));
+    assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(legacyId, storedBeforeTheSync));
   }
 }

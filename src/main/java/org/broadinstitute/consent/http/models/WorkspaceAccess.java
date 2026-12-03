@@ -40,9 +40,9 @@ public final class WorkspaceAccess {
    *     a repeated id does not copy a stored value onto a new entry.
    *     <p>Entries are matched by the stored id only. A form opened before the server assigned ids
    *     sends a legacy id, which matches nothing here but which the save still matches to its row.
-   *     So when the study has stored entries, a text access on an entry with such an id is not
-   *     judged here: the save compares it with the row it claims, under the study lock, and rejects
-   *     it there.
+   *     So when the study has rows, a text access on an entry with such an id is not judged here:
+   *     the save compares it with the row it claims, under the study lock, and rejects it there.
+   *     The save makes no such check for a study with no rows, so there every entry is judged here.
    */
   public static List<String> violations(List<Object> entries, List<Object> storedEntries) {
     if (entries == null) {
@@ -50,10 +50,15 @@ public final class WorkspaceAccess {
     }
     Gson gson = GsonUtil.getInstance();
     Map<String, JsonElement> storedAccess = new HashMap<>();
+    // The save writes a row id onto each stored entry, so one such id shows that the study has
+    // rows, and with them the save's own check.
+    boolean hasRows = false;
     for (Object stored : storedEntries) {
       if (stored instanceof Map<?, ?> map) {
-        String id = idText(gson.toJsonTree(map.get(WORKSPACE_ID)));
+        JsonElement rawId = gson.toJsonTree(map.get(WORKSPACE_ID));
+        String id = idText(rawId);
         if (id != null) {
+          hasRows |= !isLegacyId(rawId);
           storedAccess.putIfAbsent(id, gson.toJsonTree(map.get(ACCESS)));
         }
       }
@@ -68,7 +73,7 @@ public final class WorkspaceAccess {
       // Claimed even when this entry sends no access, so a later copy of the id cannot use it.
       JsonElement stored = id == null ? null : storedAccess.remove(id);
       JsonElement sent = gson.toJsonTree(map.get(ACCESS));
-      boolean leftToTheSave = !storedEntries.isEmpty() && isText(sent) && isLegacyId(rawId);
+      boolean leftToTheSave = hasRows && isText(sent) && isLegacyId(rawId);
       if (!isBlank(sent) && !sent.equals(stored) && !leftToTheSave) {
         violations.add(violation(i));
       }
