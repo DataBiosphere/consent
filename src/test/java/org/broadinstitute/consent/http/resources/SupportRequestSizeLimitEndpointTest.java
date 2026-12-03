@@ -24,6 +24,7 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
 import java.security.Principal;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
+import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
 import org.broadinstitute.consent.http.filters.UploadSizeLimitFeature;
 import org.broadinstitute.consent.http.mappers.RequestTooLargeExceptionMapper;
 import org.broadinstitute.consent.http.mappers.TemplateTooLargeExceptionMapper;
@@ -50,7 +51,9 @@ class SupportRequestSizeLimitEndpointTest {
 
   private static final ResourceExtension RESOURCE =
       ResourceExtension.builder()
-          .addResource(new SupportResource(SUPPORT_SERVICE, new StoreConfiguration()))
+          .addResource(
+              new SupportResource(
+                  SUPPORT_SERVICE, new StoreConfiguration(), new SupportRateLimitConfiguration()))
           .addResource(new SignedInSupportResource(SUPPORT_SERVICE, USER_SERVICE))
           .addProvider(new SignedIn())
           .addProvider(new AuthValueFactoryProvider.Binder<>(AuthUser.class))

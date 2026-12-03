@@ -33,6 +33,7 @@ import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.exceptions.LibraryCardRequiredException;
 import org.broadinstitute.consent.http.exceptions.NIHComplianceRuleException;
+import org.broadinstitute.consent.http.exceptions.RequestTimeoutException;
 import org.broadinstitute.consent.http.exceptions.SamAzureB2CException;
 import org.broadinstitute.consent.http.exceptions.SubmittedDARCannotBeEditedException;
 import org.broadinstitute.consent.http.exceptions.UnknownIdentifierException;
@@ -179,6 +180,13 @@ public abstract class Resource implements ConsentLogger {
                         .getHeaderString(HttpHeaders.RETRY_AFTER))
                 .entity(
                     new Error(e.getMessage(), Response.Status.SERVICE_UNAVAILABLE.getStatusCode()))
+                .build());
+    DISPATCH.put(
+        RequestTimeoutException.class,
+        e ->
+            Response.status(Response.Status.REQUEST_TIMEOUT)
+                .type(MediaType.APPLICATION_JSON)
+                .entity(new Error(e.getMessage(), Response.Status.REQUEST_TIMEOUT.getStatusCode()))
                 .build());
     DISPATCH.put(
         MalformedJsonException.class,

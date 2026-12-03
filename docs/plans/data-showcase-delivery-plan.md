@@ -846,7 +846,8 @@ workflows. **Owner:** duos-ui lead with consent reviewer. **Source:** 3–5, 8, 
 **Outcome:** anyone comfortable with PRs can add or change a showcase safely, with program-owner
 approval, without help from the original authors. **Owner:** duos-ui lead with product/content owner.
 **Source:** 27–30 (reinterpreted: index replaces the manage table, PR review replaces publication).
-**Dependencies:** E1; the S4.3 health check, a fast-follow outside the MVP gate, needs E2.
+**Dependencies:** E1; the S4.3 health check, a fast-follow outside the MVP gate, needs E2's lookup
+through the authenticated route (`data-showcase-authenticated-plan.md`, Task 1).
 
 #### S4.1 — Showcase guide and review roles
 
@@ -885,13 +886,21 @@ page already hides unavailable records at runtime, so nothing broken is shown to
 - **Implement:** a scheduled job (GitHub Action or equivalent) resolves every configured identifier
   and pin against the production lookup and checks configured external links, then reports
   identifiers that return `unavailable`, computed shelves that resolve empty, and broken links
-  to the showcase owners. It also runs on PRs that touch `src/showcases/`. It uses the same anonymous
-  contract and cannot diagnose existence or privacy; owners use existing authorized catalog tools
-  when investigation is needed. This replaces the database design's admin warnings and readiness report.
+  to the showcase owners. It also runs on PRs that touch `src/showcases/`, checking links only.
+  Scheduled and manual runs on `develop` call the authenticated `/api/showcase/datasets` as a DUOS
+  user with only the Researcher role. Only those runs get that user's token, which goes only to
+  production Consent over https; a manual run given another `lookup_url` checks links only
+  ([`data-showcase-authenticated-plan.md`](data-showcase-authenticated-plan.md), Task 4). The route
+  takes the same S2.2 request and returns the same summaries as the anonymous lookup, except that it
+  dates and ranks every dataset by `create_date`. Like it, the route cannot diagnose existence or
+  privacy; owners use existing authorized catalog tools when investigation is needed. This replaces the database design's admin warnings
+  and readiness report.
 - **Acceptance/tests:** synthetic private and nonexistent identifiers produce the same unavailable
   report; a broken link is reported separately. Transient failures retry before alerting; the job
-  never blocks the page, which already hides ineligible records at runtime.
-- **Dependencies/PR boundary:** S2.2 + S1.2.
+  never blocks the page, which already hides ineligible records at runtime. A run without a token
+  checks links only and says so; a 401 or 403 stops the dataset checks and fails the run.
+- **Dependencies/PR boundary:** S1.2, and E2's lookup through the authenticated route
+  (`data-showcase-authenticated-plan.md`, Task 1).
 
 ### E5 — Flagship, partner pilot and measured launch (MVP)
 
