@@ -83,7 +83,11 @@ public interface VisibleDatasetDAO {
       AND (
           :library = false
           OR submitter_institution.institution_id = :libraryInstitutionId
-          OR lower(submitter_institution.institution_name) IN (<libraryInstitutionNames>)
+          OR EXISTS (
+              SELECT 1
+              FROM unnest(ARRAY[<libraryInstitutionNames>]::text[]) AS library_institution(name)
+              WHERE strpos(lower(submitter_institution.institution_name), library_institution.name) > 0
+          )
           OR s.study_id IN (
               SELECT sp.study_id
               FROM study_property sp

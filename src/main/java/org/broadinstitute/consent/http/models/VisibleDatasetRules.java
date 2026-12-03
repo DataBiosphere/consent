@@ -18,7 +18,7 @@ public record VisibleDatasetRules(
 
   /**
    * A dataset is in the library when it or its study has one of the tags, or its submitter's
-   * institution matches.
+   * institution has the id or a name that contains one of the names, without regard to case.
    */
   public record Library(Set<String> tags, Set<String> institutionNames, Integer institutionId) {
 

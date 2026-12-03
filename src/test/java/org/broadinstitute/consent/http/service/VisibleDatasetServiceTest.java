@@ -294,10 +294,7 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
         visible(
             createUser(),
             new VisibleDatasetRules(
-                false,
-                false,
-                false,
-                new Library(Set.of(), Set.of("the broad institute of mit and harvard"), null))));
+                false, false, false, new Library(Set.of(), Set.of("Broad Institute"), null))));
     assertEquals(
         List.of(byId),
         visible(
