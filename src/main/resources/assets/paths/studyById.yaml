@@ -7,8 +7,8 @@ get:
     A publicly visible Study is readable by everyone. A Study that is not is readable by its
     creator, its custodians, and users with the Admin, Chairperson, Data Submitter or Signing
     Official role. A member of the DAC of one of its Datasets can read it too, with `datasetIds`
-    limited to the Datasets of their own DACs. A Study the caller may not read is Not Found, as is
-    a Study that does not exist.
+    limited to the Datasets of their own DACs and those they created. A Study the caller may not
+    read is Not Found, as is a Study that does not exist.
   parameters:
     - name: studyId
       in: path

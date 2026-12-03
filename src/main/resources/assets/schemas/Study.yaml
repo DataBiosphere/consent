@@ -46,7 +46,8 @@ properties:
       format: int32
     description: |
       The ids of the datasets related to this study that the caller can see: all of them, or, for
-      a member of a DAC of a study that is not publicly visible, the datasets of their own DACs.
+      a member of a DAC of a study that is not publicly visible, the datasets of their own DACs
+      and those they created.
       The datasets themselves are read from `GET /api/dataset/study/{studyId}/datasets`.
   properties:
     type: array
