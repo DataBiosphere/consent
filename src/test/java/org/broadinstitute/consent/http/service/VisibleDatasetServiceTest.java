@@ -330,7 +330,8 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
         visible(createUser(), in(new Library(Set.of(), Set.of("Broad Institute"), null))));
     assertEquals(
         List.of(byId), visible(createUser(), in(new Library(Set.of(), Set.of(), elsewhere))));
-    assertEquals(List.of(), visible(createUser(), in(new Library(Set.of(), Set.of("", " "), null))));
+    assertEquals(
+        List.of(), visible(createUser(), in(new Library(Set.of(), Set.of("", " "), null))));
   }
 
   @Test

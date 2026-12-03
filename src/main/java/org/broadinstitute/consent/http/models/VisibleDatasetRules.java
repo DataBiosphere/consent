@@ -80,6 +80,10 @@ public record VisibleDatasetRules(
     }
   }
 
+  /**
+   * The datasets of the DACs, private studies included. The caller must check that the user may see
+   * these DACs: the scope does not.
+   */
   public record Dacs(Set<Integer> dacIds) implements Scope {
 
     public Dacs {
