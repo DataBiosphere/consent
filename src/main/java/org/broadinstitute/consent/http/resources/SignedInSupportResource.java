@@ -12,6 +12,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import org.broadinstitute.consent.http.filters.UploadSizeLimited;
 import org.broadinstitute.consent.http.models.AuthUser;
 import org.broadinstitute.consent.http.models.support.SupportRequester;
 import org.broadinstitute.consent.http.models.support.TicketFields;
@@ -40,6 +41,7 @@ public class SignedInSupportResource extends Resource {
   @POST
   @Path("request")
   @PermitAll
+  @UploadSizeLimited(maxBytes = SupportResource.MAX_REQUEST_BYTES)
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
   public Response postRequest(@Auth AuthUser authUser, String body) {
