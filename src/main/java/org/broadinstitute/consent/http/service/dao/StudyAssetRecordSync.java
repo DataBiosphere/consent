@@ -35,6 +35,7 @@ import org.broadinstitute.consent.http.models.StudyBiospecimenRecord;
 import org.broadinstitute.consent.http.models.StudyModelRecord;
 import org.broadinstitute.consent.http.models.StudyProperty;
 import org.broadinstitute.consent.http.models.StudyWorkspaceRecord;
+import org.broadinstitute.consent.http.models.WorkspaceAccess;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.NulCharacters;
 import org.jdbi.v3.core.Handle;
@@ -281,6 +282,8 @@ public class StudyAssetRecordSync implements ConsentLogger {
     boolean biospecimens = type.key().equals(StudyAssets.BIOSPECIMENS);
     Map<Integer, String> rowSampleIds =
         biospecimens ? dao.findLiveBiospecimenSampleIds(studyId) : Map.of();
+    Map<Integer, String> rowAccess =
+        type.key().equals(StudyAssets.WORKSPACES) ? dao.findLiveWorkspaceAccess(studyId) : Map.of();
     Map<String, Long> idCounts =
         entries.asList().stream()
             .filter(JsonElement::isJsonObject)
@@ -301,6 +304,9 @@ public class StudyAssetRecordSync implements ConsentLogger {
       Integer match = live.claim(id);
       if (biospecimens) {
         settleSampleId(entry, rowId(id), match, rowSampleIds.get(match), i);
+      }
+      if (match != null && rowAccess.containsKey(match)) {
+        keepStoredAccess(entry, rowAccess.get(match));
       }
       Fields fields = new Fields(entry);
       if (match != null) {
@@ -334,6 +340,16 @@ public class StudyAssetRecordSync implements ConsentLogger {
             && text.codePointCount(0, text.length()) <= MAX_LEGACY_KEY_LENGTH
         ? text
         : null;
+  }
+
+  /**
+   * A workspace's free-text access is read-only. An entry that sends none, or a blank one, keeps
+   * the text of the row it matches, so an edit cannot erase it.
+   */
+  private static void keepStoredAccess(JsonObject entry, String rowAccess) {
+    if (WorkspaceAccess.isBlank(entry.get(WorkspaceAccess.ACCESS))) {
+      entry.addProperty(WorkspaceAccess.ACCESS, rowAccess);
+    }
   }
 
   /** Decision 12 of study-asset-records-plan.md: a biospecimen's own id lives in sampleId. */

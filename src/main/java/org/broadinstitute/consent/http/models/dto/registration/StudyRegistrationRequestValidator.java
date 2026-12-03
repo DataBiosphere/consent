@@ -15,6 +15,7 @@ import org.apache.commons.validator.routines.EmailValidator;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.StudyAssets;
 import org.broadinstitute.consent.http.models.StudyProperty;
+import org.broadinstitute.consent.http.models.WorkspaceAccess;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup.AccessManagement;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.DatasetRegistrationSchemaV1.NihAnvilUse;
 import org.broadinstitute.consent.http.models.datause.DataUsePrimaryClassifier;
@@ -59,6 +60,9 @@ public class StudyRegistrationRequestValidator {
    * the same lists that persistence stores, so an entry sent only inside the legacy {@code assets}
    * object is still checked.
    *
+   * <p>A workspace entry must also not set or change the free-text {@code access}; see {@link
+   * WorkspaceAccess#violations}.
+   *
    * @param storedProperties The study's properties as stored, or null for a new study
    */
   public List<String> collectAssetViolations(
@@ -81,6 +85,11 @@ public class StudyRegistrationRequestValidator {
               StudyAssets.WORKSPACES,
               registration.getWorkspaces(),
               storedProperties));
+      errors.addAll(
+          WorkspaceAccess.violations(
+              StudyAssets.promotedValue(
+                  registration.getWorkspaces(), registration.getAssets(), StudyAssets.WORKSPACES),
+              new StudyAssets().findAssetList(storedProperties, StudyAssets.WORKSPACES)));
     }
     models.ifPresent(errors::add);
     workspaces.ifPresent(errors::add);

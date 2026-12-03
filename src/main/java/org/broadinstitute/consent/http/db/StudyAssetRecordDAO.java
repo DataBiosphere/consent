@@ -216,6 +216,15 @@ public interface StudyAssetRecordDAO {
       """)
   List<StudyAssetKey> findLiveBiospecimens(@Bind("studyId") Integer studyId);
 
+  @KeyColumn("workspace_id")
+  @ValueColumn("access")
+  @SqlQuery(
+      """
+      SELECT workspace_id, access FROM study_workspace
+      WHERE study_id = :studyId AND retired_date IS NULL AND btrim(access) <> ''
+      """)
+  Map<Integer, String> findLiveWorkspaceAccess(@Bind("studyId") Integer studyId);
+
   @KeyColumn("biospecimen_id")
   @ValueColumn("sample_id")
   @SqlQuery(

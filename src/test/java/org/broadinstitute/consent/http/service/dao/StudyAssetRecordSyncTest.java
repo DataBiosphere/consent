@@ -185,6 +185,47 @@ class StudyAssetRecordSyncTest extends DAOTestHelper {
   }
 
   @Test
+  void testAnUpdateWithNoAccessKeepsTheStoredWorkspaceAccess() throws Exception {
+    Integer studyId =
+        create(
+            prop(
+                "workspaces",
+                """
+                [{"workspaceId": "u-1", "name": "A", "access": "by request"},
+                 {"name": "B", "access": "on site"},
+                 {"name": "C", "access": "by email"},
+                 {"name": "D"}]"""));
+    JsonArray before = stored(studyId, "workspaces");
+
+    update(
+        studyId,
+        prop(
+            "workspaces",
+            """
+            [{"workspaceId": "u-1", "name": "A2"},
+             {"workspaceId": %d, "name": "B2", "access": ""},
+             {"workspaceId": %d, "name": "C2", "access": null},
+             {"workspaceId": %d, "name": "D2", "access": " "},
+             {"name": "E", "access": ""}]"""
+                .formatted(
+                    idOf(before, 1, "workspaceId"),
+                    idOf(before, 2, "workspaceId"),
+                    idOf(before, 3, "workspaceId"))));
+
+    List<StudyWorkspaceRecord> rows = assetDAO.findWorkspacesByStudyId(studyId);
+    assertEquals(List.of("A2", "B2", "C2", "D2", "E"), rows.stream().map(r -> r.name()).toList());
+    assertEquals(
+        Arrays.asList("by request", "on site", "by email", " ", ""),
+        rows.stream().map(StudyWorkspaceRecord::access).toList());
+    JsonArray after = stored(studyId, "workspaces");
+    assertEquals("by request", after.get(0).getAsJsonObject().get("access").getAsString());
+    assertEquals("on site", after.get(1).getAsJsonObject().get("access").getAsString());
+    assertEquals("by email", after.get(2).getAsJsonObject().get("access").getAsString());
+    assertEquals(" ", after.get(3).getAsJsonObject().get("access").getAsString());
+    assertEquals("", after.get(4).getAsJsonObject().get("access").getAsString());
+  }
+
+  @Test
   void testStaleFormMatchesByLegacyKey() throws Exception {
     Integer studyId = create(prop("workspaces", "[{\"workspaceId\": \"u-1\", \"name\": \"Old\"}]"));
     int row = idOf(stored(studyId, "workspaces"), 0, "workspaceId");
