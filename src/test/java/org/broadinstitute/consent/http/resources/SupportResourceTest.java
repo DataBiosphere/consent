@@ -220,7 +220,7 @@ public class SupportResourceTest extends ResourceTest {
     JsonObject obj = new JsonObject();
     obj.add("token", new JsonPrimitive("token value"));
     when(supportRequestService.postAttachmentToSupport(any())).thenReturn(obj);
-    try (Response response = supportResource.postUpload(body("test"), from(CLIENT))) {
+    try (Response response = supportResource.postUpload(body("test"), from(CLIENT), null)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
     }
     // The whole attachment, at the limit, goes to support.
@@ -232,7 +232,7 @@ public class SupportResourceTest extends ResourceTest {
   void testPostUploadOverTheLimit() throws Exception {
     InputStream body = body("tests and more");
 
-    try (Response response = supportResource.postUpload(body, from(CLIENT))) {
+    try (Response response = supportResource.postUpload(body, from(CLIENT), null)) {
       assertEquals(413, response.getStatus());
     }
     assertEquals(" and more", new String(body.readAllBytes()));
@@ -248,7 +248,7 @@ public class SupportResourceTest extends ResourceTest {
     doThrow(new UnprocessableEntityException("Unprocessable"))
         .when(supportRequestService)
         .postAttachmentToSupport(any());
-    try (Response response = supportResource.postUpload(body("test"), from(CLIENT))) {
+    try (Response response = supportResource.postUpload(body("test"), from(CLIENT), null)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY, response.getStatus());
     }
   }
@@ -303,12 +303,12 @@ public class SupportResourceTest extends ResourceTest {
     try {
       List<Future<Response>> inProgress =
           List.of(
-              executor.submit(() -> supportResource.postUpload(body("test"), from(CLIENT))),
-              executor.submit(() -> supportResource.postUpload(body("test"), from(CLIENT))));
+              executor.submit(() -> supportResource.postUpload(body("test"), from(CLIENT), null)),
+              executor.submit(() -> supportResource.postUpload(body("test"), from(CLIENT), null)));
       assertTrue(holding.await(10, TimeUnit.SECONDS));
       ByteArrayInputStream refusedBody = new ByteArrayInputStream("test".getBytes());
 
-      try (Response refused = supportResource.postUpload(refusedBody, from(CLIENT))) {
+      try (Response refused = supportResource.postUpload(refusedBody, from(CLIENT), null)) {
         assertEquals(429, refused.getStatus());
         assertEquals(
             Integer.toString(SupportResource.CLIENT_UPLOADS_RETRY_AFTER_SECONDS),
@@ -316,7 +316,7 @@ public class SupportResourceTest extends ResourceTest {
         assertEquals(new Error(SupportResource.CLIENT_UPLOADS_MESSAGE, 429), refused.getEntity());
       }
       assertEquals(4, refusedBody.available());
-      try (Response other = supportResource.postUpload(body("test"), from("192.0.2.11"))) {
+      try (Response other = supportResource.postUpload(body("test"), from("192.0.2.11"), null)) {
         assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, other.getStatus());
       }
 
@@ -326,7 +326,7 @@ public class SupportResourceTest extends ResourceTest {
           assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
         }
       }
-      try (Response again = supportResource.postUpload(body("test"), from(CLIENT))) {
+      try (Response again = supportResource.postUpload(body("test"), from(CLIENT), null)) {
         assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, again.getStatus());
       }
     } finally {
@@ -340,7 +340,7 @@ public class SupportResourceTest extends ResourceTest {
   void testAnUploadWithoutAClientKeyIsNotLimitedByClient() throws Exception {
     when(supportRequestService.postAttachmentToSupport(any())).thenReturn(new JsonObject());
     for (int i = 0; i < 3; i++) {
-      try (Response response = supportResource.postUpload(body("test"), from(null))) {
+      try (Response response = supportResource.postUpload(body("test"), from(null), null)) {
         assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
       }
     }
@@ -363,11 +363,12 @@ public class SupportResourceTest extends ResourceTest {
             });
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try {
-      Future<Response> first = executor.submit(() -> capped.postUpload(body("test"), from(CLIENT)));
+      Future<Response> first =
+          executor.submit(() -> capped.postUpload(body("test"), from(CLIENT), null));
       assertTrue(holding.await(10, TimeUnit.SECONDS));
       ByteArrayInputStream refusedBody = new ByteArrayInputStream("test".getBytes());
 
-      try (Response refused = capped.postUpload(refusedBody, from("192.0.2.11"))) {
+      try (Response refused = capped.postUpload(refusedBody, from("192.0.2.11"), null)) {
         assertEquals(503, refused.getStatus());
         assertEquals(
             Integer.toString(SupportResource.UPLOAD_RETRY_AFTER_SECONDS),
@@ -404,9 +405,10 @@ public class SupportResourceTest extends ResourceTest {
         .thenReturn(new JsonObject());
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try {
-      Future<Response> first = executor.submit(() -> capped.postUpload(body("test"), from(CLIENT)));
+      Future<Response> first =
+          executor.submit(() -> capped.postUpload(body("test"), from(CLIENT), null));
       assertTrue(holding.await(10, TimeUnit.SECONDS));
-      try (Response refused = capped.postUpload(body("test"), from("192.0.2.11"))) {
+      try (Response refused = capped.postUpload(body("test"), from("192.0.2.11"), null)) {
         assertEquals(503, refused.getStatus());
       }
 
@@ -414,7 +416,7 @@ public class SupportResourceTest extends ResourceTest {
       try (Response response = first.get(10, TimeUnit.SECONDS)) {
         assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
       }
-      try (Response again = capped.postUpload(body("test"), from("192.0.2.11"))) {
+      try (Response again = capped.postUpload(body("test"), from("192.0.2.11"), null)) {
         assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, again.getStatus());
       }
     } finally {
@@ -434,16 +436,16 @@ public class SupportResourceTest extends ResourceTest {
         .thenThrow(new UnprocessableEntityException("Unprocessable"))
         .thenReturn(new JsonObject());
 
-    try (Response sent = capped.postUpload(body("test"), from(CLIENT))) {
+    try (Response sent = capped.postUpload(body("test"), from(CLIENT), null)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, sent.getStatus());
     }
-    try (Response failed = capped.postUpload(body("test"), from(CLIENT))) {
+    try (Response failed = capped.postUpload(body("test"), from(CLIENT), null)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY, failed.getStatus());
     }
-    try (Response tooLarge = capped.postUpload(body("tests and more"), from(CLIENT))) {
+    try (Response tooLarge = capped.postUpload(body("tests and more"), from(CLIENT), null)) {
       assertEquals(413, tooLarge.getStatus());
     }
-    try (Response sentAgain = capped.postUpload(body("test"), from(CLIENT))) {
+    try (Response sentAgain = capped.postUpload(body("test"), from(CLIENT), null)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, sentAgain.getStatus());
     }
   }
@@ -459,7 +461,7 @@ public class SupportResourceTest extends ResourceTest {
     doThrow(new ServiceUnavailableException("The support service is busy.", 30L))
         .when(supportRequestService)
         .postAttachmentToSupport(any());
-    try (Response response = supportResource.postUpload(body("test"), from(CLIENT))) {
+    try (Response response = supportResource.postUpload(body("test"), from(CLIENT), null)) {
       assertEquals(503, response.getStatus());
       assertEquals("30", response.getHeaderString(HttpHeaders.RETRY_AFTER));
       assertEquals(new Error("The support service is busy.", 503), response.getEntity());

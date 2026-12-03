@@ -43,6 +43,12 @@ public class SupportRateLimitConfiguration {
    */
   @NotNull @Positive private Integer maxConcurrentUploadsPerClient = 2;
 
+  /**
+   * How long an upload's body may take to arrive. 25 MB at 256 kbit/s takes about 13 minutes, so 15
+   * minutes refuses no honest upload while ending one that trickles in for good.
+   */
+  @NotNull @Positive private Integer uploadReceiveTimeoutSeconds = 15 * 60;
+
   public int getRequestsPerMinute() {
     return requestsPerMinute;
   }
@@ -65,5 +71,13 @@ public class SupportRateLimitConfiguration {
 
   public void setMaxConcurrentUploadsPerClient(int maxConcurrentUploadsPerClient) {
     this.maxConcurrentUploadsPerClient = maxConcurrentUploadsPerClient;
+  }
+
+  public int getUploadReceiveTimeoutSeconds() {
+    return uploadReceiveTimeoutSeconds;
+  }
+
+  public void setUploadReceiveTimeoutSeconds(int uploadReceiveTimeoutSeconds) {
+    this.uploadReceiveTimeoutSeconds = uploadReceiveTimeoutSeconds;
   }
 }

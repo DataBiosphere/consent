@@ -28,6 +28,15 @@ post:
     422:
       description: |
         Unprocessable Entity: provided content is not processable
+    408:
+      description: |
+        Request Timeout: the attachment was still arriving after
+        `rateLimit.support.uploadReceiveTimeoutSeconds` (15 minutes by default). It is not sent to
+        support.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
     429:
       description: |
         Too many requests from this client IP; retry after `Retry-After` seconds. Either the client

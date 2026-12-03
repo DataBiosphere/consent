@@ -131,6 +131,7 @@ class ConsentModuleTest extends AbstractTestHelper {
         SupportRateLimitConfiguration.DEFAULT_MAX_CONCURRENT_UPLOADS,
         limits.getMaxConcurrentUploads());
     assertEquals(2, limits.getMaxConcurrentUploadsPerClient());
+    assertEquals(900, limits.getUploadReceiveTimeoutSeconds());
   }
 
   @Test
