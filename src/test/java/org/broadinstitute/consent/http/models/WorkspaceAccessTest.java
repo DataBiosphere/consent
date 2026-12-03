@@ -132,5 +132,11 @@ class WorkspaceAccessTest {
     List<Object> storedBeforeTheSync = List.of(Map.of("workspaceId", "u-2", "access", "old"));
     assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(legacyId, List.of()));
     assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(legacyId, storedBeforeTheSync));
+    // Only an id in row-id form shows that the save gave the stored entries rows.
+    for (Object clientId : List.of(0, 7.5, -7, 3000000000L, "007")) {
+      List<Object> stored = List.of(Map.of("workspaceId", clientId, "access", "old"));
+      assertEquals(
+          List.of(VIOLATION_0), WorkspaceAccess.violations(legacyId, stored), "id " + clientId);
+    }
   }
 }

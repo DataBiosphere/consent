@@ -24,6 +24,7 @@ public final class WorkspaceAccess {
   private static final String WORKSPACE_ID = "workspaceId";
   // As StudyAssetRecordSync#rowId reads a string id.
   private static final Pattern ROW_ID = Pattern.compile("[1-9]\\d{0,9}");
+  private static final BigDecimal MAX_ROW_ID = BigDecimal.valueOf(Integer.MAX_VALUE);
 
   private WorkspaceAccess() {}
 
@@ -50,15 +51,17 @@ public final class WorkspaceAccess {
     }
     Gson gson = GsonUtil.getInstance();
     Map<String, JsonElement> storedAccess = new HashMap<>();
-    // The save writes a row id onto each stored entry, so one such id shows that the study has
-    // rows, and with them the save's own check.
+    // The save writes a row id onto each stored entry, so one stored id in row-id form shows that
+    // the study has rows, and with them the save's own check. A list stored before the save
+    // assigned ids holds none: the deploy check of study-asset-records-plan.md proved that no
+    // client id was in row-id form.
     boolean hasRows = false;
     for (Object stored : storedEntries) {
       if (stored instanceof Map<?, ?> map) {
         JsonElement rawId = gson.toJsonTree(map.get(WORKSPACE_ID));
         String id = idText(rawId);
         if (id != null) {
-          hasRows |= !isLegacyId(rawId);
+          hasRows |= isRowId(rawId);
           storedAccess.putIfAbsent(id, gson.toJsonTree(map.get(ACCESS)));
         }
       }
@@ -90,13 +93,36 @@ public final class WorkspaceAccess {
     return value.isJsonPrimitive() && value.getAsJsonPrimitive().isString();
   }
 
-  /** A non-blank string that does not name a row id, so that it can be a row's legacy key. */
+  /** An id that is not in row-id form, so that it can be a row's legacy key. */
   private static boolean isLegacyId(JsonElement id) {
-    if (!isText(id) || id.getAsString().isBlank()) {
+    return idText(id) != null && !isRowId(id);
+  }
+
+  /**
+   * Whether an id is in row-id form, as StudyAssetRecordSync#rowId reads it: a JSON number with a
+   * whole value from 1 to 2147483647, or a string of plain digits with no leading zero in that
+   * range.
+   */
+  private static boolean isRowId(JsonElement id) {
+    if (!id.isJsonPrimitive()) {
       return false;
     }
-    String text = id.getAsString();
-    return !(ROW_ID.matcher(text).matches() && Long.parseLong(text) <= Integer.MAX_VALUE);
+    JsonPrimitive value = id.getAsJsonPrimitive();
+    if (value.isString()) {
+      String text = value.getAsString();
+      return ROW_ID.matcher(text).matches() && Long.parseLong(text) <= Integer.MAX_VALUE;
+    }
+    if (!value.isNumber()) {
+      return false;
+    }
+    try {
+      BigDecimal number = new BigDecimal(value.getAsString());
+      return number.signum() > 0
+          && number.compareTo(MAX_ROW_ID) <= 0
+          && number.stripTrailingZeros().scale() <= 0;
+    } catch (NumberFormatException _) {
+      return false;
+    }
   }
 
   /** Whether an {@code access} value reads as absent: missing, null, or a string of spaces. */
