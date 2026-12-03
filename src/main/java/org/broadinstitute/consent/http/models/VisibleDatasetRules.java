@@ -15,7 +15,8 @@ import java.util.stream.Collectors;
  * @param submittedDarGrant Under the public rule, show a researcher the datasets of their submitted
  *     DARs that are not canceled. Only in the dataset scope; the contract further limits it to the
  *     {@code dataUse} projection.
- * @param approvedRule Hide a controlled dataset that its DAC has not approved
+ * @param approvedRule Hide a controlled dataset that its DAC has not approved. Only in the library
+ *     scopes.
  * @param scope The datasets the request asks for. The DAC scope takes no public rule.
  * @throws IllegalArgumentException for a grant or rule that the contract does not allow in the
  *     scope
@@ -35,6 +36,9 @@ public record VisibleDatasetRules(
     }
     if (submittedDarGrant && !(scope instanceof Datasets)) {
       throw new IllegalArgumentException("The submitted DAR grant applies to the dataset scope");
+    }
+    if (approvedRule && !(scope instanceof FullLibrary || scope instanceof Library)) {
+      throw new IllegalArgumentException("The approved rule applies to the library scopes");
     }
     if (publicRule && scope instanceof Dacs) {
       throw new IllegalArgumentException("The DAC scope takes no public rule");

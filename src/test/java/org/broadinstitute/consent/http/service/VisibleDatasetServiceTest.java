@@ -415,6 +415,9 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
     assertThrows(
         IllegalArgumentException.class,
         () -> new VisibleDatasetRules(true, false, false, false, dacs));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(false, false, false, true, study));
   }
 
   @Test
