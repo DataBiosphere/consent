@@ -10,9 +10,15 @@ import com.google.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ServerErrorException;
 import jakarta.ws.rs.ServiceUnavailableException;
+import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.apache.commons.io.IOUtils;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.broadinstitute.consent.http.configurations.ServicesConfiguration;
 import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
 import org.broadinstitute.consent.http.models.support.DuosTicket;
@@ -30,17 +36,38 @@ public class SupportRequestService implements ConsentLogger {
 
   private static final int TOO_MANY_REQUESTS = 429;
 
+  /**
+   * How long an attachment's call to Zendesk may take, from connecting to reading the answer. Each
+   * upload holds its attachment in memory and its place under the upload cap until the call ends,
+   * so a Zendesk that stops reading must not hold them for good. Long enough to send a 25 MB
+   * attachment at under 1 MB a second.
+   */
+  static final Duration UPLOAD_DEADLINE = Duration.ofSeconds(60);
+
   private final HttpClientUtil clientUtil;
   private final ServicesConfiguration configuration;
   private final TicketFactory ticketFactory;
+  private final Duration uploadDeadline;
 
   @Inject
   public SupportRequestService(
       HttpClientUtil clientUtil, TicketFactory ticketFactory, ServicesConfiguration configuration) {
+    this(clientUtil, ticketFactory, configuration, UPLOAD_DEADLINE);
+  }
+
+  SupportRequestService(
+      HttpClientUtil clientUtil,
+      TicketFactory ticketFactory,
+      ServicesConfiguration configuration,
+      Duration uploadDeadline) {
     this.clientUtil = clientUtil;
     this.configuration = configuration;
     this.ticketFactory = ticketFactory;
+    this.uploadDeadline = uploadDeadline;
   }
+
+  /** Zendesk's answer to an attachment, read whole within the upload's deadline. */
+  private record ZendeskResponse(int code, String reason, String retryAfter, String content) {}
 
   /**
    * Submit binary content to Zendesk as an attachment. The token in the response can be used in a
@@ -52,22 +79,49 @@ public class SupportRequestService implements ConsentLogger {
    */
   public JsonObject postAttachmentToSupport(byte[] content) throws Exception {
     if (configuration.isActivateSupportNotifications()) {
-      GenericUrl genericUrl = new GenericUrl(configuration.postSupportUploadUrl());
-      ByteArrayContent byteContent = new ByteArrayContent("application/binary", content);
-      HttpRequest request = clientUtil.buildUnAuthedPostRequest(genericUrl, byteContent);
-      HttpResponse response = clientUtil.executeRequest(request);
-
-      if (!response.isSuccessStatusCode()) {
-        throw zendeskError(response, "Error sending attachment to support: ");
+      HttpPost request = new HttpPost(configuration.postSupportUploadUrl());
+      request.setHeader("X-App-ID", "DUOS");
+      request.setEntity(new ByteArrayEntity(content, ContentType.create("application/binary")));
+      ZendeskResponse response;
+      try {
+        response =
+            clientUtil.executeWithDeadline(
+                request,
+                uploadDeadline,
+                answer ->
+                    new ZendeskResponse(
+                        answer.getCode(),
+                        answer.getReasonPhrase(),
+                        answer.getFirstHeader("Retry-After") == null
+                            ? null
+                            : answer.getFirstHeader("Retry-After").getValue(),
+                        answer.getEntity() == null
+                            ? ""
+                            : EntityUtils.toString(answer.getEntity(), StandardCharsets.UTF_8)));
+      } catch (IOException | IllegalStateException e) {
+        // Failed, or cancelled at the deadline. A cancel that comes while a connection is being
+        // leased or opened ends in an IllegalStateException (a CancellationException is one).
+        String errorMessage = "Error sending attachment to support: " + e.getMessage();
+        var errorException =
+            new ServerErrorException(errorMessage, HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
+        logException(errorMessage, e);
+        throw errorException;
       }
-      String responseContent = IOUtils.toString(response.getContent(), Charset.defaultCharset());
+
+      if (response.code() < 200 || response.code() >= 300) {
+        throw zendeskError(
+            response.code(),
+            response.reason(),
+            response.retryAfter(),
+            "Error sending attachment to support: ");
+      }
+      String responseContent = response.content();
       JsonObject obj = GsonUtil.getInstance().fromJson(responseContent, JsonObject.class);
       if (obj != null && obj.get("upload") != null) {
         return obj.get("upload").getAsJsonObject();
       } else {
         var errorException =
-            new ServerErrorException(
-                response.getStatusMessage(), HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
+            new ServerErrorException(response.reason(), HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
         String errorMessage = "Error reading attachment response content: " + responseContent;
         logException(errorMessage, errorException);
         throw errorException;
@@ -108,7 +162,11 @@ public class SupportRequestService implements ConsentLogger {
       HttpResponse response = clientUtil.executeRequest(request);
 
       if (!response.isSuccessStatusCode()) {
-        throw zendeskError(response, "Error posting ticket to support: ");
+        throw zendeskError(
+            response.getStatusCode(),
+            response.getStatusMessage(),
+            response.getHeaders().getRetryAfter(),
+            "Error posting ticket to support: ");
       }
       return ticketFactory.parseZendeskResponse(
           IOUtils.toString(response.getContent(), Charset.defaultCharset()));
@@ -117,31 +175,28 @@ public class SupportRequestService implements ConsentLogger {
   }
 
   /**
-   * The error for a Zendesk response that did not succeed. The requests are sent with {@code
-   * executeRequest}, so every status reaches this. A 422 is the client's content. A 429 means
-   * Zendesk is limiting Consent's calls, so the client gets a 503 and Zendesk's {@code
-   * Retry-After}. Any other status, such as a 401 or 404, is Consent's fault and a server error: a
-   * {@link ServerErrorException} takes only a 5xx status, so the 4xx can't be passed to it.
+   * The error for a Zendesk response that did not succeed. Tickets are sent with {@code
+   * executeRequest} and attachments with {@code executeWithDeadline}, so every status reaches this.
+   * A 422 is the client's content. A 429 means Zendesk is limiting Consent's calls, so the client
+   * gets a 503 and Zendesk's {@code Retry-After}. Any other status, such as a 401 or 404, is
+   * Consent's fault and a server error: a {@link ServerErrorException} takes only a 5xx status, so
+   * the 4xx can't be passed to it.
    */
-  private RuntimeException zendeskError(HttpResponse response, String context) {
-    int status = response.getStatusCode();
+  private RuntimeException zendeskError(
+      int status, String reason, String retryAfter, String context) {
     return switch (status) {
       case HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY ->
           // The exception's message names the call: "<context>Unprocessable Entity".
-          logged(
-              "Zendesk answered 422:",
-              new UnprocessableEntityException(context + response.getStatusMessage()));
+          logged("Zendesk answered 422:", new UnprocessableEntityException(context + reason));
       case TOO_MANY_REQUESTS ->
           // The exception's message is the client's, so the log line names the call.
           logged(
               context + status,
-              new ServiceUnavailableException(
-                  SUPPORT_BUSY_MESSAGE, retryAfterSeconds(response.getHeaders().getRetryAfter())));
+              new ServiceUnavailableException(SUPPORT_BUSY_MESSAGE, retryAfterSeconds(retryAfter)));
       // Not logged here: Resource logs an unmapped error and sends it to Sentry itself.
       default ->
           new ServerErrorException(
-              context + status + " " + response.getStatusMessage(),
-              HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
+              context + status + " " + reason, HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
     };
   }
 

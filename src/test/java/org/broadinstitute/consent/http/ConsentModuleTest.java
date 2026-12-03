@@ -29,6 +29,7 @@ import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration
 import org.broadinstitute.consent.http.configurations.MailConfiguration;
 import org.broadinstitute.consent.http.configurations.OidcConfiguration;
 import org.broadinstitute.consent.http.configurations.ServicesConfiguration;
+import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
 import org.broadinstitute.consent.http.db.DaaDAO;
 import org.broadinstitute.consent.http.db.DarCollectionDAO;
 import org.broadinstitute.consent.http.db.DataAccessRequestDAO;
@@ -54,6 +55,7 @@ import org.broadinstitute.consent.http.matching.DataUseUtil;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.support.TicketFactory;
+import org.broadinstitute.consent.http.resources.SupportResource;
 import org.broadinstitute.consent.http.service.AcknowledgementService;
 import org.broadinstitute.consent.http.service.CounterService;
 import org.broadinstitute.consent.http.service.DACAutomationRuleService;
@@ -117,6 +119,15 @@ class ConsentModuleTest extends AbstractTestHelper {
             .build(new File(ResourceHelpers.resourceFilePath("consent-config.yml")));
     environment = new Environment("test");
     injector = Guice.createInjector(new ConsentModule(config, environment));
+  }
+
+  // The support resource is built by Guice, and its upload cap comes from rateLimit.support.
+  @Test
+  void testProvidesTheSupportUploadCap() {
+    assertNotNull(injector.getInstance(SupportResource.class));
+    assertEquals(
+        SupportRateLimitConfiguration.DEFAULT_MAX_CONCURRENT_UPLOADS,
+        injector.getInstance(SupportRateLimitConfiguration.class).getMaxConcurrentUploads());
   }
 
   @Test

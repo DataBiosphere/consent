@@ -1,9 +1,11 @@
 package org.broadinstitute.consent.http.resources;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -15,8 +17,14 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
+import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
 import org.broadinstitute.consent.http.enumeration.SupportRequestType;
 import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
 import org.broadinstitute.consent.http.models.Error;
@@ -46,7 +54,7 @@ public class SupportResourceTest extends ResourceTest {
   public void setUp() {
     StoreConfiguration storeConfiguration = new StoreConfiguration();
     storeConfiguration.setMaxUploadBytes(4);
-    supportResource = new SupportResource(supportRequestService, storeConfiguration);
+    supportResource = new SupportResource(supportRequestService, storeConfiguration, uploadCap(1));
   }
 
   @ParameterizedTest
@@ -237,6 +245,79 @@ public class SupportResourceTest extends ResourceTest {
     try (Response response = supportResource.postUpload(body("test"))) {
       assertEquals(HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY, response.getStatus());
     }
+  }
+
+  private static SupportRateLimitConfiguration uploadCap(int maxConcurrentUploads) {
+    SupportRateLimitConfiguration config = new SupportRateLimitConfiguration();
+    config.setMaxConcurrentUploads(maxConcurrentUploads);
+    return config;
+  }
+
+  // At the cap, an upload is refused with a 503 before a byte of its body is read, and the upload
+  // holding the place is not disturbed.
+  @Test
+  void testAnUploadPastTheCapIsRefusedWithoutReadingItsBody() throws Exception {
+    CountDownLatch holding = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    when(supportRequestService.postAttachmentToSupport(any()))
+        .thenAnswer(
+            _ -> {
+              holding.countDown();
+              assertTrue(release.await(10, TimeUnit.SECONDS));
+              return new JsonObject();
+            });
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      Future<Response> first = executor.submit(() -> supportResource.postUpload(body("test")));
+      assertTrue(holding.await(10, TimeUnit.SECONDS));
+      ByteArrayInputStream refusedBody = new ByteArrayInputStream("test".getBytes());
+
+      try (Response refused = supportResource.postUpload(refusedBody)) {
+        assertEquals(503, refused.getStatus());
+        assertEquals(
+            Integer.toString(SupportResource.UPLOAD_RETRY_AFTER_SECONDS),
+            refused.getHeaderString(HttpHeaders.RETRY_AFTER));
+        assertEquals(new Error(SupportResource.UPLOADS_BUSY_MESSAGE, 503), refused.getEntity());
+      }
+      assertEquals(4, refusedBody.available());
+
+      release.countDown();
+      try (Response response = first.get(10, TimeUnit.SECONDS)) {
+        assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, response.getStatus());
+      }
+      verify(supportRequestService, times(1)).postAttachmentToSupport(any());
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+    }
+  }
+
+  // An upload gives its place back however it ends: sent, refused by Zendesk, or over the size
+  // limit. With a cap of one, each upload after these would be refused if one had kept it.
+  @Test
+  void testAnUploadGivesItsPlaceBackHoweverItEnds() throws Exception {
+    when(supportRequestService.postAttachmentToSupport(any()))
+        .thenReturn(new JsonObject())
+        .thenThrow(new UnprocessableEntityException("Unprocessable"))
+        .thenReturn(new JsonObject());
+
+    try (Response sent = supportResource.postUpload(body("test"))) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, sent.getStatus());
+    }
+    try (Response failed = supportResource.postUpload(body("test"))) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_UNPROCESSABLE_ENTITY, failed.getStatus());
+    }
+    try (Response tooLarge = supportResource.postUpload(body("tests and more"))) {
+      assertEquals(413, tooLarge.getStatus());
+    }
+    try (Response sentAgain = supportResource.postUpload(body("test"))) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_CREATED, sentAgain.getStatus());
+    }
+  }
+
+  @Test
+  void testTheUploadCapDefaultsToEight() {
+    assertEquals(8, new SupportRateLimitConfiguration().getMaxConcurrentUploads());
   }
 
   // Zendesk limiting Consent's calls reaches the client as a 503 with Retry-After.
