@@ -7,6 +7,8 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -15,6 +17,8 @@ import java.util.concurrent.Semaphore;
 import org.broadinstitute.consent.http.cloudstore.UploadTooLargeException;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
 import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
+import org.broadinstitute.consent.http.filters.PerClientLimiter;
+import org.broadinstitute.consent.http.filters.PublicRateLimitFilter;
 import org.broadinstitute.consent.http.filters.UploadSizeLimited;
 import org.broadinstitute.consent.http.models.Error;
 import org.broadinstitute.consent.http.models.support.SupportRequester;
@@ -30,6 +34,12 @@ public class SupportResource extends Resource {
    */
   public static final long MAX_REQUEST_BYTES = 64_000;
 
+  /** Seconds a client refused for having too many uploads in progress is told to wait. */
+  static final int CLIENT_UPLOADS_RETRY_AFTER_SECONDS = 10;
+
+  static final String CLIENT_UPLOADS_MESSAGE =
+      "You are already uploading attachments. Please wait for them to finish.";
+
   /** Seconds a client refused at the upload cap is told to wait: about one upload's time. */
   static final int UPLOAD_RETRY_AFTER_SECONDS = 10;
 
@@ -40,6 +50,13 @@ public class SupportResource extends Resource {
 
   /** The largest attachment, the same limit as stored uploads (googleStore.maxUploadBytes). */
   private final long maxUploadBytes;
+
+  /**
+   * Uploads in progress for each client IP ({@code
+   * rateLimit.support.maxConcurrentUploadsPerClient}), so one client can't hold every upload a pod
+   * will take. Application registers one instance of this resource, so the limit is per pod.
+   */
+  private final PerClientLimiter clientUploads;
 
   /**
    * One permit per upload this pod is handling ({@code rateLimit.support.maxConcurrentUploads}).
@@ -56,6 +73,8 @@ public class SupportResource extends Resource {
       SupportRateLimitConfiguration supportRateLimitConfiguration) {
     this.supportRequestService = supportRequestService;
     this.maxUploadBytes = storeConfiguration.getMaxUploadBytes();
+    this.clientUploads =
+        new PerClientLimiter(supportRateLimitConfiguration.getMaxConcurrentUploadsPerClient());
     this.uploadPermits = new Semaphore(supportRateLimitConfiguration.getMaxConcurrentUploads());
   }
 
@@ -80,10 +99,31 @@ public class SupportResource extends Resource {
   @UploadSizeLimited
   @Consumes("application/binary")
   @Produces(MediaType.APPLICATION_JSON)
-  public Response postUpload(InputStream body) {
+  public Response postUpload(InputStream body, @Context ContainerRequestContext request) {
+    // The key PublicRateLimitFilter limited this request by. It sets one on every support request;
+    // without one, as only a misconfigured server would have, the upload is not limited by client.
+    String client =
+        request.getProperty(PublicRateLimitFilter.CLIENT_IP_PROPERTY) instanceof String key
+            ? key
+            : null;
+    if (client == null) {
+      logWarn("Support upload has no client key; not limited by client");
+    } else if (!clientUploads.tryAcquire(client)) {
+      // Refused before the body is read.
+      logWarn("Support upload refused: client " + client + " has too many uploads in progress");
+      return Response.status(Response.Status.TOO_MANY_REQUESTS)
+          .type(MediaType.APPLICATION_JSON)
+          .header(HttpHeaders.RETRY_AFTER, CLIENT_UPLOADS_RETRY_AFTER_SECONDS)
+          .entity(
+              new Error(CLIENT_UPLOADS_MESSAGE, Response.Status.TOO_MANY_REQUESTS.getStatusCode()))
+          .build();
+    }
     // Taken before the body is read, so a refused upload costs no memory. Never waits: a client
     // that would wait here would hold its connection instead.
     if (!uploadPermits.tryAcquire()) {
+      if (client != null) {
+        clientUploads.release(client);
+      }
       logWarn("Support upload refused: " + UPLOADS_BUSY_MESSAGE);
       return Response.status(Response.Status.SERVICE_UNAVAILABLE)
           .type(MediaType.APPLICATION_JSON)
@@ -106,6 +146,9 @@ public class SupportResource extends Resource {
       return createExceptionResponse(e);
     } finally {
       uploadPermits.release();
+      if (client != null) {
+        clientUploads.release(client);
+      }
     }
   }
 }

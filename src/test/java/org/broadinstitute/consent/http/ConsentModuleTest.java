@@ -121,13 +121,16 @@ class ConsentModuleTest extends AbstractTestHelper {
     injector = Guice.createInjector(new ConsentModule(config, environment));
   }
 
-  // The support resource is built by Guice, and its upload cap comes from rateLimit.support.
+  // The support resource is built by Guice, and its upload limits come from rateLimit.support.
   @Test
-  void testProvidesTheSupportUploadCap() {
+  void testProvidesTheSupportUploadLimits() {
     assertNotNull(injector.getInstance(SupportResource.class));
+    SupportRateLimitConfiguration limits =
+        injector.getInstance(SupportRateLimitConfiguration.class);
     assertEquals(
         SupportRateLimitConfiguration.DEFAULT_MAX_CONCURRENT_UPLOADS,
-        injector.getInstance(SupportRateLimitConfiguration.class).getMaxConcurrentUploads());
+        limits.getMaxConcurrentUploads());
+    assertEquals(2, limits.getMaxConcurrentUploadsPerClient());
   }
 
   @Test
