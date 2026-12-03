@@ -287,11 +287,7 @@ public class StudyAssetRecordSync implements ConsentLogger {
     boolean biospecimens = type.key().equals(StudyAssets.BIOSPECIMENS);
     Map<Integer, String> rowSampleIds =
         biospecimens ? dao.findLiveBiospecimenSampleIds(studyId) : Map.of();
-    boolean workspaces = type.key().equals(StudyAssets.WORKSPACES);
-    // A study with no live rows has none to compare with: it is new, or stored before the sync
-    // existed. The registration validator alone judges its entries, against the stored list.
-    boolean checkAccess = registrationWrite && !live.ids.isEmpty();
-    Map<Integer, String> rowAccess = workspaces ? dao.findLiveWorkspaceAccess(studyId) : Map.of();
+    RowAccess rowAccess = RowAccess.of(type, dao, studyId, registrationWrite, live);
     Map<String, Long> idCounts =
         entries.asList().stream()
             .filter(JsonElement::isJsonObject)
@@ -313,9 +309,7 @@ public class StudyAssetRecordSync implements ConsentLogger {
       if (biospecimens) {
         settleSampleId(entry, rowId(id), match, rowSampleIds.get(match), i);
       }
-      if (workspaces) {
-        settleAccess(entry, match == null ? null : rowAccess.get(match), checkAccess, i);
-      }
+      rowAccess.settle(entry, match, i);
       Fields fields = new Fields(entry);
       if (match != null) {
         writes.update(entry, match, type.toRecord().build(match, studyId, null, fields));
@@ -351,9 +345,9 @@ public class StudyAssetRecordSync implements ConsentLogger {
   }
 
   /**
-   * A workspace's free-text access is read-only. An entry that sends none, or a blank one, keeps
-   * the text of the row it claims, so an edit cannot erase it. A registration write that sends any
-   * other text than its row's is rejected: the row is the one this write claims under the study
+   * A workspace's free-text access is read-only. An entry of a registration write that sends none,
+   * or a blank one, keeps the text of the row it claims, so an edit cannot erase it. One that sends
+   * any other text than its row's is rejected: the row is the one this write claims under the study
    * lock, so an entry that claims none, such as a second entry with an id already claimed, cannot
    * carry a stored value onto a new row. The registration validator makes the same check earlier,
    * against the stored list, but it cannot match a stale form's legacy id and does not hold the
@@ -361,24 +355,40 @@ public class StudyAssetRecordSync implements ConsentLogger {
    *
    * <p>A value that is not text is left to the validator. It is never stored in the row.
    *
-   * @param rowAccess The non-blank access of the claimed row, or null
-   * @param check Whether the entry comes from a registration write. A sync of lists already stored
-   *     changes and rejects nothing, so a data fix can clear or change the text.
+   * @param byRow The non-blank access of each live workspace row; null when there is nothing to
+   *     settle. That is so for every other type, and for a sync of lists already stored, which
+   *     changes and rejects nothing so that a data fix can clear or change the text. It is also so
+   *     for a study with no live rows, which is new or was stored before the sync existed: the
+   *     validator alone judges its entries.
    */
-  private static void settleAccess(
-      JsonObject entry, String rowAccess, boolean check, int position) {
-    JsonElement sent = entry.get(WorkspaceAccess.ACCESS);
-    if (WorkspaceAccess.isBlank(sent)) {
-      if (check && rowAccess != null) {
-        entry.addProperty(WorkspaceAccess.ACCESS, rowAccess);
-      }
-      return;
+  private record RowAccess(Map<Integer, String> byRow) {
+
+    static RowAccess of(
+        AssetType<?> type,
+        StudyAssetRecordDAO dao,
+        Integer studyId,
+        boolean registrationWrite,
+        LiveRows live) {
+      boolean settles =
+          registrationWrite && type.key().equals(StudyAssets.WORKSPACES) && !live.ids.isEmpty();
+      return new RowAccess(settles ? dao.findLiveWorkspaceAccess(studyId) : null);
     }
-    if (check
-        && sent.isJsonPrimitive()
-        && sent.getAsJsonPrimitive().isString()
-        && !NulCharacters.stripFrom(sent.getAsString()).equals(rowAccess)) {
-      throw new BadRequestException(WorkspaceAccess.violation(position));
+
+    void settle(JsonObject entry, Integer match, int position) {
+      if (byRow == null) {
+        return;
+      }
+      String rowAccess = match == null ? null : byRow.get(match);
+      JsonElement sent = entry.get(WorkspaceAccess.ACCESS);
+      if (WorkspaceAccess.isBlank(sent)) {
+        if (rowAccess != null) {
+          entry.addProperty(WorkspaceAccess.ACCESS, rowAccess);
+        }
+      } else if (sent.isJsonPrimitive()
+          && sent.getAsJsonPrimitive().isString()
+          && !NulCharacters.stripFrom(sent.getAsString()).equals(rowAccess)) {
+        throw new BadRequestException(WorkspaceAccess.violation(position));
+      }
     }
   }
 
