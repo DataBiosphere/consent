@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonObject;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -29,6 +31,7 @@ import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.Election;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.Vote;
+import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -256,6 +259,28 @@ class VoteDAOTest extends DAOTestHelper {
     SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
     assertEquals(sdf.format(vote.getCreateDate()), sdf.format(now));
     assertEquals(sdf.format(vote.getUpdateDate()), sdf.format(now));
+  }
+
+  @Test
+  void testVoteKeepsTheTimeOfItsUpdateDate() {
+    User user = createUser();
+    Dataset dataset = createDataset();
+    DataAccessRequest dar = createDataAccessRequestV3();
+    Election election = createDataAccessElection(dar.getReferenceId(), dataset.getDatasetId());
+    Vote v = createDacVote(user.getUserId(), election.getElectionId());
+    // A time late in the day, so a day-only read loses part of the value.
+    Date updated = Date.from(Instant.parse("2026-11-09T22:15:30.123Z"));
+    Date created = Date.from(Instant.parse("2026-11-09T08:00:00.456Z"));
+    updateVote(
+        true, "rationale", updated, v.getVoteId(), false, election.getElectionId(), created, false);
+
+    Vote vote = voteDAO.findVoteById(v.getVoteId());
+
+    assertEquals(updated.getTime(), vote.getUpdateDate().getTime());
+    // The API sends both dates the same way: as epoch milliseconds.
+    JsonObject json = GsonUtil.getInstance().toJsonTree(vote).getAsJsonObject();
+    assertEquals(updated.getTime(), json.get("updateDate").getAsLong());
+    assertEquals(created.getTime(), json.get("createDate").getAsLong());
   }
 
   @Test

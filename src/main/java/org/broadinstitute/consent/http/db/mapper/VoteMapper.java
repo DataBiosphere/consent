@@ -14,7 +14,7 @@ public class VoteMapper implements RowMapper<Vote> {
         (r.getString("vote") == null) ? null : r.getBoolean("vote"),
         r.getInt("user_id"),
         r.getTimestamp("create_date"),
-        r.getDate("update_date"),
+        r.getTimestamp("update_date"),
         r.getInt("election_id"),
         r.getString("rationale"),
         r.getString("type"),
