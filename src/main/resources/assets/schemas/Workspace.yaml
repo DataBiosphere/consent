@@ -34,7 +34,7 @@ properties:
   access:
     type: string
     deprecated: true
-    description: Deprecated and read-only. Free-text access level of the workspace, superseded by `accessManagement`. A create or update that sets a new value or changes the stored value returns 400. A request can omit the field, send it blank, or send the stored value back unchanged.
+    description: Deprecated and read-only. Free-text access level of the workspace, superseded by `accessManagement`. A create or update that sets a new value or changes the stored value returns 400. A request can omit the field, send it blank, or send the stored value back unchanged; the stored value is kept in each case.
   tags:
     type: array
     items:

@@ -138,4 +138,26 @@ class WorkspaceAccessTest {
     assertTrue(WorkspaceAccess.violations(reordered, stored).isEmpty());
     assertEquals(List.of(VIOLATION_0, VIOLATION_1), WorkspaceAccess.violations(swapped, stored));
   }
+
+  /** A stale form's id can be a row's legacy key, which only the save can match. */
+  @Test
+  void testATextAccessOnALegacyIdIsLeftToTheSave() {
+    List<Object> legacyId = List.of(Map.of("workspaceId", "u-1", "access", "by request"));
+    List<Object> notText = List.of(Map.of("workspaceId", "u-1", "access", 7));
+    List<Object> rowFormText = List.of(Map.of("workspaceId", "6", "access", "by request"));
+
+    assertTrue(WorkspaceAccess.violations(legacyId, STORED).isEmpty());
+    assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(notText, STORED));
+    assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(rowFormText, STORED));
+    // A study with no rows has none that the id can name, and the save does not check it.
+    List<Object> storedBeforeTheSync = List.of(Map.of("workspaceId", "u-2", "access", "old"));
+    assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(legacyId, List.of()));
+    assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(legacyId, storedBeforeTheSync));
+    // Only an id in row-id form shows that the save gave the stored entries rows.
+    for (Object clientId : List.of(0, 7.5, -7, 3000000000L, "007")) {
+      List<Object> stored = List.of(Map.of("workspaceId", clientId, "access", "old"));
+      assertEquals(
+          List.of(VIOLATION_0), WorkspaceAccess.violations(legacyId, stored), "id " + clientId);
+    }
+  }
 }
