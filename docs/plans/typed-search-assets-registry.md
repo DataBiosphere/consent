@@ -52,12 +52,13 @@ value gets a 400.
 
 Each type has one projection, `row`, which is the default. Another `projection` value gets a 400.
 Every row has `studyId`, `studyName` (`study.studyName`), and `assetKey`. The other fields are
-those that duos-ui reads into the row today, with the names of the source entry:
+those that duos-ui reads into the row today, with the names of the source entry. The one exception
+is the `dataUse` of a `models` or `workspaces` row, which the notes below the table describe:
 
 | `assetType` | Fields |
 | --- | --- |
-| `models` | `modelId`, `duosIdentifier`, `name`, `description`, `url`, `format`, `license`, `cloud`, `trainedOnDatasets`, `maintainer` (`name`, `email`), `tags` |
-| `workspaces` | `workspaceId`, `duosIdentifier`, `name`, `platform`, `url`, `description`, `tools`, `cloud`, `tags` |
+| `models` | `modelId`, `duosIdentifier`, `name`, `description`, `url`, `format`, `license`, `cloud`, `trainedOnDatasets`, `maintainer` (`name`, `email`), `tags`, `accessManagement`, `dataUse` |
+| `workspaces` | `workspaceId`, `duosIdentifier`, `name`, `platform`, `url`, `description`, `tools`, `cloud`, `tags`, `accessManagement`, `dataUse` |
 | `biospecimens` | `biospecimenId`, `sampleId`, `duosIdentifier`, `donorId`, `specimenType`, `preservationMethod`, `preservationDetails`, `dateOfCollection`, `postMortemInterval` (`value`, `unit`), `sex`, `age`, `race`, `countryOfOrigin`, `extractedDiagnoses`, `pathology`, `organization`, `sourceSite`, `optionalDataUse` |
 | `clinical_trials` | `clinicalTrialId`, `title`, `registry`, `identifier`, `status`, `sponsor`, `startDate`, `endDate`, `interventionType`, `description`, `phase`, `url`, `tags` |
 | `publications` | `publicationId`, `title`, `pubmedId`, `publishedDate`, `authors` (`name`, `orcId`), `bibliographicCitation`, `datasetCitation`, `citation`, `journal`, `doi`, `url`, `access`, `tags` |
@@ -77,6 +78,24 @@ those that duos-ui reads into the row today, with the names of the source entry:
   last; the server does not fail on it (design section 4.2, "safe cast").
 - `duosIdentifier` is the identifier that consent adds to models, workspaces, and biospecimens
   (`DUOS-M-000045`, DT-4209).
+- **Access management and data use (DT-4580).** A `models` or `workspaces` row has the
+  `accessManagement` of the source entry (`controlled`, `open`, or `external`). It is absent when
+  the entry has no value. It is also absent when the stored value is not one of the three: consent
+  keeps such a value through an edit of the study when it was stored before the validation existed
+  (`AssetDataUse.violations`), and duos-ui leaves it out of the row today (`toAssetDataUseFields`).
+  The server does not fail on it, and the row sorts last (contract section 5).
+- The `dataUse` of a `models` or `workspaces` row is not the `dataUse` of the source entry, which
+  is the stored data use object. It is the summary that consent derives from that object
+  (`dataUseSummary`, DT-4301), as duos-ui reads it into the row today (`toAssetDataUseFields`,
+  `libs/assetDataUse.ts`, duos-ui `ef8a1c2d`, DT-4303). It has the shape of the `datasets` view
+  ([`typed-search-datasets-registry.md`](typed-search-datasets-registry.md) section 4). It is always
+  present (contract section 7). It has empty lists when the entry has no data use, and when consent
+  cannot read the stored data use and so derives no summary. This is a change from today: duos-ui
+  leaves `dataUse` out of such a row.
+- `accessManagement` is a sort key (section 3). No filter key, facet key, or search field reads
+  the two fields. The `accessManagement`, `dataUse`, and `dataUseModifiers` filter keys are the
+  dataset keys (section 4): they read the datasets of the study, not the row. DT-4304 adds the row
+  filters.
 
 ## 3. Sort keys
 
@@ -85,8 +104,8 @@ today. A column with a list of values (chips) is not sortable and has no sort ke
 
 | `assetType` | Sort keys |
 | --- | --- |
-| `models` | `name`, `studyName`, `duosIdentifier`, `format`, `license`, `maintainerName` |
-| `workspaces` | `name`, `studyName`, `duosIdentifier`, `platform`, `description` |
+| `models` | `name`, `studyName`, `duosIdentifier`, `format`, `license`, `maintainerName`, `accessManagement` |
+| `workspaces` | `name`, `studyName`, `duosIdentifier`, `platform`, `description`, `accessManagement` |
 | `biospecimens` | `studyName`, `duosIdentifier`, `sampleId`, `specimenType`, `donorId`, `dateOfCollection` |
 | `clinical_trials` | `title`, `studyName`, `identifier`, `status`, `phase`, `interventionType`, `sponsor`, `startDate` |
 | `publications` | `title`, `studyName`, `journal`, `publishedDate`, `pubmedId`, `doi`, `access`, `citation` |
@@ -95,6 +114,10 @@ today. A column with a list of values (chips) is not sortable and has no sort ke
 | `funding_resources` | `studyName`, `fundingId`, `funderName`, `funderProgram`, `grantNumber`, `projectTitle`, `startDate` |
 
 - `maintainerName` sorts by `maintainer.name`. The Maintainer column shows that name.
+- `accessManagement` sorts by the stored value (`controlled`, `external`, `open`), as in the
+  `datasets` view. This is a change from today: the Access Management column sorts by the label of
+  its pill (`External to DUOS`, `Open Access`, `via DUOS`). The Data Use column is not sortable and
+  has no sort key.
 - Text sorts by its bytes, with regard to case, as in each view (contract section 5). Dates sort as
   dates. `citation` sorts `false` before `true`.
 - Without `sort`, and as the tie-breaker, the order is `studyId`, then `assetKey` (contract section

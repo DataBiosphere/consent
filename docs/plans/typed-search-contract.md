@@ -298,7 +298,8 @@ The `datasets`, `studies`, and `assets` views return the page that the server us
   list in place of a missing value. The one exception is `dataUse`, which is always present in a
   projection that has it, as `{ "primary": [...], "secondary": [...] }` with empty lists when the
   dataset has no codes, so that callers can compare it as a whole (DAR review groups datasets by
-  `dataUse`, `BucketUtils.ts`).
+  `dataUse`, `BucketUtils.ts`). The same rule applies to the `dataUse` of a `models` or
+  `workspaces` row of the `assets` view.
 - `facets` has one entry for each requested facet key. Each entry is a list of `value` and `count`,
   by count descending, then by value ascending. In the `datasets` and `studies` views, a facet counts
   datasets, as the ES facets do today (the Studies tab facets also count dataset documents). In the

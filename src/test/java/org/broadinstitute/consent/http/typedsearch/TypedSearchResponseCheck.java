@@ -22,6 +22,8 @@ final class TypedSearchResponseCheck {
 
   private static final int DEFAULT_LIMIT = 25;
 
+  private static final List<String> ACCESS_MANAGEMENT = List.of("controlled", "open", "external");
+
   private TypedSearchResponseCheck() {}
 
   /** Adds each rule of the contract that the body breaks to {@code errors}. */
@@ -153,11 +155,20 @@ final class TypedSearchResponseCheck {
             "dataUse is always { primary: [...], secondary: [...] } of { code, description }"
                 + " (contract section 7)");
       }
+      checkAccessManagement(row, errors);
       if (assetType != null) {
         checkAssetKey(row, view.path("assetTypes").get(assetType), errors);
       }
     }
     checkFacetBody(request.path("facets"), body.path("facets"), errors);
+  }
+
+  /** A row that has accessManagement holds one of the three stored values. */
+  private static void checkAccessManagement(JsonNode row, List<String> errors) {
+    JsonNode value = row.get("accessManagement");
+    if (value != null && !(value.isTextual() && ACCESS_MANAGEMENT.contains(value.asText()))) {
+      errors.add("accessManagement must be one of " + ACCESS_MANAGEMENT);
+    }
   }
 
   /** A whole JSON number that fits in a long, so that asLong does not wrap. */

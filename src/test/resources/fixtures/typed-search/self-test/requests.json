@@ -50,5 +50,7 @@
   {"error": "facet  needs the field key", "request": {"view": "datasets", "scope": {"library": null}, "facets": [{"size": 5}, {"key": "dac"}]}},
   {"error": "unknown filter key: workspaceAccess", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "filters": [{"key": "workspaceAccess", "values": ["open"]}]}},
   {"error": "unknown facet key: workspaceAccess", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "facets": [{"key": "workspaceAccess"}]}},
-  {"error": "unknown sort key: access", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "sort": {"key": "access"}}}
+  {"error": "unknown sort key: access", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "sort": {"key": "access"}}},
+  {"error": "unknown sort key: dataUse", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "sort": {"key": "dataUse"}}},
+  {"error": "unknown facet key: accessManagement", "request": {"view": "assets", "assetType": "models", "scope": {"library": null}, "facets": [{"key": "accessManagement"}]}}
 ]

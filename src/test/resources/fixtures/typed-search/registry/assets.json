@@ -20,9 +20,11 @@
         "trainedOnDatasets",
         "maintainer.name",
         "maintainer.email",
-        "tags"
+        "tags",
+        "accessManagement",
+        "dataUse"
       ],
-      "sorts": [ "name", "studyName", "duosIdentifier", "format", "license", "maintainerName" ],
+      "sorts": [ "name", "studyName", "duosIdentifier", "format", "license", "maintainerName", "accessManagement" ],
       "filters": { "modelFormat": "text", "modelLicense": "text", "modelCloud": "text", "modelTags": "text" },
       "facets": [ "modelFormat", "modelLicense", "modelCloud", "modelTags" ]
     },
@@ -38,9 +40,11 @@
         "description",
         "tools",
         "cloud",
-        "tags"
+        "tags",
+        "accessManagement",
+        "dataUse"
       ],
-      "sorts": [ "name", "studyName", "duosIdentifier", "platform", "description" ],
+      "sorts": [ "name", "studyName", "duosIdentifier", "platform", "description", "accessManagement" ],
       "filters": {
         "workspaceTools": "text",
         "workspacePlatform": "text",
