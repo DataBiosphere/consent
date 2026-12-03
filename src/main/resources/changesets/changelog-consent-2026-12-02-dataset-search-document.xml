@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+  <!-- The search document table of the Elasticsearch replacement (DT-4502, storage B in
+       docs/plans/elasticsearch-to-postgresql-plan.md). One row per published dataset: a row means
+       "published in the library". The table starts empty. The application builds the document and
+       sets the typed columns. DT-4516 adds the text search column and its index.
+
+       The typed columns serve the dataset filters in
+       docs/plans/typed-search-datasets-registry.md. They are filter values only:
+       - Access and scope rules do not read them. Those rules join the live tables (plan
+         section 4.1), for example dataset.dac_id.
+       - The dac filter matches a DAC name, so a query joins dac on dac_id for the current name.
+       - The asset filter keys, the sort keys and the study id read the document.
+       - The dataUse, dataUseModifiers and dataType filters ignore case, and an array operator
+         does not. So the writer stores data_use_codes, data_use_modifier_codes and data_types in
+         lower case, and a query compares lower-case values. Values to show come from the document.
+
+       dac_id can be stale. The application soft-deletes a DAC (dac.deleted = true) and clears
+       dataset.dac_id, so the foreign key to dac does not act on that delete: it only refuses an id
+       that is not in dac, and clears the id on a hard delete. The code that deletes a DAC must
+       also update or build again the rows of its datasets.
+
+       update_date gets now() only on insert: the code that writes a row sets it on each update. -->
+  <changeSet id="changelog-consent-2026-12-02-dataset-search-document" author="grushton">
+    <!-- Raw SQL, because the array columns have no Liquibase type. -->
+    <!-- SET LOCAL ends with this changeset's transaction. The foreign keys lock dataset and dac
+         for a moment, so a busy table fails the deploy fast. -->
+    <sql>SET LOCAL lock_timeout = '10s'</sql>
+    <sql>
+      CREATE TABLE dataset_search_document (
+        dataset_id bigint PRIMARY KEY
+          CONSTRAINT fk_dataset_search_document_dataset
+          REFERENCES dataset (dataset_id) ON DELETE CASCADE,
+        document jsonb NOT NULL,
+        access_management text,
+        data_use_codes text[],
+        data_use_modifier_codes text[],
+        data_types text[],
+        dac_id bigint
+          CONSTRAINT fk_dataset_search_document_dac
+          REFERENCES dac (dac_id) ON DELETE SET NULL,
+        participant_count integer,
+        so_approval_model text,
+        instant_approval boolean,
+        create_date timestamp with time zone NOT NULL DEFAULT now(),
+        update_date timestamp with time zone NOT NULL DEFAULT now()
+      )
+    </sql>
+    <rollback>
+      <sql>SET LOCAL lock_timeout = '10s'</sql>
+      <dropTable tableName="dataset_search_document"/>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

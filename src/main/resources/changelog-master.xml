@@ -314,4 +314,5 @@
   <include file="changesets/changelog-consent-2026-11-30-timestamptz-user-sessions.xml" relativeToChangelogFile="true" />
   <include file="changesets/changelog-consent-2026-11-30-timestamptz-user-session-audit.xml" relativeToChangelogFile="true" />
   <include file="changesets/changelog-consent-2026-12-01-workspace-access-management.xml" relativeToChangelogFile="true" />
+  <include file="changesets/changelog-consent-2026-12-02-dataset-search-document.xml" relativeToChangelogFile="true" />
 </databaseChangeLog>
