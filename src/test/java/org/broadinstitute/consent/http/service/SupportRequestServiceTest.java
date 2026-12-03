@@ -12,6 +12,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -26,8 +27,10 @@ import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ServerErrorException;
 import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.core.HttpHeaders;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.URL;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -235,6 +238,58 @@ class SupportRequestServiceTest extends WireMockTestHelper {
     assertThrows(
         UnprocessableEntityException.class,
         () -> service.postAttachmentToSupport("Test".getBytes()));
+  }
+
+  // A Zendesk that takes the connection and stops reading can't hold an attachment's call, and
+  // with it the upload's memory and its place under the upload cap: at the deadline the call is
+  // cancelled, its connection closed, and it fails. The socket here is never read, so once its
+  // buffers fill the write blocks; a write timeout on NetHttpTransport left such a call blocked.
+  @Test
+  void testAnAttachmentToAZendeskThatStopsReadingEndsAtTheDeadline() throws Exception {
+    try (ServerSocket stalled = new ServerSocket(0)) {
+      when(config.isActivateSupportNotifications()).thenReturn(true);
+      when(config.postSupportUploadUrl())
+          .thenReturn("http://localhost:" + stalled.getLocalPort() + "/");
+      SupportRequestService deadlined =
+          new SupportRequestService(
+              new HttpClientUtil(config), new TicketFactory(), config, Duration.ofMillis(500));
+      byte[] attachment = new byte[25_000_000];
+
+      ServerErrorException e =
+          assertTimeoutPreemptively(
+              Duration.ofSeconds(30),
+              () ->
+                  assertThrows(
+                      ServerErrorException.class,
+                      () -> deadlined.postAttachmentToSupport(attachment)));
+
+      assertEquals(500, e.getResponse().getStatus());
+    }
+  }
+
+  // Zendesk's 503 with a Retry-After is not retried after it: the call ends at once, and within the
+  // deadline. The client's default retry would sleep past the deadline, where its cancel can't
+  // reach.
+  @Test
+  void testAnAttachmentIsNotRetriedAfterZendesksRetryAfter() throws Exception {
+    when(config.isActivateSupportNotifications()).thenReturn(true);
+    when(config.postSupportUploadUrl()).thenReturn(mockServerBaseUrl() + "/");
+    wireMockServer.stubFor(
+        post(anyUrl())
+            .willReturn(
+                aResponse()
+                    .withStatus(HttpStatusCodes.STATUS_CODE_SERVICE_UNAVAILABLE)
+                    .withHeader("Retry-After", "5")));
+    SupportRequestService deadlined =
+        new SupportRequestService(
+            new HttpClientUtil(config), new TicketFactory(), config, Duration.ofSeconds(1));
+
+    long start = System.nanoTime();
+    assertThrows(
+        ServerErrorException.class, () -> deadlined.postAttachmentToSupport("Test".getBytes()));
+
+    assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(4)) < 0);
+    wireMockServer.verify(exactly(1), postRequestedFor(anyUrl()));
   }
 
   // Zendesk limiting Consent's calls is a 503 for the client, with Zendesk's Retry-After. A

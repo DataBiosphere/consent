@@ -13,6 +13,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.InputStream;
+import java.util.concurrent.Semaphore;
 import org.broadinstitute.consent.http.cloudstore.UploadTooLargeException;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
 import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
@@ -39,6 +40,12 @@ public class SupportResource extends Resource {
   static final String CLIENT_UPLOADS_MESSAGE =
       "You are already uploading attachments. Please wait for them to finish.";
 
+  /** Seconds a client refused at the upload cap is told to wait: about one upload's time. */
+  static final int UPLOAD_RETRY_AFTER_SECONDS = 10;
+
+  static final String UPLOADS_BUSY_MESSAGE =
+      "Too many attachments are being uploaded. Please try again in a few seconds.";
+
   private final SupportRequestService supportRequestService;
 
   /** The largest attachment, the same limit as stored uploads (googleStore.maxUploadBytes). */
@@ -51,6 +58,14 @@ public class SupportResource extends Resource {
    */
   private final PerClientLimiter clientUploads;
 
+  /**
+   * One permit per upload this pod is handling ({@code rateLimit.support.maxConcurrentUploads}).
+   * Each upload is held in memory until Zendesk answers, so this bounds that memory; the rate limit
+   * bounds only how fast uploads start. Application registers one instance of this resource, so the
+   * cap is per pod.
+   */
+  private final Semaphore uploadPermits;
+
   @Inject
   public SupportResource(
       SupportRequestService supportRequestService,
@@ -60,6 +75,7 @@ public class SupportResource extends Resource {
     this.maxUploadBytes = storeConfiguration.getMaxUploadBytes();
     this.clientUploads =
         new PerClientLimiter(supportRateLimitConfiguration.getMaxConcurrentUploadsPerClient());
+    this.uploadPermits = new Semaphore(supportRateLimitConfiguration.getMaxConcurrentUploads());
   }
 
   @POST
@@ -102,6 +118,20 @@ public class SupportResource extends Resource {
               new Error(CLIENT_UPLOADS_MESSAGE, Response.Status.TOO_MANY_REQUESTS.getStatusCode()))
           .build();
     }
+    // Taken before the body is read, so a refused upload costs no memory. Never waits: a client
+    // that would wait here would hold its connection instead.
+    if (!uploadPermits.tryAcquire()) {
+      if (client != null) {
+        clientUploads.release(client);
+      }
+      logWarn("Support upload refused: " + UPLOADS_BUSY_MESSAGE);
+      return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+          .type(MediaType.APPLICATION_JSON)
+          .header(HttpHeaders.RETRY_AFTER, UPLOAD_RETRY_AFTER_SECONDS)
+          .entity(
+              new Error(UPLOADS_BUSY_MESSAGE, Response.Status.SERVICE_UNAVAILABLE.getStatusCode()))
+          .build();
+    }
     try {
       // Reads one byte past the limit at most, so an oversized body is never read whole. The
       // limit's bounds (StoreConfiguration) keep that within one array.
@@ -115,6 +145,7 @@ public class SupportResource extends Resource {
     } catch (Exception e) {
       return createExceptionResponse(e);
     } finally {
+      uploadPermits.release();
       if (client != null) {
         clientUploads.release(client);
       }

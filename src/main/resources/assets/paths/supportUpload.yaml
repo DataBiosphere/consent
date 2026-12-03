@@ -44,8 +44,13 @@ post:
       description: Internal Server Error
     503:
       description: |
-        Zendesk is limiting Consent's calls; retry later, after `Retry-After` seconds when it is
-        given.
+        Too many support uploads on this pod at once (`rateLimit.support.maxConcurrentUploads`, 8 by
+        default), refused before the body is read; or Zendesk is limiting Consent's calls. Retry
+        after `Retry-After` seconds when it is given.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
       headers:
         Retry-After:
           schema:

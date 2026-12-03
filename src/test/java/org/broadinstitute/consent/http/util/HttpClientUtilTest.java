@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ch.qos.logback.classic.Logger;
@@ -27,9 +28,24 @@ import com.google.api.client.testing.http.MockLowLevelHttpResponse;
 import jakarta.ws.rs.NotAuthorizedException;
 import jakarta.ws.rs.NotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.ServerSocket;
+import java.security.KeyStore;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.RequestFailedException;
+import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
+import org.apache.hc.client5.http.ssl.NoopHostnameVerifier;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
+import org.apache.hc.core5.ssl.SSLContexts;
 import org.broadinstitute.consent.http.WireMockTestHelper;
 import org.broadinstitute.consent.http.configurations.ServicesConfiguration;
 import org.broadinstitute.consent.http.util.HttpClientUtil.SimpleResponse;
@@ -296,5 +312,55 @@ class HttpClientUtilTest extends WireMockTestHelper {
     HttpTransport transport =
         new MockHttpTransport.Builder().setLowLevelHttpResponse(response).build();
     return transport.createRequestFactory().buildGetRequest(new GenericUrl(url));
+  }
+
+  // The deadline frees a stalled write over TLS too: the cancel closes the socket under the TLS
+  // layer. The server completes the handshake and never reads, so the 25 MB write blocks.
+  @Test
+  void testADeadlineEndsAStalledWriteOverTls() throws Exception {
+    KeyStore keys = KeyStore.getInstance("JKS");
+    // WireMock's test key. Its certificate names no host, so below the client's host name check is
+    // turned off (the CLIENT policy with a no-op verifier).
+    try (InputStream in = getClass().getResourceAsStream("/keystore")) {
+      keys.load(in, "password".toCharArray());
+    }
+    SSLContext server =
+        SSLContexts.custom().loadKeyMaterial(keys, "password".toCharArray()).build();
+    SSLContext trusting = SSLContexts.custom().loadTrustMaterial(keys, null).build();
+    HttpClientUtil tls =
+        new HttpClientUtil(
+            new ServicesConfiguration(),
+            new DefaultClientTlsStrategy(
+                trusting, HostnameVerificationPolicy.CLIENT, NoopHostnameVerifier.INSTANCE));
+    CountDownLatch handshaken = new CountDownLatch(1);
+    CountDownLatch done = new CountDownLatch(1);
+    try (ServerSocket stalled = server.getServerSocketFactory().createServerSocket(0)) {
+      Thread.ofVirtual()
+          .start(
+              () -> {
+                try (SSLSocket socket = (SSLSocket) stalled.accept()) {
+                  socket.startHandshake();
+                  handshaken.countDown();
+                  done.await();
+                } catch (Exception e) {
+                  // The test is over.
+                }
+              });
+      HttpPost post = new HttpPost("https://localhost:" + stalled.getLocalPort() + "/");
+      post.setEntity(new ByteArrayEntity(new byte[25_000_000], ContentType.DEFAULT_BINARY));
+      long start = System.nanoTime();
+
+      assertTimeoutPreemptively(
+          Duration.ofSeconds(30),
+          () ->
+              assertThrows(
+                  Exception.class,
+                  () -> tls.executeWithDeadline(post, Duration.ofMillis(500), r -> r.getCode())));
+
+      assertTrue(handshaken.await(1, TimeUnit.SECONDS), "the TLS handshake never completed");
+      assertTrue(System.nanoTime() - start >= Duration.ofMillis(500).toNanos(), "ended early");
+    } finally {
+      done.countDown();
+    }
   }
 }

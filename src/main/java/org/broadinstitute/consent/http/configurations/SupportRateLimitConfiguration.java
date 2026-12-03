@@ -18,11 +18,24 @@ import jakarta.validation.constraints.Positive;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class SupportRateLimitConfiguration {
 
+  /**
+   * Each upload is held in memory, up to {@code googleStore.maxUploadBytes} (25 MB by default),
+   * until Zendesk answers: eight at once is about 200 MB on a pod. The form sends one attachment at
+   * a time, so one person's form holds one.
+   */
+  public static final int DEFAULT_MAX_CONCURRENT_UPLOADS = 8;
+
   // The form sends one upload per attachment and then the request, and a retry sends them all
   // again: this leaves room for about ten attachments and a retry.
   public static final int DEFAULT_REQUESTS_PER_MINUTE = 30;
 
   @NotNull @Positive private Integer requestsPerMinute = DEFAULT_REQUESTS_PER_MINUTE;
+
+  /**
+   * How many {@code POST /support/upload} requests one pod handles at once. Past it, an upload is
+   * refused with a 503 before its body is read.
+   */
+  @NotNull @Positive private Integer maxConcurrentUploads = DEFAULT_MAX_CONCURRENT_UPLOADS;
 
   /**
    * How many {@code POST /support/upload} requests one client IP may have in progress on a pod. The
@@ -36,6 +49,14 @@ public class SupportRateLimitConfiguration {
 
   public void setRequestsPerMinute(int requestsPerMinute) {
     this.requestsPerMinute = requestsPerMinute;
+  }
+
+  public int getMaxConcurrentUploads() {
+    return maxConcurrentUploads;
+  }
+
+  public void setMaxConcurrentUploads(int maxConcurrentUploads) {
+    this.maxConcurrentUploads = maxConcurrentUploads;
   }
 
   public int getMaxConcurrentUploadsPerClient() {
