@@ -39,6 +39,7 @@ import org.broadinstitute.consent.http.models.StudyBiospecimenRecord;
 import org.broadinstitute.consent.http.models.StudyModelRecord;
 import org.broadinstitute.consent.http.models.StudyProperty;
 import org.broadinstitute.consent.http.models.StudyWorkspaceRecord;
+import org.broadinstitute.consent.http.models.WorkspaceAccess;
 import org.broadinstitute.consent.http.models.dto.registration.RegistrationRequestMapper;
 import org.broadinstitute.consent.http.models.dto.registration.StudyRegistrationRequest;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetInsert;
@@ -184,17 +185,29 @@ class StudyAssetRecordSyncTest extends DAOTestHelper {
     assertTrue(rows.stream().skip(1).allMatch(r -> r.legacyKey() == null));
   }
 
+  /** Stored directly and then synced, since a registration write cannot set an access. */
+  private Integer createWithStoredWorkspaces(String json) throws Exception {
+    Integer studyId = create();
+    studyDAO.insertStudyProperty(studyId, "workspaces", PropertyType.Json.toString(), json);
+    serviceDAO.syncStudyAssets(studyId);
+    return studyId;
+  }
+
+  private List<String> workspaceAccess(Integer studyId) {
+    return assetDAO.findWorkspacesByStudyId(studyId).stream()
+        .map(StudyWorkspaceRecord::access)
+        .toList();
+  }
+
   @Test
   void testAnUpdateWithNoAccessKeepsTheStoredWorkspaceAccess() throws Exception {
     Integer studyId =
-        create(
-            prop(
-                "workspaces",
-                """
-                [{"workspaceId": "u-1", "name": "A", "access": "by request"},
-                 {"name": "B", "access": "on site"},
-                 {"name": "C", "access": "by email"},
-                 {"name": "D"}]"""));
+        createWithStoredWorkspaces(
+            """
+            [{"workspaceId": "u-1", "name": "A", "access": "by request"},
+             {"name": "B", "access": "on site"},
+             {"name": "C", "access": "by email"},
+             {"name": "D"}]""");
     JsonArray before = stored(studyId, "workspaces");
 
     update(
@@ -215,14 +228,105 @@ class StudyAssetRecordSyncTest extends DAOTestHelper {
     List<StudyWorkspaceRecord> rows = assetDAO.findWorkspacesByStudyId(studyId);
     assertEquals(List.of("A2", "B2", "C2", "D2", "E"), rows.stream().map(r -> r.name()).toList());
     assertEquals(
-        Arrays.asList("by request", "on site", "by email", " ", ""),
-        rows.stream().map(StudyWorkspaceRecord::access).toList());
+        Arrays.asList("by request", "on site", "by email", " ", ""), workspaceAccess(studyId));
     JsonArray after = stored(studyId, "workspaces");
     assertEquals("by request", after.get(0).getAsJsonObject().get("access").getAsString());
     assertEquals("on site", after.get(1).getAsJsonObject().get("access").getAsString());
     assertEquals("by email", after.get(2).getAsJsonObject().get("access").getAsString());
     assertEquals(" ", after.get(3).getAsJsonObject().get("access").getAsString());
     assertEquals("", after.get(4).getAsJsonObject().get("access").getAsString());
+  }
+
+  @Test
+  void testAnUpdateThatSendsTheStoredWorkspaceAccessBackIsAccepted() throws Exception {
+    Integer studyId =
+        createWithStoredWorkspaces(
+            """
+            [{"workspaceId": "u-1", "name": "A", "access": "by request"},
+             {"name": "B", "access": "on site"}]""");
+    int rowB = idOf(stored(studyId, "workspaces"), 1, "workspaceId");
+
+    // A stale form still sends the legacy id; a current one sends the row id.
+    update(
+        studyId,
+        prop(
+            "workspaces",
+            """
+            [{"workspaceId": "u-1", "name": "A2", "access": "by request"},
+             {"workspaceId": %d, "name": "B2", "access": "on site"}]"""
+                .formatted(rowB)));
+
+    assertEquals(List.of("by request", "on site"), workspaceAccess(studyId));
+    assertEquals(2, assetDAO.findWorkspacesByStudyId(studyId).size());
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        // A changed text on a row claimed by its legacy id, which the validator cannot match
+        "[{\"workspaceId\": \"u-1\", \"access\": \"open to all\"}] | 0",
+        // A changed text on a row claimed by its row id
+        "[{\"workspaceId\": \"u-1\"}, {\"workspaceId\": ROW_B, \"access\": \"new\"}] | 1",
+        // The legacy id claims the row first, so the row id names a new workspace
+        "[{\"workspaceId\": \"u-1\"}, {\"workspaceId\": ROW_A, \"access\": \"by request\"}] | 1",
+        // An entry that claims no row
+        "[{\"workspaceId\": \"u-1\"}, {\"name\": \"new\", \"access\": \"by request\"}] | 1",
+        // A row with no access of its own
+        "[{\"workspaceId\": ROW_C, \"access\": \"by request\"}] | 0"
+      })
+  void testARegistrationWriteThatSetsOrChangesWorkspaceAccessIsRejected(
+      String workspaces, int position) throws Exception {
+    Integer studyId =
+        createWithStoredWorkspaces(
+            """
+            [{"workspaceId": "u-1", "name": "A", "access": "by request"},
+             {"name": "B", "access": "on site"},
+             {"name": "C"}]""");
+    JsonArray before = stored(studyId, "workspaces");
+    String sent =
+        workspaces
+            .replace("ROW_A", String.valueOf(idOf(before, 0, "workspaceId")))
+            .replace("ROW_B", String.valueOf(idOf(before, 1, "workspaceId")))
+            .replace("ROW_C", String.valueOf(idOf(before, 2, "workspaceId")));
+
+    BadRequestException e =
+        assertThrows(BadRequestException.class, () -> update(studyId, prop("workspaces", sent)));
+
+    assertEquals(WorkspaceAccess.violation(position), e.getMessage());
+    assertEquals(before, stored(studyId, "workspaces"));
+    assertEquals(Arrays.asList("by request", "on site", null), workspaceAccess(studyId));
+  }
+
+  /** Such a study has no rows to compare with, so the validator alone judges its entries. */
+  @Test
+  void testAStudyStoredBeforeTheSyncKeepsTheAccessItsFirstWriteSends() throws Exception {
+    Integer studyId = create();
+    studyDAO.insertStudyProperty(
+        studyId,
+        "workspaces",
+        PropertyType.Json.toString(),
+        "[{\"workspaceId\": \"u-1\", \"access\": \"by request\"}]");
+
+    update(studyId, prop("workspaces", "[{\"workspaceId\": \"u-1\", \"access\": \"by request\"}]"));
+
+    assertEquals(List.of("by request"), workspaceAccess(studyId));
+  }
+
+  @Test
+  void testSyncStudyTakesAStoredWorkspaceAccessAsItIs() throws Exception {
+    Integer studyId = createWithStoredWorkspaces("[{\"name\": \"A\", \"access\": \"old\"}]");
+    int row = idOf(stored(studyId, "workspaces"), 0, "workspaceId");
+    // Edited outside the sync, as a data fix would
+    studyDAO.updateStudyProperty(
+        studyId,
+        "workspaces",
+        PropertyType.Json.toString(),
+        "[{\"workspaceId\": %d, \"access\": \"fixed\"}]".formatted(row));
+
+    serviceDAO.syncStudyAssets(studyId);
+
+    assertEquals(List.of("fixed"), workspaceAccess(studyId));
   }
 
   @Test

@@ -172,7 +172,7 @@ public class StudyAssetRecordSync implements ConsentLogger {
         continue;
       }
       JsonArray entries = stored.map(JsonElement::getAsJsonArray).orElseGet(JsonArray::new);
-      sync(daos, studyId, type, entries);
+      sync(daos, studyId, type, entries, true);
       if (stored.isPresent()) {
         studyDAO.updateStudyProperty(
             studyId, type.key(), PropertyType.Json.toString(), entries.toString());
@@ -235,7 +235,7 @@ public class StudyAssetRecordSync implements ConsentLogger {
       Daos daos, Integer studyId, AssetType<?> type, StoredStudyProperty stored) {
     JsonArray list = parse(stored).getAsJsonArray();
     String before = list.toString();
-    sync(daos, studyId, type, list);
+    sync(daos, studyId, type, list, false);
     if (!list.toString().equals(before)) {
       daos.records().updateStudyPropertyValue(stored.studyPropertyId(), list.toString());
     }
@@ -256,7 +256,7 @@ public class StudyAssetRecordSync implements ConsentLogger {
             .filter(key -> legacy.get(key).isJsonArray());
     JsonArray entries =
         legacyKey.map(key -> legacy.remove(key).getAsJsonArray()).orElseGet(JsonArray::new);
-    sync(daos, studyId, type, entries);
+    sync(daos, studyId, type, entries, false);
     legacyKey.ifPresent(
         key ->
             studyDAO.insertStudyProperty(
@@ -272,7 +272,12 @@ public class StudyAssetRecordSync implements ConsentLogger {
     }
   }
 
-  private <R> void sync(Daos daos, Integer studyId, AssetType<R> type, JsonArray entries) {
+  /**
+   * @param registrationWrite Whether the entries come from a client. A sync of the lists a study
+   *     already stores must take them as they are, so only a registration write is checked.
+   */
+  private <R> void sync(
+      Daos daos, Integer studyId, AssetType<R> type, JsonArray entries, boolean registrationWrite) {
     StudyAssetRecordDAO dao = daos.records();
     LiveRows live = new LiveRows(type.findLive().apply(dao, studyId));
     if (live.ids.isEmpty() && entries.isEmpty()) {
@@ -282,8 +287,11 @@ public class StudyAssetRecordSync implements ConsentLogger {
     boolean biospecimens = type.key().equals(StudyAssets.BIOSPECIMENS);
     Map<Integer, String> rowSampleIds =
         biospecimens ? dao.findLiveBiospecimenSampleIds(studyId) : Map.of();
-    Map<Integer, String> rowAccess =
-        type.key().equals(StudyAssets.WORKSPACES) ? dao.findLiveWorkspaceAccess(studyId) : Map.of();
+    boolean workspaces = type.key().equals(StudyAssets.WORKSPACES);
+    // A study with no live rows has none to compare with: it is new, or stored before the sync
+    // existed. The registration validator alone judges its entries, against the stored list.
+    boolean checkAccess = registrationWrite && !live.ids.isEmpty();
+    Map<Integer, String> rowAccess = workspaces ? dao.findLiveWorkspaceAccess(studyId) : Map.of();
     Map<String, Long> idCounts =
         entries.asList().stream()
             .filter(JsonElement::isJsonObject)
@@ -305,8 +313,8 @@ public class StudyAssetRecordSync implements ConsentLogger {
       if (biospecimens) {
         settleSampleId(entry, rowId(id), match, rowSampleIds.get(match), i);
       }
-      if (match != null && rowAccess.containsKey(match)) {
-        keepStoredAccess(entry, rowAccess.get(match));
+      if (workspaces) {
+        settleAccess(entry, match == null ? null : rowAccess.get(match), checkAccess, i);
       }
       Fields fields = new Fields(entry);
       if (match != null) {
@@ -344,11 +352,32 @@ public class StudyAssetRecordSync implements ConsentLogger {
 
   /**
    * A workspace's free-text access is read-only. An entry that sends none, or a blank one, keeps
-   * the text of the row it matches, so an edit cannot erase it.
+   * the text of the row it claims, so an edit cannot erase it. A registration write that sends any
+   * other text than its row's is rejected: the row is the one this write claims under the study
+   * lock, so an entry that claims none, such as a second entry with an id already claimed, cannot
+   * carry a stored value onto a new row. The registration validator makes the same check earlier,
+   * against the stored list, but it cannot match a stale form's legacy id and does not hold the
+   * lock.
+   *
+   * <p>A value that is not text is left to the validator. It is never stored in the row.
+   *
+   * @param rowAccess The non-blank access of the claimed row, or null
+   * @param check Whether to reject a changed text; false for a sync of lists already stored
    */
-  private static void keepStoredAccess(JsonObject entry, String rowAccess) {
-    if (WorkspaceAccess.isBlank(entry.get(WorkspaceAccess.ACCESS))) {
-      entry.addProperty(WorkspaceAccess.ACCESS, rowAccess);
+  private static void settleAccess(
+      JsonObject entry, String rowAccess, boolean check, int position) {
+    JsonElement sent = entry.get(WorkspaceAccess.ACCESS);
+    if (WorkspaceAccess.isBlank(sent)) {
+      if (rowAccess != null) {
+        entry.addProperty(WorkspaceAccess.ACCESS, rowAccess);
+      }
+      return;
+    }
+    if (check
+        && sent.isJsonPrimitive()
+        && sent.getAsJsonPrimitive().isString()
+        && !NulCharacters.stripFrom(sent.getAsString()).equals(rowAccess)) {
+      throw new BadRequestException(WorkspaceAccess.violation(position));
     }
   }
 

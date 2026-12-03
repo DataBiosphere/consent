@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 
 /**
@@ -21,6 +22,8 @@ public final class WorkspaceAccess {
       "is read-only and cannot be set or changed; use " + AssetDataUse.ACCESS_MANAGEMENT;
 
   private static final String WORKSPACE_ID = "workspaceId";
+  // As StudyAssetRecordSync#rowId reads a string id.
+  private static final Pattern ROW_ID = Pattern.compile("[1-9]\\d{0,9}");
 
   private WorkspaceAccess() {}
 
@@ -34,9 +37,12 @@ public final class WorkspaceAccess {
    * @param entries The workspace entries as sent, or null when the request has none
    * @param storedEntries The study's workspace entries as stored; empty for a new study. Each
    *     stored entry excuses one sent entry, as one row takes one entry when the list is saved, so
-   *     a repeated id does not copy a stored value onto a new entry. Entries are matched by the
-   *     stored id only: a stale form's legacy id matches nothing here, though the save still
-   *     matches it to its row.
+   *     a repeated id does not copy a stored value onto a new entry.
+   *     <p>Entries are matched by the stored id only. A form opened before the server assigned ids
+   *     sends a legacy id, which matches nothing here but which the save still matches to its row.
+   *     So when the study has stored entries, a text access on an entry with such an id is not
+   *     judged here: the save compares it with the row it claims, under the study lock, and rejects
+   *     it there.
    */
   public static List<String> violations(List<Object> entries, List<Object> storedEntries) {
     if (entries == null) {
@@ -57,15 +63,35 @@ public final class WorkspaceAccess {
       if (!(entries.get(i) instanceof Map<?, ?> map)) {
         continue;
       }
-      String id = idText(gson.toJsonTree(map.get(WORKSPACE_ID)));
+      JsonElement rawId = gson.toJsonTree(map.get(WORKSPACE_ID));
+      String id = idText(rawId);
       // Claimed even when this entry sends no access, so a later copy of the id cannot use it.
       JsonElement stored = id == null ? null : storedAccess.remove(id);
       JsonElement sent = gson.toJsonTree(map.get(ACCESS));
-      if (!isBlank(sent) && !sent.equals(stored)) {
-        violations.add("%s[%d].%s: %s".formatted(StudyAssets.WORKSPACES, i, ACCESS, MESSAGE));
+      boolean leftToTheSave = !storedEntries.isEmpty() && isText(sent) && isLegacyId(rawId);
+      if (!isBlank(sent) && !sent.equals(stored) && !leftToTheSave) {
+        violations.add(violation(i));
       }
     }
     return violations;
+  }
+
+  /** The message for the workspace entry at one position of the list. */
+  public static String violation(int position) {
+    return "%s[%d].%s: %s".formatted(StudyAssets.WORKSPACES, position, ACCESS, MESSAGE);
+  }
+
+  private static boolean isText(JsonElement value) {
+    return value.isJsonPrimitive() && value.getAsJsonPrimitive().isString();
+  }
+
+  /** A non-blank string that does not name a row id, so that it can be a row's legacy key. */
+  private static boolean isLegacyId(JsonElement id) {
+    if (!isText(id) || id.getAsString().isBlank()) {
+      return false;
+    }
+    String text = id.getAsString();
+    return !(ROW_ID.matcher(text).matches() && Long.parseLong(text) <= Integer.MAX_VALUE);
   }
 
   /** Whether an {@code access} value reads as absent: missing, null, or a string of spaces. */
