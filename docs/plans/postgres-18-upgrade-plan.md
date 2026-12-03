@@ -260,6 +260,8 @@ The dev server, the staging server, and the prod server were on PostgreSQL 16.15
 
 The changesets for `user_sessions` describe an hourly `pg_cron` job and a weekly `pg_cron` job. Dev,
 staging, and prod have neither job. This does not change the upgrade. It is a different problem.
+[DT-4558](https://broadworkbench.atlassian.net/browse/DT-4558) makes the jobs. See
+`bff-session-purge-jobs-runbook.md`.
 
 ## Step 5: Rehearsal on a clone
 

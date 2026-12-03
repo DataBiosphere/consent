@@ -78,7 +78,8 @@ final class TypedSearchFixtures {
 
   /**
    * The DACs where the user of a fixture holds the Chairperson role. Roles are per DAC, so a {@code
-   * dacTable} row has the {@code dacTable} fields only for these DACs (registry section 5).
+   * dacTable} row has all the {@code dacTable} fields only for these DACs, and a row of a Member
+   * DAC has them without its personal fields (registry section 5).
    */
   static Set<String> chairDacIds(JsonNode fixture) {
     JsonNode ids = fixture.path("user").path("chairDacIds");

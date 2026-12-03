@@ -22,8 +22,9 @@
                                end_reason to 'expired' (the Phase 2 logout handler sets
                                'logout' before calling session.destroy())
 
-      Retention is enforced by a weekly pg_cron job (see runbook); 24 months is the
-      starting point — confirm the period with the team before production rollout.
+      Retention is enforced by a weekly pg_cron job (runbook:
+      docs/plans/bff-session-purge-jobs-runbook.md). It deletes rows that ended more
+      than 24 months ago (DT-4558).
     -->
     <sql splitStatements="false">
       CREATE TABLE user_session_audit (

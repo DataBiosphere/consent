@@ -12,6 +12,8 @@ import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.NotAuthorizedException;
 import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.ServiceUnavailableException;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -31,6 +33,7 @@ import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.exceptions.LibraryCardRequiredException;
 import org.broadinstitute.consent.http.exceptions.NIHComplianceRuleException;
+import org.broadinstitute.consent.http.exceptions.RequestTimeoutException;
 import org.broadinstitute.consent.http.exceptions.SamAzureB2CException;
 import org.broadinstitute.consent.http.exceptions.SubmittedDARCannotBeEditedException;
 import org.broadinstitute.consent.http.exceptions.UnknownIdentifierException;
@@ -163,6 +166,27 @@ public abstract class Resource implements ConsentLogger {
                 .entity(
                     new Error(
                         e.getMessage(), Response.Status.REQUEST_ENTITY_TOO_LARGE.getStatusCode()))
+                .build());
+    // An upstream service is limiting Consent's calls; the client may retry after Retry-After.
+    DISPATCH.put(
+        ServiceUnavailableException.class,
+        e ->
+            Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                .type(MediaType.APPLICATION_JSON)
+                .header(
+                    HttpHeaders.RETRY_AFTER,
+                    ((ServiceUnavailableException) e)
+                        .getResponse()
+                        .getHeaderString(HttpHeaders.RETRY_AFTER))
+                .entity(
+                    new Error(e.getMessage(), Response.Status.SERVICE_UNAVAILABLE.getStatusCode()))
+                .build());
+    DISPATCH.put(
+        RequestTimeoutException.class,
+        e ->
+            Response.status(Response.Status.REQUEST_TIMEOUT)
+                .type(MediaType.APPLICATION_JSON)
+                .entity(new Error(e.getMessage(), Response.Status.REQUEST_TIMEOUT.getStatusCode()))
                 .build());
     DISPATCH.put(
         MalformedJsonException.class,
@@ -308,8 +332,8 @@ public abstract class Resource implements ConsentLogger {
       GsonUtil.getInstance().newBuilder().setStrictness(Strictness.STRICT).create();
 
   /**
-   * Reads the submission a signing official's approval names. Clients that predate it send no body
-   * or {}, which reads as null.
+   * Reads the submission a signing official's approval names. An approval must name it: no body or
+   * {} is a 400.
    */
   protected SubmissionApproval readSubmissionApproval(String body) {
     return readSubmissionApproval(body, null);
@@ -327,18 +351,14 @@ public abstract class Resource implements ConsentLogger {
             ? "Name the approved submission with its referenceId and submissionDate"
             : "Name the approved submission with its submissionDate";
     if (body == null || body.isBlank()) {
-      return null;
+      throw new BadRequestException(unnamed);
     }
     // A JSON null fails here: it isn't an object. A body of only a byte order mark reads as null.
     JsonObject fields = STRICT_GSON.fromJson(body, JsonObject.class);
-    if (fields == null) {
+    if (fields == null || fields.isEmpty()) {
       throw new BadRequestException(unnamed);
     }
-    // Only what clients that predate the named submission send, {}, approves without it.
-    if (fields.isEmpty()) {
-      return null;
-    }
-    // An unknown or misspelled key would otherwise go unchecked.
+    // An unknown or misspelled key is refused rather than ignored.
     if (!Set.of("referenceId", "submissionDate").containsAll(fields.keySet())) {
       throw new BadRequestException("Only referenceId and submissionDate name the submission");
     }

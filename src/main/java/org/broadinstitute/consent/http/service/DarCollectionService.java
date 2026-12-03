@@ -103,6 +103,7 @@ public class DarCollectionService implements ConsentLogger {
   private final EmailService emailService;
   private final DACAutomationRuleService dacAutomationRuleService;
   private final OntologyService ontologyService;
+  private final DatasetService datasetService;
 
   @Inject
   public DarCollectionService(
@@ -110,7 +111,8 @@ public class DarCollectionService implements ConsentLogger {
       DarCollectionServiceDAO darCollectionServiceDAO,
       EmailService emailService,
       DACAutomationRuleService dacAutomationRuleService,
-      OntologyService ontologyService) {
+      OntologyService ontologyService,
+      DatasetService datasetService) {
     this.dacDAO = jdbi.onDemand(DacDAO.class);
     this.daaDAO = jdbi.onDemand(DaaDAO.class);
     this.darCollectionDAO = jdbi.onDemand(DarCollectionDAO.class);
@@ -124,6 +126,7 @@ public class DarCollectionService implements ConsentLogger {
     this.emailService = emailService;
     this.ontologyService = ontologyService;
     this.dacAutomationRuleService = dacAutomationRuleService;
+    this.datasetService = datasetService;
   }
 
   private void updateStatusCount(Map<String, Integer> statusCount, String status) {
@@ -708,7 +711,7 @@ public class DarCollectionService implements ConsentLogger {
       throw new NotFoundException(
           "Collection with the reference id of " + referenceId + " was not found");
     }
-    return filterCollectionVotesForUser(user, addDatasetsToCollection(collection));
+    return filterCollectionVotesForUser(user, addDatasetsToCollection(user, collection));
   }
 
   public DarCollection getByCollectionId(User user, Integer collectionId) {
@@ -717,7 +720,7 @@ public class DarCollectionService implements ConsentLogger {
       throw new NotFoundException(
           "Collection with the collection id of " + collectionId + " was not found");
     }
-    return filterCollectionVotesForUser(user, addDatasetsToCollection(collection));
+    return filterCollectionVotesForUser(user, addDatasetsToCollection(user, collection));
   }
 
   /**
@@ -744,6 +747,20 @@ public class DarCollectionService implements ConsentLogger {
                     .values()
                     .forEach(election -> election.setVotes(deIdentifyVotes(election.getVotes()))));
     return collection;
+  }
+
+  /** The ids of datasets that only drafts of the collection name and the user cannot see. */
+  private Set<Integer> draftOnlyDatasetIdsHiddenFrom(User user, DarCollection collection) {
+    Set<Integer> draftOnly = new HashSet<>();
+    Set<Integer> submitted = new HashSet<>();
+    collection
+        .getDars()
+        .values()
+        .forEach(dar -> (dar.getDraft() ? draftOnly : submitted).addAll(dar.getDatasetIds()));
+    draftOnly.removeAll(submitted);
+    return draftOnly.isEmpty()
+        ? Set.of()
+        : datasetService.findDatasetIdsNotRequestable(user, draftOnly);
   }
 
   /**
@@ -776,7 +793,7 @@ public class DarCollectionService implements ConsentLogger {
       throw new NotFoundException(
           "Collection with the collection id of " + collectionId + " was not found");
     }
-    return filterCollectionVotesForUser(user, addDatasetsToCollection(collection));
+    return filterCollectionVotesForUser(user, addDatasetsToCollection(user, collection));
   }
 
   public DarCollection getCollectionWithElectionsByCollectionIdAndDatasetIds(
@@ -788,17 +805,24 @@ public class DarCollectionService implements ConsentLogger {
       throw new NotFoundException(
           "Collection with the collection id of " + collectionId + " was not found");
     }
-    return filterCollectionVotesForUser(user, addDatasetsToCollection(collection));
+    return filterCollectionVotesForUser(user, addDatasetsToCollection(user, collection));
   }
 
   /**
    * Given a DarCollection, add its relevant datasets.
    *
+   * <p>A dataset that only drafts name is returned only when the viewer can see it in the Data
+   * Library ({@link DatasetService#findDatasetIdsNotRequestable}). A researcher chooses a draft's
+   * datasets, and a resubmitted collection's draft could otherwise name a hidden dataset and read
+   * it here. A dataset of a submitted DAR passed that check when it was submitted, and DAC
+   * reviewers need it, so it is returned as before.
+   *
+   * @param user The user reading the collection
    * @param collection The list of DarCollections to iterate over.
    * @return collection with datasets added
    */
   @VisibleForTesting
-  protected DarCollection addDatasetsToCollection(DarCollection collection) {
+  protected DarCollection addDatasetsToCollection(User user, DarCollection collection) {
     // get datasetIds from each DAR from each collection
     List<String> referenceIds = List.copyOf(collection.getDars().keySet());
     List<Integer> datasetIds =
@@ -813,10 +837,12 @@ public class DarCollectionService implements ConsentLogger {
               .distinct()
               .collect(Collectors.toMap(Dataset::getDatasetId, Function.identity()));
 
+      Set<Integer> hidden = draftOnlyDatasetIdsHiddenFrom(user, collection);
       Set<Dataset> collectionDatasets =
           collection.getDars().values().stream()
               .map(DataAccessRequest::getDatasetIds)
               .flatMap(Collection::stream)
+              .filter(id -> !hidden.contains(id))
               .map(datasetMap::get)
               .filter(Objects::nonNull) // filtering out nulls which were getting captured by map
               .collect(Collectors.toSet());
@@ -976,8 +1002,8 @@ public class DarCollectionService implements ConsentLogger {
    * @param user The User initiating new elections for a collection
    * @param collection The DarCollection
    * @param request The request context
-   * @param approved The submission the official approves. Null or empty is accepted while clients
-   *     move to sending it, and logged.
+   * @param approved The submission the official approves. The resource requires it; null or empty
+   *     skips the check and is logged.
    * @return The updated DarCollection
    * @throws ConsentConflictException Can be thrown when the collection no longer requires approval,
    *     the underlying data access request does not support this operation, or its most recent

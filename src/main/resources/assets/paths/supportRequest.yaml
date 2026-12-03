@@ -26,6 +26,14 @@ post:
     400:
       description: |
         Bad Request: not configured for support requests
+    413:
+      description: |
+        Payload Too Large: the request body is over 64,000 bytes. The body is not read past the
+        limit.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
     422:
       description: |
         Unprocessable Entity: provided content is not processable
@@ -40,3 +48,11 @@ post:
             type: integer
     500:
       description: Internal Server Error
+    503:
+      description: |
+        Zendesk is limiting Consent's calls; retry later, after `Retry-After` seconds when it is
+        given.
+      headers:
+        Retry-After:
+          schema:
+            type: integer

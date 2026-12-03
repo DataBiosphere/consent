@@ -3,14 +3,21 @@ package org.broadinstitute.consent.http.db;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import org.jdbi.v3.core.Handle;
 import org.junit.jupiter.api.Test;
 
 /* WARNING: This test class makes use of underlying Java Cryptographic functions.  If these cryptographic operations were to reach production code and customer requirements dictate, this code would need to be running in a FIPS compliant JVM.
@@ -269,6 +276,121 @@ class UserSessionTest extends DAOTestHelper {
   }
 
   // ---------------------------------------------------------------------------
+  // The pg_cron jobs. The jobs come from the cron.schedule_in_database calls in the runbook.
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void runbook_schedulesTheTwoPurgeJobsInTheConsentDatabase() {
+    List<RunbookJob> jobs = runbookJobs();
+
+    assertEquals(
+        List.of("consent-purge-expired-user-sessions", "consent-purge-user-session-audit"),
+        jobs.stream().map(RunbookJob::name).toList());
+    jobs.forEach(job -> assertEquals("consent", job.database(), job.name()));
+  }
+
+  @Test
+  void runbook_scheduleCallsMatchTheSummaryTable() {
+    List<RunbookJob> summary =
+        Pattern.compile("^\\| `([^`]+)` \\| `([^`]+)`[^|]*\\| `([^`]+)` \\|$", Pattern.MULTILINE)
+            .matcher(readRunbook())
+            .results()
+            .map(m -> new RunbookJob(m.group(1), m.group(2), m.group(3), "consent"))
+            .toList();
+
+    assertEquals(summary, runbookJobs());
+  }
+
+  // ---------------------------------------------------------------------------
+  // consent-purge-expired-user-sessions — the hourly job
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void purgeExpiredSessions_deletesOnlyExpiredRows() {
+    String expiredSid = UUID.randomUUID().toString();
+    String liveSid = UUID.randomUUID().toString();
+    insertSessionExpiring(expiredSid, "INTERVAL '-1 minute'");
+    insertSessionExpiring(liveSid, "INTERVAL '1 minute'");
+
+    assertEquals(1, purgeExpiredSessions());
+
+    assertTrue(querySession(expiredSid).isEmpty());
+    assertTrue(querySession(liveSid).isPresent());
+  }
+
+  @Test
+  void purgeExpiredSessions_closesTheAuditRowAsExpired() {
+    String sid = UUID.randomUUID().toString();
+    insertSessionExpiring(sid, "INTERVAL '-1 minute'");
+
+    purgeExpiredSessions();
+
+    Map<String, Object> audit = queryAuditBySid(sid).orElseThrow();
+    assertNotNull(audit.get("ended_at"));
+    assertEquals("expired", audit.get("end_reason"));
+  }
+
+  @Test
+  void purgeExpiredSessions_keepsTheLogoutReason() {
+    String sid = UUID.randomUUID().toString();
+    insertSessionExpiring(sid, "INTERVAL '-1 minute'");
+    stampAuditEndReason(sid);
+
+    purgeExpiredSessions();
+
+    assertEquals("logout", queryAuditBySid(sid).orElseThrow().get("end_reason"));
+  }
+
+  @Test
+  void purgeExpiredSessions_returnsZeroWhenNothingExpired() {
+    insertSessionExpiring(UUID.randomUUID().toString(), "INTERVAL '1 minute'");
+
+    assertEquals(0, purgeExpiredSessions());
+  }
+
+  // ---------------------------------------------------------------------------
+  // consent-purge-user-session-audit — the weekly job, 24 months retention
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void purgeAudit_deletesRowsThatEndedBeforeTheRetentionPeriod() {
+    insertAudit("INTERVAL '25 months'", "INTERVAL '24 months 1 day'");
+    long recent = insertAudit("INTERVAL '25 months'", "INTERVAL '23 months'");
+
+    assertEquals(1, purgeAudit());
+
+    assertEquals(List.of(recent), queryAuditIds());
+  }
+
+  @Test
+  void purgeAudit_keepsARowThatEndedExactlyAtTheRetentionPeriod() {
+    // NOW() is the start time of the transaction, so the inserts and the purge use one cutoff.
+    jdbi.useTransaction(
+        h -> {
+          insertAudit(h, "INTERVAL '25 months'", "INTERVAL '24 months 1 minute'");
+          long exact = insertAudit(h, "INTERVAL '25 months'", "INTERVAL '24 months'");
+          long inside = insertAudit(h, "INTERVAL '25 months'", "INTERVAL '24 months -1 minute'");
+
+          assertEquals(1, h.execute(runbookCommand("user_session_audit")));
+
+          assertEquals(
+              List.of(exact, inside),
+              h.createQuery("SELECT id FROM user_session_audit ORDER BY id")
+                  .mapTo(Long.class)
+                  .list());
+        });
+  }
+
+  @Test
+  void purgeAudit_keepsOpenRowsOfAnyAge() {
+    long open = insertAudit("INTERVAL '30 months'", null);
+
+    assertEquals(0, purgeAudit());
+
+    assertEquals(List.of(open), queryAuditIds());
+  }
+
+  // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
 
@@ -294,6 +416,88 @@ class UserSessionTest extends DAOTestHelper {
                 "INSERT INTO user_sessions (sid, sess, expire) VALUES (?, ?::json, NOW() + INTERVAL '8 hours')",
                 sid,
                 sessJson));
+  }
+
+  /** expireOffset is a SQL interval literal from this class, never input. */
+  private void insertSessionExpiring(String sid, String expireOffset) {
+    jdbi.useHandle(
+        h ->
+            h.execute(
+                "INSERT INTO user_sessions (sid, sess, expire) VALUES (?, ?::json, NOW() + "
+                    + expireOffset
+                    + ")",
+                sid,
+                "{\"idp\":\"google\",\"userId\":\"researcher@example.com\"}"));
+  }
+
+  /**
+   * Inserts an audit row directly. The offsets are SQL interval literals from this class; a null
+   * endedAgo leaves the row open.
+   */
+  private long insertAudit(String createdAgo, String endedAgo) {
+    return jdbi.withHandle(h -> insertAudit(h, createdAgo, endedAgo));
+  }
+
+  private static long insertAudit(Handle h, String createdAgo, String endedAgo) {
+    String endedAt = endedAgo == null ? "NULL" : "NOW() - " + endedAgo;
+    return h.createQuery(
+            "INSERT INTO user_session_audit (sid_hash, created_at, ended_at, end_reason)"
+                + " VALUES (:hash, NOW() - "
+                + createdAgo
+                + ", "
+                + endedAt
+                + ", :reason) RETURNING id")
+        .bind("hash", sha256Hex(UUID.randomUUID().toString()))
+        .bind("reason", endedAgo == null ? null : "expired")
+        .mapTo(Long.class)
+        .one();
+  }
+
+  private static final Path RUNBOOK = Path.of("docs/plans/bff-session-purge-jobs-runbook.md");
+
+  private record RunbookJob(String name, String schedule, String command, String database) {}
+
+  private static String readRunbook() {
+    try {
+      return Files.readString(RUNBOOK);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** The cron.schedule_in_database calls in the runbook, in order. */
+  private static List<RunbookJob> runbookJobs() {
+    return Pattern.compile(
+            "cron\\.schedule_in_database\\(\\s*'([^']+)',\\s*'([^']+)',\\s*\\$\\$(.+?)\\$\\$,\\s*'([^']+)'\\)",
+            Pattern.DOTALL)
+        .matcher(readRunbook())
+        .results()
+        .map(m -> new RunbookJob(m.group(1), m.group(2), m.group(3), m.group(4)))
+        .toList();
+  }
+
+  private static String runbookCommand(String table) {
+    return runbookJobs().stream()
+        .map(RunbookJob::command)
+        .filter(command -> command.startsWith("DELETE FROM " + table + " "))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("No runbook command deletes from " + table));
+  }
+
+  private int purgeExpiredSessions() {
+    return jdbi.withHandle(h -> h.execute(runbookCommand("user_sessions")));
+  }
+
+  private int purgeAudit() {
+    return jdbi.withHandle(h -> h.execute(runbookCommand("user_session_audit")));
+  }
+
+  private List<Long> queryAuditIds() {
+    return jdbi.withHandle(
+        h ->
+            h.createQuery("SELECT id FROM user_session_audit ORDER BY id")
+                .mapTo(Long.class)
+                .list());
   }
 
   private void updateSessionSess(String sid, String sessJson) {
