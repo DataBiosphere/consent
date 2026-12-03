@@ -226,6 +226,17 @@ class StudyAssetRecordSyncTest extends DAOTestHelper {
   }
 
   @Test
+  void testAnUpdateWithNoAccessDoesNotWriteBackABlankWorkspaceAccess() throws Exception {
+    Integer studyId = create(prop("workspaces", "[{\"name\": \"A\", \"access\": \"\"}]"));
+    int row = idOf(stored(studyId, "workspaces"), 0, "workspaceId");
+
+    update(studyId, prop("workspaces", "[{\"workspaceId\": %d, \"name\": \"A2\"}]".formatted(row)));
+
+    assertNull(assetDAO.findWorkspacesByStudyId(studyId).getFirst().access());
+    assertNull(stored(studyId, "workspaces").get(0).getAsJsonObject().get("access"));
+  }
+
+  @Test
   void testStaleFormMatchesByLegacyKey() throws Exception {
     Integer studyId = create(prop("workspaces", "[{\"workspaceId\": \"u-1\", \"name\": \"Old\"}]"));
     int row = idOf(stored(studyId, "workspaces"), 0, "workspaceId");

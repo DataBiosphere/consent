@@ -34,7 +34,9 @@ public final class WorkspaceAccess {
    * @param entries The workspace entries as sent, or null when the request has none
    * @param storedEntries The study's workspace entries as stored; empty for a new study. Each
    *     stored entry excuses one sent entry, as one row takes one entry when the list is saved, so
-   *     a repeated id cannot copy a stored value onto a new entry.
+   *     a repeated id does not copy a stored value onto a new entry. Entries are matched by the
+   *     stored id only: a stale form's legacy id matches nothing here, though the save still
+   *     matches it to its row.
    */
   public static List<String> violations(List<Object> entries, List<Object> storedEntries) {
     if (entries == null) {
@@ -92,7 +94,7 @@ public final class WorkspaceAccess {
     }
     try {
       return new BigDecimal(value.getAsString()).stripTrailingZeros().toPlainString();
-    } catch (NumberFormatException e) {
+    } catch (NumberFormatException _) {
       return null;
     }
   }
