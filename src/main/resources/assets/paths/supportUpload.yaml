@@ -39,9 +39,12 @@ post:
             $ref: '../schemas/ErrorResponse.yaml'
     429:
       description: |
-        Too many requests from this client IP; retry after `Retry-After` seconds. Support requests
-        and uploads share one limit (`rateLimit.support.requestsPerMinute`, 30 by default): a burst
-        of 30, then 30 a minute, on each of Consent's pods.
+        Too many requests from this client IP; retry after `Retry-After` seconds. Either the client
+        sent too many: support requests and uploads share one limit
+        (`rateLimit.support.requestsPerMinute`, 30 by default), a burst of 30, then 30 a minute, on
+        each of Consent's pods. Or it already has uploads in progress on the pod
+        (`rateLimit.support.maxConcurrentUploadsPerClient`, 2 by default); this upload's body is not
+        read.
       headers:
         Retry-After:
           schema:
@@ -50,8 +53,13 @@ post:
       description: Internal Server Error
     503:
       description: |
-        Zendesk is limiting Consent's calls; retry later, after `Retry-After` seconds when it is
-        given.
+        Too many support uploads on this pod at once (`rateLimit.support.maxConcurrentUploads`, 8 by
+        default), refused before the body is read; or Zendesk is limiting Consent's calls. Retry
+        after `Retry-After` seconds when it is given.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
       headers:
         Retry-After:
           schema:
