@@ -15,6 +15,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.lang3.RandomUtils;
+import org.broadinstitute.consent.http.models.WorkspaceAccess;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.AlternativeDataSharingPlanReason;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup.AccessManagement;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.DatasetRegistrationSchemaV1.NihAnvilUse;
@@ -825,6 +826,35 @@ class StudyRegistrationRequestValidatorTest {
     assertEquals(
         List.of("workspaces[0].dataUse: " + DataUsePrimaryValidator.VALIDATION_MESSAGE),
         validator.collectViolations(registration));
+  }
+
+  // ── Workspace access (DT-4576) ──────────────────────────────────────────
+
+  @Test
+  void testCollectViolations_workspaceAccess_rejected() {
+    StudyRegistrationRequest registration = createValidRegistration();
+    registration.setWorkspaces(
+        List.of(Map.of("name", "W", "access", "by request", "accessManagement", "open")));
+    assertEquals(
+        List.of("workspaces[0].access: " + WorkspaceAccess.MESSAGE),
+        validator.collectViolations(registration));
+  }
+
+  @Test
+  void testCollectViolations_legacyWorkspaceAccess_rejected() {
+    StudyRegistrationRequest registration = createValidRegistration();
+    registration.setAssets(Map.of("workspaces", List.of(Map.of("access", "by request"))));
+    assertEquals(
+        List.of("workspaces[0].access: " + WorkspaceAccess.MESSAGE),
+        validator.collectViolations(registration));
+  }
+
+  @Test
+  void testCollectViolations_blankOrAbsentWorkspaceAccess_accepted() {
+    StudyRegistrationRequest registration = createValidRegistration();
+    registration.setWorkspaces(
+        List.of(Map.of("name", "old form", "access", ""), Map.of("name", "no access")));
+    assertTrue(validator.collectViolations(registration).isEmpty());
   }
 
   @Test
