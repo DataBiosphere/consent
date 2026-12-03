@@ -50,22 +50,7 @@ public final class WorkspaceAccess {
       return List.of();
     }
     Gson gson = GsonUtil.getInstance();
-    Map<String, JsonElement> storedAccess = new HashMap<>();
-    // The save writes a row id onto each stored entry, so one stored id in row-id form shows that
-    // the study has rows, and with them the save's own check. A list stored before the save
-    // assigned ids holds none: the deploy check of study-asset-records-plan.md proved that no
-    // client id was in row-id form.
-    boolean hasRows = false;
-    for (Object stored : storedEntries) {
-      if (stored instanceof Map<?, ?> map) {
-        JsonElement rawId = gson.toJsonTree(map.get(WORKSPACE_ID));
-        String id = idText(rawId);
-        if (id != null) {
-          hasRows |= isRowId(rawId);
-          storedAccess.putIfAbsent(id, gson.toJsonTree(map.get(ACCESS)));
-        }
-      }
-    }
+    Stored stored = Stored.of(storedEntries, gson);
     List<String> violations = new ArrayList<>();
     for (int i = 0; i < entries.size(); i++) {
       if (!(entries.get(i) instanceof Map<?, ?> map)) {
@@ -74,14 +59,41 @@ public final class WorkspaceAccess {
       JsonElement rawId = gson.toJsonTree(map.get(WORKSPACE_ID));
       String id = idText(rawId);
       // Claimed even when this entry sends no access, so a later copy of the id cannot use it.
-      JsonElement stored = id == null ? null : storedAccess.remove(id);
+      JsonElement storedValue = id == null ? null : stored.access().remove(id);
       JsonElement sent = gson.toJsonTree(map.get(ACCESS));
-      boolean leftToTheSave = hasRows && isText(sent) && isLegacyId(rawId);
-      if (!isBlank(sent) && !sent.equals(stored) && !leftToTheSave) {
+      boolean leftToTheSave = stored.hasRows() && isText(sent) && isLegacyId(rawId);
+      if (!isBlank(sent) && !sent.equals(storedValue) && !leftToTheSave) {
         violations.add(violation(i));
       }
     }
     return violations;
+  }
+
+  /**
+   * The stored entries, read for the comparison.
+   *
+   * @param access Each stored id's access, by the id's text
+   * @param hasRows Whether the study has workspace rows. The save writes a row id onto each stored
+   *     entry, so one stored id in row-id form shows that the study has rows, and with them the
+   *     save's own check. A list stored before the save assigned ids holds none: the deploy check
+   *     of study-asset-records-plan.md proved that no client id was in row-id form.
+   */
+  private record Stored(Map<String, JsonElement> access, boolean hasRows) {
+    static Stored of(List<Object> storedEntries, Gson gson) {
+      Map<String, JsonElement> access = new HashMap<>();
+      boolean hasRows = false;
+      for (Object stored : storedEntries) {
+        if (stored instanceof Map<?, ?> map) {
+          JsonElement rawId = gson.toJsonTree(map.get(WORKSPACE_ID));
+          String id = idText(rawId);
+          if (id != null) {
+            hasRows |= isRowId(rawId);
+            access.putIfAbsent(id, gson.toJsonTree(map.get(ACCESS)));
+          }
+        }
+      }
+      return new Stored(access, hasRows);
+    }
   }
 
   /** The message for the workspace entry at one position of the list. */

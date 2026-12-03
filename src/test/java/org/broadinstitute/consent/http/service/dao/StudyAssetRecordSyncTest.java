@@ -290,8 +290,10 @@ class StudyAssetRecordSyncTest extends DAOTestHelper {
             .replace("ROW_B", String.valueOf(idOf(before, 1, "workspaceId")))
             .replace("ROW_C", String.valueOf(idOf(before, 2, "workspaceId")));
 
+    StudyProperty sentProperty = prop("workspaces", sent);
+
     BadRequestException e =
-        assertThrows(BadRequestException.class, () -> update(studyId, prop("workspaces", sent)));
+        assertThrows(BadRequestException.class, () -> update(studyId, sentProperty));
 
     assertEquals(WorkspaceAccess.violation(position), e.getMessage());
     assertEquals(before, stored(studyId, "workspaces"));
