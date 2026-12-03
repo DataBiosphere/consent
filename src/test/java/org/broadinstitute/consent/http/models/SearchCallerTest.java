@@ -131,10 +131,13 @@ class SearchCallerTest {
   @Test
   void testSetsCannotBeChanged() {
     SearchCaller caller = SearchCaller.of(user(12, role(UserRoles.MEMBER, 3)));
+    Set<UserRoles> roles = caller.roles();
+    Set<Integer> dacIds = caller.dacIds();
+    Set<Integer> chairDacIds = caller.chairDacIds();
 
-    assertThrows(UnsupportedOperationException.class, () -> caller.roles().clear());
-    assertThrows(UnsupportedOperationException.class, () -> caller.dacIds().add(4));
-    assertThrows(UnsupportedOperationException.class, () -> caller.chairDacIds().add(4));
+    assertThrows(UnsupportedOperationException.class, roles::clear);
+    assertThrows(UnsupportedOperationException.class, () -> dacIds.add(4));
+    assertThrows(UnsupportedOperationException.class, () -> chairDacIds.add(4));
   }
 
   @Test
