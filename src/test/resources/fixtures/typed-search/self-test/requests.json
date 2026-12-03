@@ -47,5 +47,8 @@
   {"error": "sort needs the field key", "request": {"view": "datasets", "scope": {"library": null}, "sort": {"order": "asc"}}},
   {"error": "facet  needs the field key", "request": {"view": "datasets", "scope": {"library": null}, "facets": [{"size": 5}]}},
   {"error": "dacTable needs a DAC that the user chairs", "roles": ["CHAIRPERSON"], "chairDacIds": [1], "request": {"view": "datasets", "scope": {"dacIds": [2]}, "projection": "dacTable"}},
-  {"error": "facet  needs the field key", "request": {"view": "datasets", "scope": {"library": null}, "facets": [{"size": 5}, {"key": "dac"}]}}
+  {"error": "facet  needs the field key", "request": {"view": "datasets", "scope": {"library": null}, "facets": [{"size": 5}, {"key": "dac"}]}},
+  {"error": "unknown filter key: workspaceAccess", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "filters": [{"key": "workspaceAccess", "values": ["open"]}]}},
+  {"error": "unknown facet key: workspaceAccess", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "facets": [{"key": "workspaceAccess"}]}},
+  {"error": "unknown sort key: access", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "sort": {"key": "access"}}}
 ]

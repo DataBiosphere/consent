@@ -57,7 +57,7 @@ those that duos-ui reads into the row today, with the names of the source entry:
 | `assetType` | Fields |
 | --- | --- |
 | `models` | `modelId`, `duosIdentifier`, `name`, `description`, `url`, `format`, `license`, `cloud`, `trainedOnDatasets`, `maintainer` (`name`, `email`), `tags` |
-| `workspaces` | `workspaceId`, `duosIdentifier`, `name`, `platform`, `url`, `description`, `tools`, `cloud`, `access`, `tags` |
+| `workspaces` | `workspaceId`, `duosIdentifier`, `name`, `platform`, `url`, `description`, `tools`, `cloud`, `tags` |
 | `biospecimens` | `biospecimenId`, `sampleId`, `duosIdentifier`, `donorId`, `specimenType`, `preservationMethod`, `preservationDetails`, `dateOfCollection`, `postMortemInterval` (`value`, `unit`), `sex`, `age`, `race`, `countryOfOrigin`, `extractedDiagnoses`, `pathology`, `organization`, `sourceSite`, `optionalDataUse` |
 | `clinical_trials` | `clinicalTrialId`, `title`, `registry`, `identifier`, `status`, `sponsor`, `startDate`, `endDate`, `interventionType`, `description`, `phase`, `url`, `tags` |
 | `publications` | `publicationId`, `title`, `pubmedId`, `publishedDate`, `authors` (`name`, `orcId`), `bibliographicCitation`, `datasetCitation`, `citation`, `journal`, `doi`, `url`, `access`, `tags` |
@@ -86,7 +86,7 @@ today. A column with a list of values (chips) is not sortable and has no sort ke
 | `assetType` | Sort keys |
 | --- | --- |
 | `models` | `name`, `studyName`, `duosIdentifier`, `format`, `license`, `maintainerName` |
-| `workspaces` | `name`, `studyName`, `duosIdentifier`, `platform`, `description`, `access` |
+| `workspaces` | `name`, `studyName`, `duosIdentifier`, `platform`, `description` |
 | `biospecimens` | `studyName`, `duosIdentifier`, `sampleId`, `specimenType`, `donorId`, `dateOfCollection` |
 | `clinical_trials` | `title`, `studyName`, `identifier`, `status`, `phase`, `interventionType`, `sponsor`, `startDate` |
 | `publications` | `title`, `studyName`, `journal`, `publishedDate`, `pubmedId`, `doi`, `access`, `citation` |
@@ -122,7 +122,6 @@ same in both uses, except for the keys with two fields (below).
 | `workspaces` | `workspaceTools` | `tools` (list) | Contains |
 | | `workspacePlatform` | `platform` | Contains |
 | | `workspaceCloud` | `cloud` (list) | Contains |
-| | `workspaceAccess` | `access` | Contains |
 | `biospecimens` | `biospecimenType` | `specimenType` | One of |
 | | `biospecimenPostMortemIntervalUnit` | `postMortemInterval.unit` | One of |
 | | `biospecimenPostMortemInterval` | `postMortemInterval.value` | Range (number) |
@@ -192,7 +191,7 @@ trimmed, and a blank value is in no bucket.
 | `assetType` | Facet keys (the row field) |
 | --- | --- |
 | `models` | `modelFormat` (`format`), `modelLicense` (`license`), `modelCloud` (`cloud`), `modelTags` (`tags`) |
-| `workspaces` | `workspaceTools` (`tools`), `workspacePlatform` (`platform`), `workspaceCloud` (`cloud`), `workspaceAccess` (`access`) |
+| `workspaces` | `workspaceTools` (`tools`), `workspacePlatform` (`platform`), `workspaceCloud` (`cloud`) |
 | `biospecimens` | `biospecimenDataUse` (`optionalDataUse`) |
 | `clinical_trials` | `clinicalTrialRegistry` (`registry`) |
 | `publications` | `publicationJournal` (`journal`), `publicationAccess` (`access`) |
@@ -223,7 +222,7 @@ of [`typed-search-studies.md`](typed-search-studies.md), and these asset fields:
 | `assetType` | Search fields, in `study.assets.<source list>` |
 | --- | --- |
 | `models` | `name`, `format`, `license`, `cloud`, `tags`, `description`, `url`, `trainedOnDatasets`, `maintainer.name`, `maintainer.email`, `duosIdentifier` |
-| `workspaces` | `name`, `platform`, `description`, `tools`, `cloud`, `tags`, `access`, `url`, `duosIdentifier` |
+| `workspaces` | `name`, `platform`, `description`, `tools`, `cloud`, `tags`, `url`, `duosIdentifier` |
 | `biospecimens` | `sampleId`, `specimenType`, `donorId`, `duosIdentifier` |
 | `clinical_trials` | `title`, `sponsor`, `identifier`, `registry`, `tags`, `interventionType`, `phase`, `status` |
 | `publications` | `title`, `journal`, `doi`, `pubmedId`, `authors.name`, `tags` |
