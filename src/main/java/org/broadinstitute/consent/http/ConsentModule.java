@@ -21,6 +21,7 @@ import org.broadinstitute.consent.http.authentication.DuosUserAuthenticator;
 import org.broadinstitute.consent.http.authentication.OAuthAuthenticator;
 import org.broadinstitute.consent.http.cloudstore.GCSService;
 import org.broadinstitute.consent.http.configurations.ConsentConfiguration;
+import org.broadinstitute.consent.http.configurations.DashboardSearchConfiguration;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.configurations.MailConfiguration;
 import org.broadinstitute.consent.http.configurations.OidcConfiguration;
@@ -517,7 +518,10 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private DashboardSearchService providesDashboardSearchService(
       ElasticSearchService elasticSearchService) {
-    return switch (config.getDashboardSearchConfiguration().getProvider()) {
+    DashboardSearchConfiguration.Provider provider =
+        config.getDashboardSearchConfiguration().getProvider();
+    logInfo("Dashboard search provider: " + provider);
+    return switch (provider) {
       case ELASTICSEARCH -> new ElasticSearchDashboardSearchService(elasticSearchService);
     };
   }
