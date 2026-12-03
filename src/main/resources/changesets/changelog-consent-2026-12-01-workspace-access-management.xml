@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+  <!--
+    DT-4325: copy a workspace's free-text `access` into the `accessManagement` enum. The
+    MATERIALIZED CTEs make each filter run before the jsonb cast that depends on it. FOR UPDATE
+    stops the overwrite of an edit that commits while this runs.
+  -->
+  <changeSet id="changelog-consent-2026-12-01-workspace-access-management" author="grushton">
+    <sql>
+      WITH workspace_rows AS MATERIALIZED (
+        SELECT sp.study_property_id, sp.value
+        FROM study_property sp
+        WHERE sp.key = 'workspaces'
+        FOR UPDATE
+      ),
+      array_rows AS MATERIALIZED (
+        SELECT w.study_property_id, w.value::jsonb AS old_value
+        FROM workspace_rows w
+        WHERE pg_input_is_valid(w.value, 'jsonb')
+          AND w.value IS JSON ARRAY
+      ),
+      migrated AS MATERIALIZED (
+        SELECT a.study_property_id, a.old_value,
+          (
+            SELECT jsonb_agg(
+              CASE
+                WHEN jsonb_typeof(e.entry) = 'object'
+                  AND (e.entry ->> 'accessManagement') IS NULL
+                  AND jsonb_typeof(e.entry -> 'access') = 'string'
+                  AND lower(trim(e.entry ->> 'access')) IN ('open', 'controlled', 'external')
+                  AND NOT (
+                    lower(trim(e.entry ->> 'access')) = 'open'
+                    AND jsonb_typeof(e.entry -> 'dataUse') IS NOT NULL
+                    AND jsonb_typeof(e.entry -> 'dataUse') != 'null'
+                  )
+                THEN e.entry || jsonb_build_object('accessManagement', lower(trim(e.entry ->> 'access')))
+                ELSE e.entry
+              END
+              ORDER BY e.n)
+            FROM jsonb_array_elements(a.old_value) WITH ORDINALITY AS e(entry, n)
+          ) AS new_value
+        FROM array_rows a
+      )
+      UPDATE study_property sp
+      SET value = m.new_value::text
+      FROM migrated m
+      WHERE sp.study_property_id = m.study_property_id
+        AND m.new_value != m.old_value;
+    </sql>
+  </changeSet>
+
+</databaseChangeLog>
