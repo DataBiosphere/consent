@@ -1,0 +1,137 @@
+package org.broadinstitute.consent.http.models;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+class SearchCallerTest {
+
+  private static User user(Integer institutionId, UserRole... roles) {
+    User user = new User(7, "caller@example.org", "Caller", null);
+    user.setInstitutionId(institutionId);
+    user.setRoles(new ArrayList<>(List.of(roles)));
+    return user;
+  }
+
+  private static UserRole role(UserRoles role, Integer dacId) {
+    return new UserRole(null, 7, role.getRoleId(), role.getRoleName(), dacId);
+  }
+
+  @Test
+  void testIdentityAndInstitution() {
+    SearchCaller caller = SearchCaller.of(user(12, role(UserRoles.RESEARCHER, null)));
+
+    assertEquals(7, caller.userId());
+    assertEquals("caller@example.org", caller.email());
+    assertEquals(12, caller.institutionId());
+  }
+
+  @Test
+  void testUserWithoutAnInstitution() {
+    SearchCaller caller = SearchCaller.of(user(null, role(UserRoles.RESEARCHER, null)));
+
+    assertNull(caller.institutionId());
+    assertEquals(Set.of(UserRoles.RESEARCHER), caller.roles());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = UserRoles.class,
+      names = {"CHAIRPERSON", "MEMBER"},
+      mode = EnumSource.Mode.EXCLUDE)
+  void testRoleWithoutADac(UserRoles role) {
+    SearchCaller caller = SearchCaller.of(user(12, role(role, null)));
+
+    assertEquals(Set.of(role), caller.roles());
+    assertEquals(Set.of(), caller.dacIds());
+    assertEquals(Set.of(), caller.chairDacIds());
+  }
+
+  @Test
+  void testMemberOfADac() {
+    SearchCaller caller = SearchCaller.of(user(12, role(UserRoles.MEMBER, 3)));
+
+    assertEquals(Set.of(UserRoles.MEMBER), caller.roles());
+    assertEquals(Set.of(3), caller.dacIds());
+    assertEquals(Set.of(), caller.chairDacIds());
+  }
+
+  @Test
+  void testChairOfADac() {
+    SearchCaller caller = SearchCaller.of(user(12, role(UserRoles.CHAIRPERSON, 3)));
+
+    assertEquals(Set.of(UserRoles.CHAIRPERSON), caller.roles());
+    assertEquals(Set.of(3), caller.dacIds());
+    assertEquals(Set.of(3), caller.chairDacIds());
+  }
+
+  @Test
+  void testUserInSeveralDacs() {
+    SearchCaller caller =
+        SearchCaller.of(
+            user(
+                12,
+                role(UserRoles.CHAIRPERSON, 3),
+                role(UserRoles.MEMBER, 4),
+                role(UserRoles.MEMBER, 3),
+                role(UserRoles.RESEARCHER, null)));
+
+    assertEquals(
+        Set.of(UserRoles.CHAIRPERSON, UserRoles.MEMBER, UserRoles.RESEARCHER), caller.roles());
+    assertEquals(Set.of(3, 4), caller.dacIds());
+    assertEquals(Set.of(3), caller.chairDacIds());
+  }
+
+  @Test
+  void testDacRoleWithoutADacId() {
+    SearchCaller caller = SearchCaller.of(user(12, role(UserRoles.CHAIRPERSON, null)));
+
+    assertEquals(Set.of(UserRoles.CHAIRPERSON), caller.roles());
+    assertEquals(Set.of(), caller.dacIds());
+  }
+
+  @Test
+  void testUnknownRoleIdIsLeftOut() {
+    UserRole unknown = new UserRole(null, 7, 999, "Unknown", 3);
+
+    SearchCaller caller = SearchCaller.of(user(12, unknown, role(UserRoles.RESEARCHER, null)));
+
+    assertEquals(Set.of(UserRoles.RESEARCHER), caller.roles());
+    assertEquals(Set.of(), caller.dacIds());
+  }
+
+  @Test
+  void testUserWithoutRoles() {
+    User user = new User(7, "caller@example.org", "Caller", null);
+    user.setRoles(null);
+
+    SearchCaller caller = SearchCaller.of(user);
+
+    assertEquals(Set.of(), caller.roles());
+    assertEquals(Set.of(), caller.dacIds());
+  }
+
+  @Test
+  void testSetsCannotBeChanged() {
+    SearchCaller caller = SearchCaller.of(user(12, role(UserRoles.MEMBER, 3)));
+
+    assertThrows(UnsupportedOperationException.class, () -> caller.roles().clear());
+    assertThrows(UnsupportedOperationException.class, () -> caller.dacIds().add(4));
+    assertThrows(UnsupportedOperationException.class, () -> caller.chairDacIds().add(4));
+  }
+
+  @Test
+  void testUserIdIsRequired() {
+    User user = new User();
+
+    assertThrows(NullPointerException.class, () -> SearchCaller.of(user));
+  }
+}
