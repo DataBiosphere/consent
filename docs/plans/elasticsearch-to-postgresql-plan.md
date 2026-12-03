@@ -516,9 +516,9 @@ The first decision has two effects:
   not in the library. Registration publishes each new dataset, so this case must be rare.
 - The publication check of section 9.4 cannot find such a dataset. A dataset with no document
   and with the two dates null is in none of the three sets. A separate list is necessary before
-  step 1: each dataset with a null `indexed_date` and no `DEINDEXED` audit row. An admin then
+  the writes start in step 2: each dataset with a null `indexed_date` and no `DEINDEXED` audit row. An admin then
   decides for each dataset.
-- The change starts at step 1 of the switch, while Elasticsearch still serves the reads
+- The change starts at step 2 of the switch, when the writes to PostgreSQL start, while Elasticsearch still serves the reads
   (see the dual write rules below). This is a planned effect on users in phase 1. Section 9.1
   now lists it.
 
@@ -662,10 +662,15 @@ The team has not decided these two gaps (question 16 in section 11).
 
 - An exception in the builder or in the row write goes to the caller. The transaction rolls back,
   and the user gets an error response. No savepoint and no write after the commit exists.
-- The builder for the search row must not hide a failed read. Today `resolveEnabledRulesByDacId`
-  catches each exception and leaves the rule fields empty. `TranslationUtil.findTermsByIds`
-  catches each exception and returns an empty list, so a data use summary then has no disease
-  label. In the transaction, these two reads must throw.
+- The builder for the search row must not hide a failed read. Two reads hide a failure
+  today:
+  - `resolveEnabledRulesByDacId` catches each exception from the read of the rule assignments
+    and returns `Optional.empty()`. The builder then does not set `soApprovalModel` and
+    `instantApprovalEligible` for a dataset that has a DAC.
+  - `TranslationUtil.findTermsByIds` catches each exception and returns an empty list. A data
+    use summary then has no disease label.
+
+  In the transaction, these two reads must throw.
 - A row can thus not be older than its data after a failed write of a user change. The content
   check of section 9.4 is not necessary for that case. Two other cases can still leave an old
   row, and the id comparison cannot find them: a build of all rows (row 15) that fails for one
@@ -678,7 +683,7 @@ The team has not decided these two gaps (question 16 in section 11).
   asset records stay. In the new design the study fails as a unit, and its asset records roll
   back.
 
-**Elasticsearch during the dual write (steps 1 to 6 of the switch)**
+**Elasticsearch during the dual write (steps 2 to 6 of the switch)**
 
 - The Elasticsearch write stays after the commit. For a user change, its failure still causes
   only a log entry. The admin operations and the asset resync report an Elasticsearch failure to
@@ -708,16 +713,34 @@ The team has not decided these two gaps (question 16 in section 11).
   then has the document of a removed dataset until the next removal. The dual write does not
   correct this. The defect ends at step 7 of the switch. If the team must correct it earlier,
   the writer needs a version for each dataset that includes the deletes.
-- A refresh in step 1 can change the data that the first gate of section 9.4 compares. Example:
-  an old first send failed, so `indexed_date` is set and no document exists. A refresh then
-  writes the row, sends the document, and gets the confirmation. The three sets agree, and no
-  person decided if that dataset is in the library. A record of the comparison is not
-  sufficient: the refresh still publishes that dataset before an admin decides. Proposal: do
-  the first gate before the writers of step 1 start, and correct each difference then. For
-  example, clear `indexed_date` of a dataset that has no decision. If a difference cannot have
-  its decision before the writers start, the refresh must skip that dataset id until an admin
-  decides. Section 9.2 has the gate at step 2, after the writers start. That sequence must
-  change.
+- A refresh can change the data that the first gate of section 9.4 compares. Example: an old
+  first send failed, so `indexed_date` is set and no document exists. A refresh then writes the
+  row, sends the document, and gets the confirmation. The three sets agree, and no person
+  decided if that dataset is in the library. A record of the comparison is not sufficient: the
+  refresh still publishes that dataset before an admin decides. Thus the first gate occurs
+  before the writes to PostgreSQL start, and each difference gets its correction then (step 2
+  in section 9.2). For example, clear `indexed_date` of a dataset that has no decision.
+  Proposal: if a difference cannot have its decision before the writes start, the refresh skips
+  that dataset id until an admin decides.
+- A write can occur between the comparison and the start of the writes to PostgreSQL. The code
+  of today sets `indexed_date` before the send. If that send fails after the comparison, the
+  dataset is in no list, and the first refresh publishes it. Proposal, with two parts:
+  - Before the comparison, each pod runs the code of step 1, and no pod with older code stays.
+    During the comparison and until the writes start, admins make no publication and no
+    removal.
+  - After the writes start, do the comparison again for each dataset with an `indexed_date`
+    later than the time of the first comparison. Do not start the fill of step 3 before this
+    second comparison has no difference.
+- A removal can commit in PostgreSQL and not get to Elasticsearch. If the process stops after
+  the commit and before the delete request, no failed response exists, so no second try occurs.
+  The build of all rows skips that dataset, and the second gate of section 9.4 compares only
+  PostgreSQL data. The same defect exists today for the two hard deletes (rows 2 and 3). Two
+  corrections are possible. The first is a record of the delete that is not sent, in the
+  transaction of the removal. That is a queue, and no queue exists today (section 3.4). The
+  second is a check that lists the document ids in Elasticsearch, compares them with the
+  published set in PostgreSQL, and deletes each extra document. Proposal: the second, as an
+  admin operation that runs at each gate of steps 3 and 6 and after each deploy. It is the same
+  work as step 3 of the rollback in section 9.2. The team has not decided this.
 - The rollback text of section 9.2 describes `POST /api/dataset/index` as it is today. After
   this change the operation sends only published datasets. It still does not delete an extra
   document, so the rollback tool of step 6 stays necessary.
@@ -1200,7 +1223,7 @@ data change (section 4.1). The size of phase 1 does not include that work yet, a
 larger than L.
 
 Phases 1 and 2 can start immediately. Phase 2 has no planned effect on users. Phase 1 has three
-(section 4.1b):
+planned effects on users (section 4.1b):
 
 - A failure of the row write in the transaction fails the change of the user (see the risk in
   section 10).
@@ -1282,10 +1305,13 @@ These numbers are estimates. The team has not checked the sizes or the two waits
 
 ### 9.2 Switch
 
-1. Deploy the new table. Write to ES and to PostgreSQL. Section 4.1b proposes that the gate of
-   step 2 occurs before these writes start.
+1. Deploy the new table and the code that can write to it. Do not start the writes to
+   PostgreSQL in this step. A configuration switch keeps them off, and ES gets its writes as
+   before.
 2. Compare the three sets of published dataset ids and correct each difference (section 9.4). This
-   is a gate. Do not continue with a difference that has no decision.
+   is a gate. Do not continue with a difference that has no decision. Then start the writes to
+   PostgreSQL, so that each change goes to ES and to PostgreSQL. Section 4.1b gives the reason
+   for this sequence and the conditions for the start of the writes.
 3. Fill the table from the agreed set. The fill reads the publication state again for each
    dataset, with the lock of a live write, so it cannot undo a removal that occurs during the fill
    (section 4.1). Then compare the table with the published set (second gate in section 9.4). Do
@@ -1444,7 +1470,7 @@ not public through a raw query today can lose those results.
 | Database load | Tab counts run on each filter change. The database connection limit is fixed. | The data is small (about 6,000 to 10,000 rows), so each query is short. Measure in the deployed environment and with generated data of the same quantity. Combine the counts and the page into one request. |
 | Stale documents | Same as today under storage B | Accept for now. Move fields to live joins or to a standard view later (section 4.1). |
 | Result order | Order without a sort changes | Define a default sort. |
-| A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | **Accepted (DT-4504): the change fails** (section 4.1b). The builder reads only the database and makes no remote call, so the causes are a database error or a defect in the builder. The team must monitor these errors after step 1 of the switch. The other behavior, a log entry and a repair later, was not selected: it needs a savepoint around the row write or a row write after the commit, it brings back a stale row, and it needs a content check. |
+| A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | **Accepted (DT-4504): the change fails** (section 4.1b). The builder reads only the database and makes no remote call, so the causes are a database error or a defect in the builder. The team must monitor these errors after the writes start in step 2 of the switch. The other behavior, a log entry and a repair later, was not selected: it needs a savepoint around the row write or a row write after the commit, it brings back a stale row, and it needs a content check. |
 | Two repositories | Releases must agree | New endpoint beside the old ones. Feature flag in duos-ui. |
 | External API clients | The team knows of no external caller of the search endpoints. But external API users exist, and one of them is a possible caller. Options 1 and 3 break a client that sends ES queries. | See section 9.5. |
 
@@ -1506,6 +1532,7 @@ first sprint (section 9.5). The team must name one owner for each of these two q
 ## 12. Sources
 
 - consent at `dfa588c47` and duos-ui at `84fe8af4`.
+- consent at `b6a5e8e4c`, for section 4.1b only.
 - Cloud SQL supported extensions:
   <https://docs.cloud.google.com/sql/docs/postgres/extensions>
 - PostgreSQL `REFRESH MATERIALIZED VIEW`:
