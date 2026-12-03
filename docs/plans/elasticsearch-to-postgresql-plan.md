@@ -684,13 +684,25 @@ The team has not decided these two gaps (question 16 in section 11).
   only a log entry. The admin operations and the asset resync report an Elasticsearch failure to
   the caller today (rows 4, 15, 16, and 17). Each needs a defined response for the case that
   PostgreSQL committed and Elasticsearch failed. This is open.
-- Proposal: the PostgreSQL operations own `indexed_date`. The Elasticsearch writer must stop its own write
-  of `indexed_date`, and it sends only the datasets that the operation found published. If not,
+- Proposal: the PostgreSQL operations own `indexed_date`. The Elasticsearch writer must stop its
+  own write of `indexed_date`, and it sends only the datasets that the operation found published. If not,
   the forced writes of rows 5, 12, and 13 set `indexed_date` again after an admin removal.
 - A removal must also go to Elasticsearch: the admin removal (row 17) and the two deletes (rows
-  2 and 3). The writer needs a path that only deletes the document, for ids that the transaction
-  supplies. `deleteIndex` without a change clears `indexed_date` and writes the audit row a
-  second time.
+  2 and 3). The writer needs a delete path for ids that the transaction supplies. `deleteIndex`
+  without a change clears `indexed_date` and writes the audit row a second time. The new path
+  must not do those two writes.
+- The delete path must keep the clear of `index_confirmed_date` that `deleteIndex` does today,
+  with its time condition (`DatasetDAO.clearDatasetIndexConfirmed`). `AssetLookupDAO` reads that
+  column until step 6. Without the clear, a removed dataset stays "in the library" for the asset
+  lookup. If it was the last confirmed dataset of its study, the assets of the study stay there
+  too. The two deletes (rows 2 and 3) do not need the clear, because the `dataset` row is gone.
+- The delete path must delete by document id. `deleteIndex` uses `_delete_by_query` today. That
+  query does not see a document that Elasticsearch has not refreshed. For a dataset that an
+  admin removes immediately after its publication, the request then gives a success response
+  with zero deletes, and the document shows in search after the next refresh. The bulk writer
+  sets the document id to the dataset id, so a delete by id is possible, and it does not depend
+  on the refresh. Proposal: a result of "deleted" or of "not found" confirms the removal and
+  permits the clear. Each other result causes a second try.
 - Known defect, which exists today: a send to Elasticsearch has no sequence. A refresh can
   commit and then send its document after a later removal deleted the document. Elasticsearch
   then has the document of a removed dataset until the next removal. The dual write does not
@@ -699,8 +711,13 @@ The team has not decided these two gaps (question 16 in section 11).
 - A refresh in step 1 can change the data that the first gate of section 9.4 compares. Example:
   an old first send failed, so `indexed_date` is set and no document exists. A refresh then
   writes the row, sends the document, and gets the confirmation. The three sets agree, and no
-  person decided if that dataset is in the library. Proposal: make the comparison of step 2
-  before the writers of step 1 start, and keep its result.
+  person decided if that dataset is in the library. A record of the comparison is not
+  sufficient: the refresh still publishes that dataset before an admin decides. Proposal: do
+  the first gate before the writers of step 1 start, and correct each difference then. For
+  example, clear `indexed_date` of a dataset that has no decision. If a difference cannot have
+  its decision before the writers start, the refresh must skip that dataset id until an admin
+  decides. Section 9.2 has the gate at step 2, after the writers start. That sequence must
+  change.
 - The rollback text of section 9.2 describes `POST /api/dataset/index` as it is today. After
   this change the operation sends only published datasets. It still does not delete an extra
   document, so the rollback tool of step 6 stays necessary.
@@ -1265,7 +1282,8 @@ These numbers are estimates. The team has not checked the sizes or the two waits
 
 ### 9.2 Switch
 
-1. Deploy the new table. Write to ES and to PostgreSQL.
+1. Deploy the new table. Write to ES and to PostgreSQL. Section 4.1b proposes that the gate of
+   step 2 occurs before these writes start.
 2. Compare the three sets of published dataset ids and correct each difference (section 9.4). This
    is a gate. Do not continue with a difference that has no decision.
 3. Fill the table from the agreed set. The fill reads the publication state again for each
