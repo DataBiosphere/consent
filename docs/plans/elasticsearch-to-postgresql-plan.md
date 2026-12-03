@@ -5,7 +5,7 @@ Ticket: [DT-4437](https://broadworkbench.atlassian.net/browse/DT-4437)
 **Status: decided (2026-11-24, [DT-4501](https://broadworkbench.atlassian.net/browse/DT-4501)).**
 The team chose option 3 (a generic search service with a typed request) with storage B (a search
 document table). Section 9 records the decision. Section 4.1b records the publication events, the
-transaction owners, and three more decisions (2026-12-03,
+transaction owners, and four more decisions (2026-12-03,
 [DT-4504](https://broadworkbench.atlassian.net/browse/DT-4504)). Section 11 lists the questions
 that remain open.
 
@@ -508,6 +508,7 @@ numbers.
 | DAC events after an admin removal | A DAC approval, a DAC rule toggle, and a conversion of DAC datasets to external are refresh events. They do not publish. A removal by an admin stays in effect until an admin publishes the dataset again. |
 | Failed search write | The change of the user fails. An exception in the document builder or in the row write rolls back the full transaction. The team does not use "write a log entry and repair later". |
 | Admin paths | The three paths under `/api/dataset/index` stay. |
+| Sequence of the switch | The first gate of section 9.4 occurs before the writes to PostgreSQL start. Step 1 deploys the table with those writes off, and step 2 starts them after the gate (section 9.2). |
 
 The first decision has two effects:
 
@@ -522,7 +523,7 @@ The first decision has two effects:
   (see the dual write rules below). This is a planned effect on users in phase 1. Section 9.1
   now lists it.
 
-The team decided only the three rows of the table. The other rules in this section are the
+The team decided only the four rows of the table. The other rules in this section are the
 author's proposal: the three operations, the audit rules, the transaction for each row of the
 map, the lock sequence, the builder rule, and the dual write rules. The tickets that follow
 can change them.
