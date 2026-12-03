@@ -80,7 +80,10 @@ is the `dataUse` of a `models` or `workspaces` row, which the notes below the ta
   (`DUOS-M-000045`, DT-4209).
 - **Access management and data use (DT-4580).** A `models` or `workspaces` row has the
   `accessManagement` of the source entry (`controlled`, `open`, or `external`). It is absent when
-  the entry has no value.
+  the entry has no value. It is also absent when the stored value is not one of the three: consent
+  keeps such a value through an edit of the study when it was stored before the validation existed
+  (`AssetDataUse.violations`), and duos-ui leaves it out of the row today (`toAssetDataUseFields`).
+  The server does not fail on it, and the row sorts last (contract section 5).
 - The `dataUse` of a `models` or `workspaces` row is not the `dataUse` of the source entry, which
   is the stored data use object. It is the summary that consent derives from that object
   (`dataUseSummary`, DT-4301), as duos-ui reads it into the row today (`toAssetDataUseFields`,
