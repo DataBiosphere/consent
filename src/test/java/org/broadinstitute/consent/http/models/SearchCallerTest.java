@@ -48,7 +48,7 @@ class SearchCallerTest {
       names = {"CHAIRPERSON", "MEMBER"},
       mode = EnumSource.Mode.EXCLUDE)
   void testRoleWithoutADac(UserRoles role) {
-    SearchCaller caller = SearchCaller.of(user(12, role(role, null)));
+    SearchCaller caller = SearchCaller.of(user(12, role(role, 3)));
 
     assertEquals(Set.of(role), caller.roles());
     assertEquals(Set.of(), caller.dacIds());
@@ -96,6 +96,7 @@ class SearchCallerTest {
 
     assertEquals(Set.of(UserRoles.CHAIRPERSON), caller.roles());
     assertEquals(Set.of(), caller.dacIds());
+    assertEquals(Set.of(), caller.chairDacIds());
   }
 
   @Test
@@ -106,6 +107,14 @@ class SearchCallerTest {
 
     assertEquals(Set.of(UserRoles.RESEARCHER), caller.roles());
     assertEquals(Set.of(), caller.dacIds());
+  }
+
+  @Test
+  void testNullRoleEntryIsLeftOut() {
+    User user = user(12, role(UserRoles.RESEARCHER, null));
+    user.getRoles().add(null);
+
+    assertEquals(Set.of(UserRoles.RESEARCHER), SearchCaller.of(user).roles());
   }
 
   @Test

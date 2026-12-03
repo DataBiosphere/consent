@@ -41,7 +41,7 @@ public record SearchCaller(
     Set<Integer> chairDacIds = new HashSet<>();
     List<UserRole> userRoles = Objects.requireNonNullElse(user.getRoles(), List.of());
     for (UserRole userRole : userRoles) {
-      UserRoles role = UserRoles.getUserRoleFromId(userRole.getRoleId());
+      UserRoles role = userRole == null ? null : UserRoles.getUserRoleFromId(userRole.getRoleId());
       if (role == null) {
         continue;
       }
