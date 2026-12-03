@@ -12,13 +12,13 @@ properties:
     format: int32
     description: Describes the id of the voter.
   createDate:
-    type: string
-    format: date
-    description: Describes the date the vote was created.
+    type: [integer, 'null']
+    format: int64
+    description: When the vote was created, in milliseconds since the epoch.
   updateDate:
-    type: string
-    format: date
-    description: Describes the date the vote was last modified.
+    type: [integer, 'null']
+    format: int64
+    description: When the vote was last modified, in milliseconds since the epoch. Null until the vote is cast.
   electionId:
     type: integer
     format: int32
