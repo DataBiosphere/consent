@@ -21,6 +21,7 @@ public final class WorkspaceAccess {
       "is read-only and cannot be set or changed; use " + AssetDataUse.ACCESS_MANAGEMENT;
 
   private static final String WORKSPACE_ID = "workspaceId";
+  private static final int MAX_ID_EXPONENT = 100;
 
   private WorkspaceAccess() {}
 
@@ -99,7 +100,12 @@ public final class WorkspaceAccess {
       return null;
     }
     try {
-      return new BigDecimal(value.getAsString()).stripTrailingZeros().toPlainString();
+      BigDecimal number = new BigDecimal(value.getAsString()).stripTrailingZeros();
+      // A fraction or a very large exponent is no id, and its plain text can exhaust memory.
+      if (number.scale() > 0 || number.scale() < -MAX_ID_EXPONENT) {
+        return null;
+      }
+      return number.toPlainString();
     } catch (NumberFormatException _) {
       return null;
     }

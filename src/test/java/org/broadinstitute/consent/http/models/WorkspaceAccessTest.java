@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.models;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -55,6 +56,26 @@ class WorkspaceAccessTest {
           List.of(Map.of("workspaceId", id, "name", "renamed", "access", "by request"));
       assertTrue(WorkspaceAccess.violations(entries, STORED).isEmpty(), "id " + id);
     }
+  }
+
+  // The plain text of such a number has up to two thousand million characters.
+  @ParameterizedTest
+  @ValueSource(strings = {"1e-2147483647", "1e2147483647", "1e-100000000", "5.5", "1e101"})
+  void testANumberThatIsNoIdMatchesNoStoredEntry(String number) {
+    Object id = new BigDecimal(number);
+    List<Object> entries = List.of(Map.of("workspaceId", id, "name", "W", "access", "by request"));
+
+    assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(entries, entries));
+    assertEquals(List.of(VIOLATION_0), WorkspaceAccess.violations(entries, List.of()));
+  }
+
+  @Test
+  void testAWholeNumberWithAnExponentIsAnId() {
+    List<Object> stored = List.of(Map.of("workspaceId", "500", "name", "W", "access", "open"));
+    List<Object> entries =
+        List.of(Map.of("workspaceId", new BigDecimal("5e2"), "name", "W", "access", "open"));
+
+    assertTrue(WorkspaceAccess.violations(entries, stored).isEmpty());
   }
 
   @Test
