@@ -888,18 +888,19 @@ public class DarCollectionService implements ConsentLogger {
 
   private DarCollection cancelDarCollectionByRoleInTransaction(
       User user, DarCollection collection, UserRoles role) {
-    Collection<DataAccessRequest> dars = collection.getDars().values();
-    if (dars.isEmpty()) {
-      logWarn(
-          "DAR Collection ID: [%s] does not have any associated DAR ids"
-              .formatted(collection.getDarCollectionId()));
-      return collection;
+    // Read the DARs again under the collection lock: the caller's copy was read before it, and a
+    // change that committed while this request waited (a resubmit, a progress report, a draft's
+    // dataset edit) isn't in it. The read finds no collection when it has no DARs left.
+    DarCollection locked =
+        darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId());
+    if (locked == null) {
+      throw new NotFoundException();
     }
 
     DarCollection cancelledCollection =
         role == UserRoles.CHAIRPERSON
-            ? cancelDarCollectionElectionsAsChair(collection, user)
-            : cancelDarCollectionAsResearcher(collection, user);
+            ? cancelDarCollectionElectionsAsChair(locked, user)
+            : cancelDarCollectionAsResearcher(locked, user);
     return getByCollectionId(user, cancelledCollection.getDarCollectionId());
   }
 
@@ -910,7 +911,7 @@ public class DarCollectionService implements ConsentLogger {
    * researcher. Since it's now under DAC review, it's up to the DAC Chair to ultimately decline or
    * cancel the elections for the collection.
    *
-   * @param collection The DarCollection
+   * @param collection The DarCollection, read under the collection lock
    * @param user the researcher requesting the cancel
    * @return The canceled DarCollection
    */
@@ -918,14 +919,7 @@ public class DarCollectionService implements ConsentLogger {
     if (!user.getUserId().equals(collection.getCreateUserId())) {
       throw new NotFoundException();
     }
-    // Read the DARs again under the collection lock: the caller's copy was read before it, and a
-    // resubmit that committed while this request waited has turned them back into drafts.
-    DarCollection locked =
-        darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId());
-    if (locked == null) {
-      throw new NotFoundException();
-    }
-    Collection<DataAccessRequest> dars = locked.getDars().values();
+    Collection<DataAccessRequest> dars = collection.getDars().values();
     // A resubmitted collection holds only drafts, which the researcher deletes rather than cancels.
     if (dars.stream().allMatch(DataAccessRequest::getDraft)) {
       throw new BadRequestException(DRAFT_COLLECTION_CANCEL_ERROR);
@@ -968,7 +962,7 @@ public class DarCollectionService implements ConsentLogger {
    *
    * <p>Chairs can only cancel Elections that reference a dataset the chair is a DAC member for.
    *
-   * @param collection The DarCollection
+   * @param collection The DarCollection, read under the collection lock
    * @return The DarCollection whose elections have been canceled
    */
   private DarCollection cancelDarCollectionElectionsAsChair(DarCollection collection, User user) {
