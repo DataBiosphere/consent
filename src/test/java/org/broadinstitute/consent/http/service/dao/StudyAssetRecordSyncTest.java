@@ -330,6 +330,22 @@ class StudyAssetRecordSyncTest extends DAOTestHelper {
   }
 
   @Test
+  void testSyncStudyDoesNotPutBackAClearedWorkspaceAccess() throws Exception {
+    Integer studyId = createWithStoredWorkspaces("[{\"name\": \"A\", \"access\": \"old\"}]");
+    int row = idOf(stored(studyId, "workspaces"), 0, "workspaceId");
+    studyDAO.updateStudyProperty(
+        studyId,
+        "workspaces",
+        PropertyType.Json.toString(),
+        "[{\"workspaceId\": %d, \"name\": \"A\"}]".formatted(row));
+
+    serviceDAO.syncStudyAssets(studyId);
+
+    assertEquals(Arrays.asList((String) null), workspaceAccess(studyId));
+    assertNull(stored(studyId, "workspaces").get(0).getAsJsonObject().get("access"));
+  }
+
+  @Test
   void testAnUpdateWithNoAccessDoesNotWriteBackABlankWorkspaceAccess() throws Exception {
     Integer studyId = create(prop("workspaces", "[{\"name\": \"A\", \"access\": \"\"}]"));
     int row = idOf(stored(studyId, "workspaces"), 0, "workspaceId");

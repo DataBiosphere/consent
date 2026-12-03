@@ -362,13 +362,14 @@ public class StudyAssetRecordSync implements ConsentLogger {
    * <p>A value that is not text is left to the validator. It is never stored in the row.
    *
    * @param rowAccess The non-blank access of the claimed row, or null
-   * @param check Whether to reject a changed text; false for a sync of lists already stored
+   * @param check Whether the entry comes from a registration write. A sync of lists already stored
+   *     changes and rejects nothing, so a data fix can clear or change the text.
    */
   private static void settleAccess(
       JsonObject entry, String rowAccess, boolean check, int position) {
     JsonElement sent = entry.get(WorkspaceAccess.ACCESS);
     if (WorkspaceAccess.isBlank(sent)) {
-      if (rowAccess != null) {
+      if (check && rowAccess != null) {
         entry.addProperty(WorkspaceAccess.ACCESS, rowAccess);
       }
       return;
