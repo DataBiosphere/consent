@@ -19,12 +19,14 @@ import org.jdbi.v3.core.Jdbi;
 
 public class SigningOfficialDashboardService {
   private final SigningOfficialDashboardDAO dashboardDAO;
-  private final DashboardSearchService dashboardSearchService;
+  private final ElasticSearchDashboardSearchService dashboardSearchService;
   private final ExecutorService executorService;
 
   @Inject
   public SigningOfficialDashboardService(
-      Jdbi jdbi, DashboardSearchService dashboardSearchService, ExecutorService executorService) {
+      Jdbi jdbi,
+      ElasticSearchDashboardSearchService dashboardSearchService,
+      ExecutorService executorService) {
     this.dashboardDAO = jdbi.onDemand(SigningOfficialDashboardDAO.class);
     this.dashboardSearchService = dashboardSearchService;
     this.executorService = executorService;

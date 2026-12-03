@@ -24,7 +24,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
  * <p>Keeping these queries together prevents the Data Library counts and malformed-asset handling
  * from drifting as new dashboards are added.
  */
-public class DashboardSearchService {
+public class ElasticSearchDashboardSearchService {
 
   private static final String ASSETS_FIELD = "assets";
   private static final String VALUE_FIELD = "value";
@@ -72,7 +72,7 @@ public class DashboardSearchService {
   private final ElasticSearchService elasticSearchService;
 
   @Inject
-  public DashboardSearchService(ElasticSearchService elasticSearchService) {
+  public ElasticSearchDashboardSearchService(ElasticSearchService elasticSearchService) {
     this.elasticSearchService = elasticSearchService;
   }
 

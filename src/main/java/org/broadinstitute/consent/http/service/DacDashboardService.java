@@ -19,20 +19,20 @@ import org.broadinstitute.consent.http.models.DacDashboardSummary.DarRequests;
 import org.broadinstitute.consent.http.models.DashboardMetrics;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.UserRole;
-import org.broadinstitute.consent.http.service.DashboardSearchService.DacSearchCounts;
+import org.broadinstitute.consent.http.service.ElasticSearchDashboardSearchService.DacSearchCounts;
 import org.jdbi.v3.core.Jdbi;
 
 public class DacDashboardService {
 
   private final DacDashboardDAO dashboardDAO;
-  private final DashboardSearchService dashboardSearchService;
+  private final ElasticSearchDashboardSearchService dashboardSearchService;
   private final ExecutorService executorService;
   private final DashboardMetricsReader dashboardMetrics;
 
   @Inject
   public DacDashboardService(
       Jdbi jdbi,
-      DashboardSearchService dashboardSearchService,
+      ElasticSearchDashboardSearchService dashboardSearchService,
       ExecutorService executorService,
       Clock clock) {
     this.dashboardDAO = jdbi.onDemand(DacDashboardDAO.class);

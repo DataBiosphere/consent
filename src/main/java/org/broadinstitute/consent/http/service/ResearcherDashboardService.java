@@ -23,12 +23,14 @@ public class ResearcherDashboardService {
       (int) TimeUnit.MILLISECONDS.toDays(DataAccessRequest.EXPIRATION_DURATION_MILLIS);
 
   private final ResearcherDashboardDAO dashboardDAO;
-  private final DashboardSearchService dashboardSearchService;
+  private final ElasticSearchDashboardSearchService dashboardSearchService;
   private final ExecutorService executorService;
 
   @Inject
   public ResearcherDashboardService(
-      Jdbi jdbi, DashboardSearchService dashboardSearchService, ExecutorService executorService) {
+      Jdbi jdbi,
+      ElasticSearchDashboardSearchService dashboardSearchService,
+      ExecutorService executorService) {
     this.dashboardDAO = jdbi.onDemand(ResearcherDashboardDAO.class);
     this.dashboardSearchService = dashboardSearchService;
     this.executorService = executorService;

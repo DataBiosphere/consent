@@ -65,11 +65,11 @@ import org.broadinstitute.consent.http.service.DaaService;
 import org.broadinstitute.consent.http.service.DacDashboardService;
 import org.broadinstitute.consent.http.service.DacService;
 import org.broadinstitute.consent.http.service.DarCollectionService;
-import org.broadinstitute.consent.http.service.DashboardSearchService;
 import org.broadinstitute.consent.http.service.DataAccessRequestService;
 import org.broadinstitute.consent.http.service.DatasetRegistrationService;
 import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.ElasticSearchCapabilityService;
+import org.broadinstitute.consent.http.service.ElasticSearchDashboardSearchService;
 import org.broadinstitute.consent.http.service.ElasticSearchService;
 import org.broadinstitute.consent.http.service.ElectionService;
 import org.broadinstitute.consent.http.service.EmailService;
@@ -514,9 +514,9 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
-  private DashboardSearchService providesDashboardSearchService(
+  private ElasticSearchDashboardSearchService providesDashboardSearchService(
       ElasticSearchService elasticSearchService) {
-    return new DashboardSearchService(elasticSearchService);
+    return new ElasticSearchDashboardSearchService(elasticSearchService);
   }
 
   @Provides
@@ -547,21 +547,27 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private ResearcherDashboardService providesResearcherDashboardService(
-      Jdbi jdbi, DashboardSearchService dashboardSearchService, ExecutorService executorService) {
+      Jdbi jdbi,
+      ElasticSearchDashboardSearchService dashboardSearchService,
+      ExecutorService executorService) {
     return new ResearcherDashboardService(jdbi, dashboardSearchService, executorService);
   }
 
   @Provides
   @Singleton
   private SigningOfficialDashboardService providesSigningOfficialDashboardService(
-      Jdbi jdbi, DashboardSearchService dashboardSearchService, ExecutorService executorService) {
+      Jdbi jdbi,
+      ElasticSearchDashboardSearchService dashboardSearchService,
+      ExecutorService executorService) {
     return new SigningOfficialDashboardService(jdbi, dashboardSearchService, executorService);
   }
 
   @Provides
   @Singleton
   private DacDashboardService providesDacDashboardService(
-      Jdbi jdbi, DashboardSearchService dashboardSearchService, ExecutorService executorService) {
+      Jdbi jdbi,
+      ElasticSearchDashboardSearchService dashboardSearchService,
+      ExecutorService executorService) {
     return new DacDashboardService(
         jdbi, dashboardSearchService, executorService, Clock.systemDefaultZone());
   }

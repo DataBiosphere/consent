@@ -107,7 +107,7 @@ class ResearcherDashboardServiceTest {
     when(jdbi.onDemand(ResearcherDashboardDAO.class)).thenReturn(dashboardDAO);
     service =
         new ResearcherDashboardService(
-            jdbi, new DashboardSearchService(elasticSearchService), executorService);
+            jdbi, new ElasticSearchDashboardSearchService(elasticSearchService), executorService);
     user = new User();
     user.setUserId(10);
     user.setEmail("researcher@example.org");
