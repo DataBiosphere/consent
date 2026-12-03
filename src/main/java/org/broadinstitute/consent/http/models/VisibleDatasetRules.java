@@ -10,13 +10,15 @@ import java.util.stream.Collectors;
  *
  * @param publicRule Hide a study that is not public, unless the typed search contract lets the
  *     caller see it
- * @param memberGrant Under the public rule, show a Chair or Member the datasets of their DACs. The
- *     contract applies it in the study and dataset scopes only.
+ * @param memberGrant Under the public rule, show a Chair or Member the datasets of their DACs. Only
+ *     in the study and dataset scopes.
  * @param submittedDarGrant Under the public rule, show a researcher the datasets of their submitted
- *     DARs that are not canceled. The contract applies it in the dataset scopes only, for the
+ *     DARs that are not canceled. Only in the dataset scope; the contract further limits it to the
  *     {@code dataUse} projection.
  * @param approvedRule Hide a controlled dataset that its DAC has not approved
- * @param scope The datasets the request asks for
+ * @param scope The datasets the request asks for. The DAC scope takes no public rule.
+ * @throws IllegalArgumentException for a grant or rule that the contract does not allow in the
+ *     scope
  */
 public record VisibleDatasetRules(
     boolean publicRule,
@@ -27,6 +29,16 @@ public record VisibleDatasetRules(
 
   public VisibleDatasetRules {
     Objects.requireNonNull(scope, "scope");
+    if (memberGrant && !(scope instanceof Study || scope instanceof Datasets)) {
+      throw new IllegalArgumentException(
+          "The Member grant applies to the study and dataset scopes");
+    }
+    if (submittedDarGrant && !(scope instanceof Datasets)) {
+      throw new IllegalArgumentException("The submitted DAR grant applies to the dataset scope");
+    }
+    if (publicRule && scope instanceof Dacs) {
+      throw new IllegalArgumentException("The DAC scope takes no public rule");
+    }
   }
 
   public sealed interface Scope

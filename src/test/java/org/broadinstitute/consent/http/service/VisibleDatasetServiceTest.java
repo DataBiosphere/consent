@@ -398,6 +398,26 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
   }
 
   @Test
+  void testAGrantOrRuleOutsideItsScopesIsRejected() {
+    Scope fullLibrary = new FullLibrary();
+    Scope study = new Study(1);
+    Scope dacs = new Dacs(Set.of(1));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(true, true, false, false, fullLibrary));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(true, true, false, false, dacs));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(true, false, true, false, study));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(true, false, false, false, dacs));
+  }
+
+  @Test
   void testTheStudyScopeKeepsOneStudy() {
     Integer studyId = study(true);
     Integer inStudy = published(studyId);
