@@ -201,7 +201,7 @@ public class StudyResource extends Resource {
     try {
       // The study lists its dataset ids; the datasets themselves are read from
       // GET /api/dataset/study/{studyId}/datasets.
-      Study study = datasetService.findStudyByIdForRead(duosUser.getUser(), studyId);
+      Study study = datasetService.findStudyForPage(duosUser.getUser(), studyId);
       return Response.ok(study).build();
     } catch (Exception e) {
       return createExceptionResponse(e);
@@ -220,11 +220,9 @@ public class StudyResource extends Resource {
   @Timed
   public Response getStudyDatasets(@Auth DuosUser duosUser, @PathParam("studyId") Integer studyId) {
     try {
-      User user = duosUser.getUser();
-      // Read access to the study is decided first, so a hidden study is absent here exactly as it
-      // is on the study GET, rather than answering with an empty list that confirms it exists.
-      Study study = datasetService.findStudyByIdForRead(user, studyId);
-      return Response.ok(datasetService.findStudyDatasets(user, study)).build();
+      // The service decides read access to the study first, by the same rule as the study GET, so
+      // a hidden study is absent here too, rather than an empty list that confirms it exists.
+      return Response.ok(datasetService.findStudyPageDatasets(duosUser.getUser(), studyId)).build();
     } catch (Exception e) {
       return createExceptionResponse(e);
     }

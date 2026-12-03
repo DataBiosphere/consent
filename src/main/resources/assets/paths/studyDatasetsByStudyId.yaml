@@ -6,10 +6,11 @@ get:
     the replacement for the deprecated `datasets` property of the Study payload: read the Study
     for its `datasetIds`, then read the Datasets here.
 
-    Read access follows the Study: a publicly visible Study is readable by everyone, and a Study
-    that is not is readable only by its creator, its custodians, and admins. A Study the caller may
-    not read is Not Found. The datasets are further filtered by the caller's dataset read access,
-    which admits everyone the Study admits.
+    Read access follows the Study GET: a publicly visible Study is readable by everyone. A Study
+    that is not is readable by its creator, its custodians, and users with the Admin, Chairperson,
+    Data Submitter or Signing Official role, who get each Dataset of the Study. A member of the DAC
+    of one of its Datasets gets the Datasets of their own DACs only. A Study the caller may not read
+    is Not Found, as is a Study that does not exist.
 
     Each Dataset carries its `studyId` but not a nested `study`: the caller already has the Study,
     and leaving it out keeps this response from embedding the Study the datasets came from.
