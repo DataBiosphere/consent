@@ -1,16 +1,24 @@
 package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.DataAccessRequestData;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,13 +27,16 @@ import org.junit.jupiter.params.provider.EnumSource;
 class VisibleDatasetServiceTest extends DAOTestHelper {
 
   private static final VisibleDatasetRules NO_RULES =
-      new VisibleDatasetRules(false, false, false, null);
+      new VisibleDatasetRules(false, false, false, false, new FullLibrary());
   private static final VisibleDatasetRules PUBLIC_RULE =
-      new VisibleDatasetRules(true, false, false, null);
+      new VisibleDatasetRules(true, false, false, false, new FullLibrary());
   private static final VisibleDatasetRules APPROVED_RULE =
-      new VisibleDatasetRules(false, true, false, null);
-  private static final VisibleDatasetRules OWNED =
-      new VisibleDatasetRules(false, false, true, null);
+      new VisibleDatasetRules(false, false, false, true, new FullLibrary());
+  private static final VisibleDatasetRules OWNED = in(new OwnedByCaller());
+
+  private static VisibleDatasetRules in(Scope scope) {
+    return new VisibleDatasetRules(false, false, false, false, scope);
+  }
 
   private VisibleDatasetService service;
   private User owner;
@@ -96,6 +107,32 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
   private Integer institution(String name) {
     return institutionDAO.insertInstitution(
         name, null, null, null, null, null, null, null, null, owner.getUserId());
+  }
+
+  private Integer dac() {
+    return dacDAO.createDac("dac " + UUID.randomUUID(), "description", owner.getUserId());
+  }
+
+  private Integer publishedInDac(Integer studyId, Integer dacId) {
+    Integer datasetId = published(studyId);
+    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dacId, datasetId));
+    return datasetId;
+  }
+
+  private void dar(User researcher, Integer datasetId, boolean submitted, String status) {
+    Integer collectionId =
+        darCollectionDAO.insertDarCollection(uniqueDarCode(), researcher.getUserId());
+    String referenceId = UUID.randomUUID().toString();
+    DataAccessRequestData data = new DataAccessRequestData();
+    data.setStatus(status);
+    dataAccessRequestDAO.insertDataAccessRequest(
+        collectionId, referenceId, researcher.getUserId(), data, null);
+    dataAccessRequestDAO.insertDARDatasetRelation(referenceId, datasetId);
+    if (!submitted) {
+      executeSql(
+          "UPDATE data_access_request SET submission_date = NULL WHERE reference_id = '%s'"
+              .formatted(referenceId));
+    }
   }
 
   @Test
@@ -273,8 +310,7 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
     Library nhgri = new Library(Set.of("Platform: AnVIL", "dbGaP_dac_name: NHGRI"), Set.of(), null);
 
     assertEquals(
-        List.of(studyTagged, datasetTagged, stringTagged),
-        visible(createUser(), new VisibleDatasetRules(false, false, false, nhgri)));
+        List.of(studyTagged, datasetTagged, stringTagged), visible(createUser(), in(nhgri)));
   }
 
   @Test
@@ -291,22 +327,10 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
 
     assertEquals(
         List.of(byName),
-        visible(
-            createUser(),
-            new VisibleDatasetRules(
-                false, false, false, new Library(Set.of(), Set.of("Broad Institute"), null))));
+        visible(createUser(), in(new Library(Set.of(), Set.of("Broad Institute"), null))));
     assertEquals(
-        List.of(byId),
-        visible(
-            createUser(),
-            new VisibleDatasetRules(
-                false, false, false, new Library(Set.of(), Set.of(), elsewhere))));
-    assertEquals(
-        List.of(),
-        visible(
-            createUser(),
-            new VisibleDatasetRules(
-                false, false, false, new Library(Set.of(), Set.of("", " "), null))));
+        List.of(byId), visible(createUser(), in(new Library(Set.of(), Set.of(), elsewhere))));
+    assertEquals(List.of(), visible(createUser(), in(new Library(Set.of(), Set.of("", " "), null))));
   }
 
   @Test
@@ -322,8 +346,86 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
     Library elwazi = new Library(Set.of("elwazi"), Set.of(), null);
 
     assertEquals(
-        List.of(shown), visible(createUser(), new VisibleDatasetRules(true, true, false, elwazi)));
+        List.of(shown),
+        visible(createUser(), new VisibleDatasetRules(true, false, false, true, elwazi)));
     assertEquals(
-        List.of(hidden, shown), visible(owner, new VisibleDatasetRules(true, true, false, elwazi)));
+        List.of(hidden, shown),
+        visible(owner, new VisibleDatasetRules(true, false, false, true, elwazi)));
+  }
+
+  @Test
+  void testAMemberSeesTheDatasetsOfTheirDacInAPrivateStudy() {
+    Integer dacA = dac();
+    Integer dacB = dac();
+    Integer studyId = study(false);
+    Integer inDacA = publishedInDac(studyId, dacA);
+    publishedInDac(studyId, dacB);
+    User member = createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dacA);
+    Study scope = new Study(studyId);
+
+    assertEquals(
+        List.of(inDacA), visible(member, new VisibleDatasetRules(true, true, false, false, scope)));
+    assertEquals(
+        List.of(), visible(member, new VisibleDatasetRules(true, false, false, false, scope)));
+  }
+
+  @Test
+  void testOnlyASubmittedDarThatIsNotCanceledGrantsItsDatasets() {
+    Integer studyId = study(false);
+    Integer submitted = published(studyId);
+    Integer draft = published(studyId);
+    Integer canceled = published(studyId);
+    User researcher = createUser();
+    dar(researcher, submitted, true, null);
+    dar(researcher, draft, false, null);
+    dar(researcher, canceled, true, "Canceled");
+    Datasets scope = new Datasets(Set.of(submitted, draft, canceled));
+
+    assertEquals(
+        List.of(submitted),
+        visible(researcher, new VisibleDatasetRules(true, false, true, false, scope)));
+    assertEquals(
+        List.of(), visible(researcher, new VisibleDatasetRules(true, false, false, false, scope)));
+    assertEquals(
+        List.of(), visible(createUser(), new VisibleDatasetRules(true, false, true, false, scope)));
+  }
+
+  @Test
+  void testAScopeIsRequired() {
+    assertThrows(
+        NullPointerException.class,
+        () -> new VisibleDatasetRules(false, false, false, false, null));
+  }
+
+  @Test
+  void testTheStudyScopeKeepsOneStudy() {
+    Integer studyId = study(true);
+    Integer inStudy = published(studyId);
+    published(study(true));
+
+    assertEquals(List.of(inStudy), visible(createUser(), in(new Study(studyId))));
+  }
+
+  @Test
+  void testTheDatasetScopeKeepsTheListedDatasets() {
+    Integer studyId = study(true);
+    Integer first = published(studyId);
+    published(studyId);
+    Integer third = published(studyId);
+
+    assertEquals(
+        List.of(first, third), visible(createUser(), in(new Datasets(Set.of(first, third)))));
+    assertEquals(List.of(), visible(createUser(), in(new Datasets(Set.of()))));
+  }
+
+  @Test
+  void testTheDacScopeKeepsTheDacDatasetsOfAnyStudy() {
+    Integer dacA = dac();
+    Integer privateInDacA = publishedInDac(study(false), dacA);
+    publishedInDac(study(true), dac());
+    published(study(true));
+
+    assertEquals(List.of(privateInDacA), visible(createUser(), in(new Dacs(Set.of(dacA)))));
+    assertEquals(List.of(), visible(createUser(), in(new Dacs(Set.of()))));
   }
 }

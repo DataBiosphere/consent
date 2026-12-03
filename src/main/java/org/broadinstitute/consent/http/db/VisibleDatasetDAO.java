@@ -1,9 +1,7 @@
 package org.broadinstitute.consent.http.db;
 
 import java.util.List;
-import org.jdbi.v3.sqlobject.customizer.Bind;
-import org.jdbi.v3.sqlobject.customizer.BindList;
-import org.jdbi.v3.sqlobject.customizer.BindList.EmptyHandling;
+import org.jdbi.v3.sqlobject.customizer.BindMethods;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 
 /**
@@ -15,9 +13,6 @@ public interface VisibleDatasetDAO {
   /**
    * The published datasets that pass each rule switched on, in id order. Values are trimmed as
    * Java's {@code String.trim} does.
-   *
-   * @param privileged Whether the caller's role sees every study that is not public
-   * @param libraryInstitutionNames The library's institution names in lower case, or empty
    */
   @SqlQuery(
       """
@@ -69,6 +64,19 @@ public interface VisibleDatasetDAO {
           OR :privileged
           OR caller.dataset_creator IS TRUE
           OR caller.study_owner IS TRUE
+          OR (:memberGrant AND d.dac_id = ANY(CAST(:callerDacIds AS int[])))
+          OR (
+              :submittedDarGrant
+              AND d.dataset_id IN (
+                  SELECT dd.dataset_id
+                  FROM data_access_request dar
+                  JOIN dar_dataset dd ON dd.reference_id = dar.reference_id
+                  WHERE :submittedDarGrant
+                    AND dar.user_id = :userId
+                    AND dar.submission_date IS NOT NULL
+                    AND LOWER(dar.data->>'status') IS DISTINCT FROM 'canceled'
+              )
+          )
       )
       AND (
           :approvedRule = false
@@ -85,7 +93,7 @@ public interface VisibleDatasetDAO {
           OR submitter_institution.institution_id = :libraryInstitutionId
           OR EXISTS (
               SELECT 1
-              FROM unnest(ARRAY[<libraryInstitutionNames>]::text[]) AS library_institution(name)
+              FROM unnest(CAST(:libraryInstitutionNames AS text[])) AS library_institution(name)
               WHERE strpos(lower(submitter_institution.institution_name), library_institution.name) > 0
           )
           OR s.study_id IN (
@@ -98,7 +106,7 @@ public interface VisibleDatasetDAO {
               WHERE :library
                 AND sp.key = 'data'
                 AND CASE WHEN jsonb_typeof(parsed.tags) IN ('array', 'string')
-                         THEN jsonb_exists_any(parsed.tags, ARRAY[<libraryTags>]::text[]) END
+                         THEN jsonb_exists_any(parsed.tags, CAST(:libraryTags AS text[])) END
           )
           OR d.dataset_id IN (
               SELECT dp.dataset_id
@@ -110,22 +118,13 @@ public interface VisibleDatasetDAO {
               WHERE :library
                 AND dp.schema_property = 'data'
                 AND CASE WHEN jsonb_typeof(parsed.tags) IN ('array', 'string')
-                         THEN jsonb_exists_any(parsed.tags, ARRAY[<libraryTags>]::text[]) END
+                         THEN jsonb_exists_any(parsed.tags, CAST(:libraryTags AS text[])) END
           )
       )
+      AND (:studyScope = false OR d.study_id = :studyId)
+      AND (:datasetScope = false OR d.dataset_id = ANY(CAST(:datasetIds AS int[])))
+      AND (:dacScope = false OR d.dac_id = ANY(CAST(:dacIds AS int[])))
       ORDER BY d.dataset_id
       """)
-  List<Integer> findVisibleDatasetIds(
-      @Bind("userId") Integer userId,
-      @Bind("email") String email,
-      @Bind("privileged") boolean privileged,
-      @Bind("publicRule") boolean publicRule,
-      @Bind("approvedRule") boolean approvedRule,
-      @Bind("ownedByCaller") boolean ownedByCaller,
-      @Bind("library") boolean library,
-      @Bind("libraryInstitutionId") Integer libraryInstitutionId,
-      @BindList(value = "libraryInstitutionNames", onEmpty = EmptyHandling.NULL_STRING)
-          List<String> libraryInstitutionNames,
-      @BindList(value = "libraryTags", onEmpty = EmptyHandling.NULL_STRING)
-          List<String> libraryTags);
+  List<Integer> findVisibleDatasetIds(@BindMethods VisibleDatasetQuery query);
 }
