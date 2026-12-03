@@ -333,7 +333,9 @@ precondition that must hold at commit belongs after `lockCollection`, not only i
    own message, and also return 409. Don't add a second closeout check before the lock: it can't
    be relied on, and it repeats the query. Do check who the caller is before locking (signing
    official approval does), so an unauthorized caller gets 403, not 409, and doesn't hold the
-   lock; then check again on the row read under the lock.
+   lock; then check again on the row read under the lock. A collection the caller read before
+   the lock is stale: both cancel paths (`cancelDarCollectionByRole`) read its DARs again under
+   the lock and act on that read.
 4. Mutate, then commit. The lock is held until commit.
 
 - Don't catch a SQL error inside the locked callback and carry on: Postgres has already aborted

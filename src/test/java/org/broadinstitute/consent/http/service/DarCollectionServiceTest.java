@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
@@ -524,6 +525,7 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     User user = new User();
     user.setUserId(1);
     stale.setCreateUserId(user.getUserId());
+    resubmitted.setCreateUserId(user.getUserId());
     when(darCollectionDAO.findDARCollectionByCollectionId(stale.getDarCollectionId()))
         .thenReturn(resubmitted);
 
@@ -793,12 +795,80 @@ class DarCollectionServiceTest extends AbstractTestHelper {
         () -> service.cancelDarCollectionByRole(user, collection, UserRoles.RESEARCHER));
   }
 
+  /**
+   * The caller read the collection before the lock. A progress report submitted while the cancel
+   * waited is only in the read under the lock, and its elections are canceled too.
+   */
   @Test
-  void cancelDarCollectionByRole_NoDars() {
-    DarCollection collection = new DarCollection();
-    var newCollection = service.cancelDarCollectionByRole(null, collection, UserRoles.RESEARCHER);
-    assertEquals(collection, newCollection);
-    verifyNoInteractions(electionDAO);
+  void testCancelDarCollectionAsChairIncludesADarAddedBeforeTheLock() {
+    User chair = new User();
+    chair.setUserId(1);
+    DarCollection stale = createMockCollections().getFirst();
+    DataAccessRequest original = chairCancelDar("original", 1);
+    stale.addDar(original);
+    DarCollection locked = createMockCollections().getFirst();
+    locked.addDar(original);
+    locked.addDar(chairCancelDar("progress-report", 1));
+    when(datasetDAO.findDatasetIdsByDACUserId(chair.getUserId())).thenReturn(List.of(1));
+    when(darCollectionDAO.findDARCollectionByCollectionId(stale.getDarCollectionId()))
+        .thenReturn(locked);
+
+    service.cancelDarCollectionByRole(chair, stale, UserRoles.CHAIRPERSON);
+
+    verify(electionDAO)
+        .findOpenElectionsByReferenceIds(
+            argThat(ids -> Set.copyOf(ids).equals(Set.of("original", "progress-report"))));
+  }
+
+  /**
+   * A draft's datasets were edited while the cancel waited, and it now names a dataset outside the
+   * chair's DACs. The chair's cancel leaves it out, though the caller's copy would include it.
+   */
+  @Test
+  void testCancelDarCollectionAsChairUsesTheDatasetsReadUnderTheLock() {
+    User chair = new User();
+    chair.setUserId(1);
+    DarCollection stale = createMockCollections().getFirst();
+    stale.addDar(chairCancelDar("original", 1));
+    stale.addDar(chairCancelDar("edited", 1));
+    DarCollection locked = createMockCollections().getFirst();
+    locked.addDar(chairCancelDar("original", 1));
+    locked.addDar(chairCancelDar("edited", 1, 2));
+    when(datasetDAO.findDatasetIdsByDACUserId(chair.getUserId())).thenReturn(List.of(1));
+    when(darCollectionDAO.findDARCollectionByCollectionId(stale.getDarCollectionId()))
+        .thenReturn(locked);
+
+    service.cancelDarCollectionByRole(chair, stale, UserRoles.CHAIRPERSON);
+
+    verify(electionDAO).findOpenElectionsByReferenceIds(List.of("original"));
+  }
+
+  private DataAccessRequest chairCancelDar(String referenceId, Integer... datasetIds) {
+    DataAccessRequest dar = new DataAccessRequest();
+    dar.setReferenceId(referenceId);
+    dar.setData(new DataAccessRequestData());
+    dar.setDatasetIds(List.of(datasetIds));
+    return dar;
+  }
+
+  /** The collection's DARs were all removed while the cancel waited for the lock. */
+  @ParameterizedTest
+  @EnumSource(
+      value = UserRoles.class,
+      names = {"CHAIRPERSON", "RESEARCHER"})
+  void cancelDarCollectionByRole_NoDarsUnderTheLock(UserRoles role) {
+    User user = new User();
+    user.setUserId(1);
+    DarCollection stale = createMockCollections().getFirst();
+    stale.setCreateUserId(user.getUserId());
+    stale.addDar(chairCancelDar("removed", 1));
+    when(darCollectionDAO.findDARCollectionByCollectionId(stale.getDarCollectionId()))
+        .thenReturn(null);
+
+    assertThrows(
+        NotFoundException.class, () -> service.cancelDarCollectionByRole(user, stale, role));
+    verifyNoInteractions(electionDAO, datasetDAO);
+    verify(dataAccessRequestDAO, never()).cancelByReferenceIds(any());
   }
 
   @Test
