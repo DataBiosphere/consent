@@ -18,7 +18,8 @@ public record VisibleDatasetRules(
 
   /**
    * A dataset is in the library when it or its study has one of the tags, or its submitter's
-   * institution has the id or a name that contains one of the names, without regard to case.
+   * institution has the id or a name that contains one of the names, without regard to case. A
+   * blank name is dropped, as it would match every institution.
    */
   public record Library(Set<String> tags, Set<String> institutionNames, Integer institutionId) {
 
@@ -26,6 +27,7 @@ public record VisibleDatasetRules(
       tags = Set.copyOf(tags);
       institutionNames =
           institutionNames.stream()
+              .filter(name -> !name.isBlank())
               .map(name -> name.toLowerCase(Locale.ROOT))
               .collect(Collectors.toUnmodifiableSet());
     }

@@ -301,6 +301,12 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
             createUser(),
             new VisibleDatasetRules(
                 false, false, false, new Library(Set.of(), Set.of(), elsewhere))));
+    assertEquals(
+        List.of(),
+        visible(
+            createUser(),
+            new VisibleDatasetRules(
+                false, false, false, new Library(Set.of(), Set.of("", " "), null))));
   }
 
   @Test
