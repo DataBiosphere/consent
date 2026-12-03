@@ -25,6 +25,7 @@ public final class WorkspaceAccess {
   // As StudyAssetRecordSync#rowId reads a string id.
   private static final Pattern ROW_ID = Pattern.compile("[1-9]\\d{0,9}");
   private static final BigDecimal MAX_ROW_ID = BigDecimal.valueOf(Integer.MAX_VALUE);
+  private static final int MAX_ID_EXPONENT = 100;
 
   private WorkspaceAccess() {}
 
@@ -162,7 +163,12 @@ public final class WorkspaceAccess {
       return null;
     }
     try {
-      return new BigDecimal(value.getAsString()).stripTrailingZeros().toPlainString();
+      BigDecimal number = new BigDecimal(value.getAsString()).stripTrailingZeros();
+      // A fraction or a very large exponent is no id, and its plain text can exhaust memory.
+      if (number.scale() > 0 || number.scale() < -MAX_ID_EXPONENT) {
+        return null;
+      }
+      return number.toPlainString();
     } catch (NumberFormatException _) {
       return null;
     }
