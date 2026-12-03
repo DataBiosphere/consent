@@ -34,8 +34,10 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
 
   @Override
   protected void createPreMigrationSchema() throws SQLException {
-    execute("CREATE TABLE dac (dac_id bigserial PRIMARY KEY, name text)");
-    execute("CREATE TABLE dataset (dataset_id bigserial PRIMARY KEY, name text)");
+    execute("CREATE TABLE dac (dac_id bigserial PRIMARY KEY, name text, deleted boolean)");
+    execute(
+        "CREATE TABLE dataset (dataset_id bigserial PRIMARY KEY, name text, "
+            + "dac_id bigint REFERENCES dac (dac_id))");
   }
 
   @Test
@@ -61,6 +63,14 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
             "SELECT EXISTS (SELECT 1 FROM pg_constraint "
                 + "WHERE conrelid = ?::regclass AND contype = 'p' "
                 + "AND pg_get_constraintdef(oid) = 'PRIMARY KEY (dataset_id)')",
+            TABLE));
+    assertEquals(
+        2,
+        queryLong(
+            "SELECT count(*) FROM pg_attrdef d JOIN pg_attribute a "
+                + "ON a.attrelid = d.adrelid AND a.attnum = d.adnum "
+                + "WHERE d.adrelid = ?::regclass AND a.attname IN ('create_date', 'update_date') "
+                + "AND pg_get_expr(d.adbin, d.adrelid) = 'now()'",
             TABLE));
   }
 
@@ -93,8 +103,8 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
             + " data_use_modifier_codes, data_types, dac_id, participant_count,"
             + " so_approval_model, instant_approval) VALUES ("
             + datasetId
-            + ", '{\"datasetName\": \"one\"}', 'controlled', '{GRU,HMB}', '{NPU,RS-G}',"
-            + " '{WGS,RNA}', "
+            + ", '{\"datasetName\": \"one\"}', 'controlled', '{gru,hmb}', '{npu,rs-g}',"
+            + " '{wgs,rna}', "
             + insertDac()
             + ", 120, 'DEFAULT', true)");
 
@@ -105,7 +115,7 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
             datasetId));
     assertTrue(
         queryBoolean(
-            "SELECT data_use_codes && ARRAY['HMB'] AND data_types && ARRAY['RNA'] "
+            "SELECT data_use_codes && ARRAY[lower('HMB')] AND data_types && ARRAY[lower('RNA')] "
                 + "AND participant_count BETWEEN 100 AND 200 FROM "
                 + TABLE
                 + " WHERE dataset_id = ?",
@@ -182,7 +192,31 @@ class DatasetSearchDocumentMigrationTest extends MigrationTestHelper {
   }
 
   @Test
-  void deleteOfADacClearsTheDacIdAndKeepsTheRow() throws Exception {
+  void softDeleteOfADacAsTheApplicationDoesItLeavesTheDacId() throws Exception {
+    update();
+    long dacId = insertDac();
+    long datasetId =
+        queryLong(
+            "INSERT INTO dataset (name, dac_id) VALUES ('one', ?) RETURNING dataset_id", dacId);
+    execute(
+        "INSERT INTO "
+            + TABLE
+            + " (dataset_id, document, dac_id) VALUES ("
+            + datasetId
+            + ", '{}', "
+            + dacId
+            + ")");
+
+    // DacServiceDAO.deleteDacAndRemoveDaaAssociation and DacDAO.deleteDac.
+    execute("UPDATE dataset SET dac_id = null WHERE dac_id = " + dacId);
+    execute("UPDATE dac SET deleted = true WHERE dac_id = " + dacId);
+
+    // The foreign key does not act: the code that deletes a DAC must update the row.
+    assertEquals(dacId, queryLong("SELECT dac_id FROM " + TABLE));
+  }
+
+  @Test
+  void hardDeleteOfADacClearsTheDacIdAndKeepsTheRow() throws Exception {
     update();
     long datasetId = insertDataset();
     long dacId = insertDac();
