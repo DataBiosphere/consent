@@ -602,14 +602,29 @@ Notes for the map:
   `updateStudy` visits the datasets in the sequence of the request, the conversion to external
   uses one `UPDATE` for a set of rows, and `updateStudy` and `deleteStudy` lock the study row
   first. A sorted refresh cannot change the sequence of locks that the transaction already has.
-  DT-4514 must define the sequence (study, then datasets by `dataset_id`) before the data
-  change, and it must define what occurs when PostgreSQL stops one transaction of a deadlock.
+  DT-4514 must define the sequence before the data change: DAC, then study, then datasets by
+  `dataset_id` (see the next note for the DAC). It must also define what occurs when PostgreSQL
+  stops one transaction of a deadlock.
 - **The dataset lock does not put a DAC rule toggle and a dataset write in sequence.** A toggle
   (row 13) reads the list of datasets of the DAC. A registration (row 9) that is not committed
   is not in that list, and its builder reads the rule from before the toggle. The two
   transactions can commit, and the new row then has the wrong `soApprovalModel`. Proposal: the
   toggle locks the `dac` row, and each operation that builds a document for a DAC takes a share
   lock on that row. DT-4514 must decide this.
+- **The DAC lock is the first lock of the transaction.** If the builder takes the share lock,
+  the sequence is wrong. A dataset write (rows 1, 11, and 14) then has its dataset row lock from
+  the data change and waits for the DAC. The toggle has the DAC and waits for that dataset row.
+  The two transactions wait for each other. Thus each transaction takes the DAC lock before its
+  data change, and the builder takes no lock. Three conditions follow:
+  - The transaction must know the DAC before it locks the dataset. It reads `dataset.dac_id`
+    without a lock, takes the share lock on that DAC, locks the dataset, and reads `dac_id`
+    again. If the value changed, the transaction fails with a conflict.
+    `DatasetServiceDAO.updateDataset` makes such a check today, through `lockDatasetDacId`.
+  - The toggle also refreshes a dataset that names the DAC only in the `dataAccessCommitteeId`
+    property (row 13). A write to such a dataset must take the share lock on that DAC too.
+  - A transaction that needs more than one DAC locks them in the sequence of `dac_id`. Examples
+    are a conversion that changes the DAC of a dataset (row 6) and a study with datasets of
+    different DACs.
 
 **Two gaps that are not in section 3.4**
 
