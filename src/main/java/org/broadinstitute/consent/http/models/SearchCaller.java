@@ -32,6 +32,17 @@ public record SearchCaller(
     roles = Set.copyOf(roles);
     dacIds = Set.copyOf(dacIds);
     chairDacIds = Set.copyOf(chairDacIds);
+    if (!dacIds.containsAll(chairDacIds)) {
+      throw new IllegalArgumentException("Each chaired DAC must be one of the DACs");
+    }
+    if (!chairDacIds.isEmpty() && !roles.contains(UserRoles.CHAIRPERSON)) {
+      throw new IllegalArgumentException("Only a Chairperson chairs a DAC");
+    }
+    if (!dacIds.isEmpty()
+        && !roles.contains(UserRoles.CHAIRPERSON)
+        && !roles.contains(UserRoles.MEMBER)) {
+      throw new IllegalArgumentException("Only a Chairperson or Member has a DAC");
+    }
   }
 
   /** The caller context of a user loaded with their roles, as {@code findUserByEmail} loads one. */

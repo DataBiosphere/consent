@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
@@ -107,6 +108,17 @@ class SearchCallerTest {
 
     assertEquals(Set.of(UserRoles.RESEARCHER), caller.roles());
     assertEquals(Set.of(), caller.dacIds());
+    assertEquals(Set.of(), caller.chairDacIds());
+  }
+
+  @Test
+  void testNullRoleIdIsLeftOut() {
+    UserRole noId = new UserRole(null, 7, null, "Chairperson", 3);
+
+    SearchCaller caller = SearchCaller.of(user(12, noId, role(UserRoles.RESEARCHER, null)));
+
+    assertEquals(Set.of(UserRoles.RESEARCHER), caller.roles());
+    assertEquals(Set.of(), caller.dacIds());
   }
 
   @Test
@@ -126,6 +138,7 @@ class SearchCallerTest {
 
     assertEquals(Set.of(), caller.roles());
     assertEquals(Set.of(), caller.dacIds());
+    assertEquals(Set.of(), SearchCaller.of(user(12)).roles());
   }
 
   @Test
@@ -141,9 +154,41 @@ class SearchCallerTest {
   }
 
   @Test
-  void testUserIdIsRequired() {
-    User user = new User();
+  void testTheConstructorCopiesItsSets() {
+    Set<UserRoles> roles = new HashSet<>(Set.of(UserRoles.MEMBER));
+    Set<Integer> dacIds = new HashSet<>(Set.of(3));
 
-    assertThrows(NullPointerException.class, () -> SearchCaller.of(user));
+    SearchCaller caller = new SearchCaller(7, "caller@example.org", roles, dacIds, Set.of(), null);
+    roles.add(UserRoles.ADMIN);
+    dacIds.add(4);
+
+    assertEquals(Set.of(UserRoles.MEMBER), caller.roles());
+    assertEquals(Set.of(3), caller.dacIds());
+  }
+
+  @Test
+  void testTheConstructorKeepsTheDacRules() {
+    Set<UserRoles> researcher = Set.of(UserRoles.RESEARCHER);
+    Set<UserRoles> member = Set.of(UserRoles.MEMBER);
+    Set<UserRoles> chair = Set.of(UserRoles.CHAIRPERSON);
+    Set<Integer> dac3 = Set.of(3);
+    Set<Integer> none = Set.of();
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new SearchCaller(7, null, researcher, dac3, none, null));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SearchCaller(7, null, member, dac3, dac3, null));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SearchCaller(7, null, chair, none, dac3, null));
+  }
+
+  @Test
+  void testUserIdIsRequired() {
+    User user = user(12, role(UserRoles.RESEARCHER, null));
+    user.setUserId(null);
+
+    NullPointerException e = assertThrows(NullPointerException.class, () -> SearchCaller.of(user));
+    assertEquals("userId", e.getMessage());
   }
 }
