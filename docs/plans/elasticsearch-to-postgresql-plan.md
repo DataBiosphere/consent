@@ -4,7 +4,10 @@ Ticket: [DT-4437](https://broadworkbench.atlassian.net/browse/DT-4437)
 
 **Status: decided (2026-11-24, [DT-4501](https://broadworkbench.atlassian.net/browse/DT-4501)).**
 The team chose option 3 (a generic search service with a typed request) with storage B (a search
-document table). Section 9 records the decision. Section 11 lists the questions that remain open.
+document table). Section 9 records the decision. Section 4.1b records the publication events, the
+transaction owners, and three more decisions (2026-12-03,
+[DT-4504](https://broadworkbench.atlassian.net/browse/DT-4504)). Section 11 lists the questions
+that remain open.
 
 Related documents:
 
@@ -459,9 +462,9 @@ Publication has three types of event today. The design must keep them separate:
 
 | Event | Cause today | Rule for the new design |
 | --- | --- | --- |
-| First publication, automatic | Dataset registration. A dataset that a study update adds. DAC approval of a dataset. Conversion of DAC datasets to external. A DAC rule toggle, for each dataset of the DAC. | Creates the row (storage B) or sets the column (storage A and storage C). No admin call is necessary. |
+| First publication, automatic | Dataset registration. A dataset that a study update adds. Today also: DAC approval of a dataset, conversion of DAC datasets to external, and a DAC rule toggle, for each dataset of the DAC. | Creates the row (storage B) or sets the column (storage A and storage C). No admin call is necessary. In the new design, only registration and a dataset that a study update adds are in this group (section 4.1b). |
 | First publication, by an admin | `POST /api/dataset/index/{datasetId}` | Same result as the automatic event. |
-| Refresh | Each other dataset, study, or data use change | Changes a row only if the dataset is already published. Must not publish. |
+| Refresh | Each other dataset, study, or data use change. In the new design also: DAC approval, conversion of DAC datasets to external, and a DAC rule toggle (section 4.1b). | Changes a row only if the dataset is already published. Must not publish. |
 | Removal | `DELETE /api/dataset/index/{datasetId}`, dataset delete, study delete | Deletes the row or clears the column. |
 
 Consequences:
@@ -478,7 +481,8 @@ Consequences:
   obey it (section 4.1).
 - A DAC approval, a DAC rule toggle, and the conversion of DAC datasets to external each force a
   write today, without a check that the dataset is published. Thus they publish a dataset again
-  after an admin removed it. The team must decide if the new design keeps this behavior.
+  after an admin removed it. **Decided (DT-4504): the new design does not keep this behavior.**
+  These three events become a refresh (section 4.1b).
 - The parity test must compare the set of published datasets before and after the switch
   (section 9.4).
 - Only a removal writes an audit row today (`DEINDEXED`, through `deleteIndex`). The `INDEXED`
@@ -486,7 +490,163 @@ Consequences:
   `DatasetDAO.updateDatasetsIndexedDate`, which writes no audit row. Thus the new design must add
   the audit of each publication, and the parity test cannot use `INDEXED` rows as a source.
 
-Decision still open: keep the three paths, or give them names that do not say "index".
+**Decision (DT-4504): the three paths stay in this migration.** Their meaning changes to publish,
+remove from the library, and build all published rows (section 4.1b). A rename to paths that do
+not say "index" can follow later. It is not part of this migration.
+
+### 4.1b Publication events and transaction owners
+
+This section is the record of [DT-4504](https://broadworkbench.atlassian.net/browse/DT-4504). It
+maps each search write of section 3.4 to one event of section 4.1a and to the transaction that
+commits it. The source is consent at `b6a5e8e4c`. The table gives method names and not line
+numbers.
+
+**Decisions (2026-12-03)**
+
+| Subject | Decision |
+| --- | --- |
+| DAC events after an admin removal | A DAC approval, a DAC rule toggle, and a conversion of DAC datasets to external are refresh events. They do not publish. A removal by an admin stays in effect until an admin publishes the dataset again. |
+| Failed search write | The change of the user fails. An exception in the document builder or in the row write rolls back the full transaction. The team does not use "write a log entry and repair later". |
+| Admin paths | The three paths under `/api/dataset/index` stay. |
+
+The first decision has two effects:
+
+- A refresh cannot tell a dataset that an admin removed from a dataset that was never published.
+  The two have a null `indexed_date`. Thus a DAC approval no longer publishes a dataset that is
+  not in the library. Registration publishes each new dataset, so this case must be rare. The
+  publication check of section 9.4 finds such a dataset.
+- The change starts at step 1 of the switch, while Elasticsearch still serves the reads
+  (see the dual write rules below). This is a planned effect on users in phase 1. Section 9.1
+  did not include it.
+
+The team decided only the three rows of the table. The other rules in this section are the
+author's proposal: the three operations, the audit rules, the transaction for each row of the
+map, the lock sequence, the builder rule, and the dual write rules. The tickets that follow
+can change them.
+
+**Operations**
+
+Proposal: each event uses one of three operations.
+[DT-4514](https://broadworkbench.atlassian.net/browse/DT-4514) supplies them. Each operation runs on the handle of the transaction that makes the data change.
+
+| Operation | Effect |
+| --- | --- |
+| Publish | Locks the `dataset` row. If `indexed_date` is null, sets it and writes an `INDEXED` audit row. Builds the document and writes the search row. |
+| Refresh | Locks the `dataset` row. If `indexed_date` is null, does nothing. If not, builds the document and writes the search row. Writes no audit row. |
+| Remove | Locks the `dataset` row. Clears `indexed_date`, deletes the search row, and writes a `DEINDEXED` audit row. |
+
+**The map**
+
+"No owner" means that the service calls DAO methods one statement at a time, and each statement
+commits alone. "Forced" means that the write does not check `indexed_date`.
+
+| No. | Call site | Data change today | Search write today | Event | Committing transaction in the new design |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `DatasetService.updateDatasetDataUse` | One transaction in `DatasetServiceDAO.updateDatasetDataUse` | After the commit. The published check reads the `Dataset` from before the change. | Refresh | The transaction of `DatasetServiceDAO.updateDatasetDataUse` |
+| 2 | `DatasetService.deleteDataset` | One transaction in `DatasetServiceDAO.deleteDataset` | After the commit, through `deleteFromIndex` | Removal | The transaction of `DatasetServiceDAO.deleteDataset`. The foreign key of the search table deletes the row. |
+| 3 | `DatasetService.deleteStudy` | One transaction in `DatasetServiceDAO.deleteStudy` | After the commit, one delete for each dataset, through `deleteFromIndex` | Removal | The transaction of `DatasetServiceDAO.deleteStudy`. The foreign key deletes each row. |
+| 4 | `DatasetService.reindexSyncedStudies`, for the two admin asset resync operations | One transaction for each study, in `DatasetServiceDAO.syncStudyAssets` | After the commits, one bulk request for a page of studies. Published datasets only. | Refresh | The transaction of each study |
+| 5 | `DatasetService.approveDataset` | No owner. One statement: `DatasetDAO.updateDatasetApproval`. | After the statement. Forced. The write occurs for an approval and for a rejection. | Refresh | A new transaction in `DatasetServiceDAO`: the approval and the refresh |
+| 6 | `DatasetService.convertDatasetToStudy` | No owner. Many statements, and one of them is the transaction of `updateDatasetDataUse`. | In the middle, before the property writes. The published check reads the `Dataset` from before the change. | Refresh | A new transaction that contains each statement of the conversion. The refresh is the last step. |
+| 7 | `DatasetService.updateStudyCustodians` | No owner. One statement on `study_property`. | After the statement, for each dataset of the study. Published datasets only. | Refresh | A new transaction: the property write and the refresh of each dataset of the study |
+| 8 | `DatasetService.patchStudy` | One transaction in `DatasetServiceDAO.patchStudy` | After the commit, through `indexStudy`. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.patchStudy` |
+| 9 | `DatasetRegistrationService.createDatasetsFromRegistration` | One transaction in `DatasetServiceDAO.insertDatasetRegistration` | After the commit and after the emails. Forced. | First publication | The transaction of `insertDatasetRegistration`. The emails stay after the commit. |
+| 10 | `DatasetRegistrationService.updateStudyFromRegistration` | One transaction in `DatasetServiceDAO.updateStudy` | After the commit and after the emails, through `indexStudy`. Published datasets, and each dataset that the update adds. | Refresh for each dataset that exists. First publication for each dataset that the update adds. | The transaction of `DatasetServiceDAO.updateStudy` |
+| 11 | `DatasetRegistrationService.updateDataset` | One transaction in `DatasetServiceDAO.updateDataset` | After the commit. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.updateDataset` |
+| 12 | `DacService.convertDacDatasetsToExternal` | One transaction in `DacServiceDAO.convertDacDatasetsToExternal` | After the commit. Forced. The list of ids comes from a separate read before the transaction. | Refresh | The transaction of `DacServiceDAO.convertDacDatasetsToExternal`, for the ids that this transaction converts. A dry run writes nothing. |
+| 13 | `DACAutomationRuleService.toggleRule` | One transaction for the rule and its audit row, in `DACAutomationRuleDAO`. The method that disables a rule calls `handle.commit()` in the callback. | On an executor, after the commit. Forced, for each dataset of the DAC. | Refresh | A new transaction on the request thread: the rule, its audit row, and the refresh of each dataset of the DAC |
+| 14 | `PATCH` of a dataset in `DatasetResource` | One transaction in `DatasetServiceDAO.patchDataset` | After the commit, in the resource. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.patchDataset`. The call in the resource goes. |
+| 15 | Admin: `POST /api/dataset/index` | No data change | Forced, for each row of `dataset` | Build all: a refresh for each dataset | One transaction for each dataset |
+| 16 | Admin: `POST /api/dataset/index/{datasetId}` | No owner. `indexed_date` is set in one statement before the send. No audit row. | Forced | First publication, by an admin | A new transaction: the publish operation |
+| 17 | Admin: `DELETE /api/dataset/index/{datasetId}` | One transaction in `DatasetServiceDAO.updateDatasetIndex`: it clears `indexed_date` and writes the `DEINDEXED` audit row | After that commit | Removal | The transaction of `DatasetServiceDAO.updateDatasetIndex`, with the remove operation |
+
+Rows 1 to 13 are the twelve service call sites of section 3.4. Rows 2 and 3 use one call site,
+`deleteFromIndex`. Row 14 is the resource call. Rows 15 to 17 are the admin operations.
+
+Notes for the map:
+
+- **Rows 5, 12, and 13** change from a forced write to a refresh. This is the first decision.
+- **Rows 5, 6, 7, and 13** have no transaction that contains the full change today. Each needs a
+  new method in a `service/dao` class that owns one transaction.
+- **Rows 1 and 6** decide "published" from a `Dataset` that the service read before the change.
+  The refresh operation reads `indexed_date` again under the row lock, so the old read has no
+  effect.
+- **Rows 2 and 3** write no `DEINDEXED` audit row today, because `updateDatasetIndexDate` does
+  nothing for a dataset that is gone. The new design keeps this. The `DELETE` audit row of the
+  dataset is the record.
+- **Row 13** has an explicit `handle.commit()` in `auditedDeleteDACRuleSetting`. A refresh after
+  that call is not in the transaction of the rule change. The new transaction must not commit
+  before the refresh.
+- **Row 13** writes one row for each dataset of the DAC before the commit. Section 4.1 tells the
+  team to measure this for the largest DAC. That measurement is still necessary.
+- **Row 15** publishes nothing. It builds a row only for a dataset with `indexed_date`. The first
+  fill and a change to the document shape use this operation (sections 4.1 and 4.1a). A failure
+  for one dataset rolls back only that dataset. The operation reports the failure and continues.
+- **Row 16** writes the `INDEXED` audit row only when `indexed_date` changes from null. A call
+  for a published dataset builds the row again and writes no audit row.
+- **An event with more than one dataset** (rows 3, 4, 7, 8, 10, 12, 13) locks the dataset rows in
+  the sequence of `dataset_id`. This decreases the risk that two events wait for each other. It
+  does not remove the risk: the statements of the data change lock rows before the refresh, in
+  the sequence of the request, and `updateStudy` and `deleteStudy` lock the study row first.
+
+**A gap that is not in section 3.4**
+
+`DacServiceDAO.deleteDacAndRemoveDaaAssociation` clears `dataset.dac_id` for each dataset of the
+DAC and deletes the DAC rules. It causes no index write today, so each document keeps the DAC.
+The search table makes this worse: its `dac_id` column is a filter value, and the foreign key
+does not clear it on a soft delete (see the DT-4502 changeset). The author's proposal: add a
+refresh of each dataset of the DAC to that transaction. That method also calls `handle.commit()`
+in the callback, so the refresh must occur before that call, or the call must go. The team has
+not decided this (question 16 in section 11).
+
+**How the builder reads see changes that are not committed**
+
+- The builder reads through on-demand DAO objects today: `DatasetDAO`, `StudyDAO`, `UserDAO`,
+  `InstitutionDAO`, `DacDAO`, `DACAutomationRuleDAO`, and the `OntologyDAO` of `TranslationUtil`.
+  `AssetDataUse` also reads through `TranslationUtil`. `StudyAssets` reads nothing. The builder
+  makes no remote call. Each read is a database read.
+- JDBI binds an open transaction to its thread. An on-demand DAO call on that thread uses the
+  handle of the transaction, and it sees the changes of that transaction. A call on a different
+  thread gets a different connection and sees only committed data.
+- Two parts of the current code leave the thread. `indexDatasetList` builds the documents with
+  `parallelStream()`. The DAC rule toggle builds them on an executor.
+- Proposed rule for the new design: the builder gets the handle of the caller and reads only through it
+  (`handle.attach`). It builds the documents in sequence on the thread of the transaction. It
+  uses no parallel stream and no executor.
+  [DT-4510](https://broadworkbench.atlassian.net/browse/DT-4510) makes this change and
+  demonstrates a read of an update that is not committed.
+- The code sets no isolation level for the write transactions, so they use the default of the
+  database. The author did not read that setting in the deployed environments. The PostgreSQL
+  default is `READ COMMITTED`. A transaction sees its own writes at each level.
+- `DatasetDAO.findDatasetById` and `StudyDAO.findStudyById` open a `REPEATABLE READ` transaction
+  when no transaction is open. In an open transaction they use the transaction and the level of
+  the caller.
+- The row lock on `dataset` puts two writers of one dataset in sequence.
+
+**Failed write**
+
+- An exception in the builder or in the row write goes to the caller. The transaction rolls back,
+  and the user gets an error response. No savepoint and no write after the commit exists.
+- The builder for the search row must not hide a failed read. Today `resolveEnabledRulesByDacId`
+  catches each exception and leaves the rule fields empty. In the transaction, that read must
+  throw.
+- A row can thus not be older than its data after a failed write. The content check of
+  section 9.4 is not necessary for that case.
+  [DT-4527](https://broadworkbench.atlassian.net/browse/DT-4527) is not necessary.
+- The stale cases of section 3.4 that have no write trigger stay, for example a change to a DAC
+  name or to a user name. Section 10 accepts them for now.
+- Row 4 changes its report. Today a failed index write gives the outcome "index failed" and the
+  asset records stay. In the new design the study fails as a unit, and its asset records roll
+  back.
+
+**Elasticsearch during the dual write (steps 1 to 6 of the switch)**
+
+- The Elasticsearch write stays after the commit, and its failure still causes only a log entry.
+- Proposal: the PostgreSQL operations own `indexed_date`. The Elasticsearch writer must stop its own write
+  of `indexed_date`, and it sends only the datasets that the operation found published. If not,
+  the forced writes of rows 5, 12, and 13 set `indexed_date` again after an admin removal.
+- `index_confirmed_date` stays the confirmation of Elasticsearch only. `AssetLookupDAO` reads it
+  until step 6 of the switch (section 9.2).
 
 ### 4.2 How ES functions map to PostgreSQL
 
@@ -960,8 +1120,10 @@ Phase 1 also moves the document builder reads and the row write into the transac
 data change (section 4.1). The size of phase 1 does not include that work yet, and it can be
 larger than L.
 
-Phases 1 and 2 have no planned effect on users and can start immediately. One effect is possible:
-a failure of the row write in the transaction (see the risk in section 10). Phases 3 and 5 can run in parallel
+Phases 1 and 2 can start immediately. Phase 2 has no planned effect on users. Phase 1 has two
+(section 4.1b): a failure of the row write in the transaction fails the change of the user (see
+the risk in section 10), and a DAC approval, a DAC rule toggle, and a conversion to external no
+longer publish a dataset. Phases 3 and 5 can run in parallel
 after the team agrees on the request.
 
 ### 9.1a Does this fit the date?
@@ -1151,9 +1313,9 @@ or a live write omitted or added. Thus a second comparison is necessary:
 - Keep the comparison as an admin check that can run at any time after the switch.
 - The comparison of ids cannot find a row that exists but has old content. An example is a row
   with a wrong `soApprovalModel` after a failed write for a DAC rule toggle, because that field
-  depends on the DAC rules. If the team selects "write a log entry and repair later" in question
-  14, the admin check must also compare content: build the document again for each dataset and
-  compare it with the row, or compare a version or a hash that each write stores in the row.
+  depends on the DAC rules. The team selected "fail the change" in question 14 (section 4.1b), so
+  a failed write cannot leave such a row, and the admin check does not compare content. A content
+  check is necessary only if the team changes that decision.
 
 **Negative tests**
 
@@ -1198,7 +1360,7 @@ not public through a raw query today can lose those results.
 | Database load | Tab counts run on each filter change. The database connection limit is fixed. | The data is small (about 6,000 to 10,000 rows), so each query is short. Measure in the deployed environment and with generated data of the same quantity. Combine the counts and the page into one request. |
 | Stale documents | Same as today under storage B | Accept for now. Move fields to live joins or to a standard view later (section 4.1). |
 | Result order | Order without a sort changes | Define a default sort. |
-| A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | The team must select one behavior (question 14 in section 11): fail the change, or write a log entry and repair the row later. The second behavior is not only a `catch`. A Java exception in the document builder can be caught. But a failed SQL statement aborts the full PostgreSQL transaction, and an update already runs in one transaction (`DatasetServiceDAO`), so the change of the user still rolls back. Thus the second behavior needs a savepoint around the row write, or a row write after the commit. It also brings back a stale row. The id comparison of section 9.4 cannot find a stale row, so this behavior also needs the content check in that section. |
+| A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | **Accepted (DT-4504): the change fails** (section 4.1b). The builder reads only the database and makes no remote call, so the causes are a database error or a defect in the builder. The team must monitor these errors after step 1 of the switch. The other behavior, a log entry and a repair later, was not selected: it needs a savepoint around the row write or a row write after the commit, it brings back a stale row, and it needs a content check. |
 | Two repositories | Releases must agree | New endpoint beside the old ones. Feature flag in duos-ui. |
 | External API clients | The team knows of no external caller of the search endpoints. But external API users exist, and one of them is a possible caller. Options 1 and 3 break a client that sends ES queries. | See section 9.5. |
 
@@ -1228,7 +1390,8 @@ not public through a raw query today can lose those results.
    **Answered:** yes.
 9. ~~Do the admin index endpoints keep their paths?~~ **Answered:** admins use the single-dataset
    endpoints to publish a dataset and to remove it from the library, so those two operations stay in
-   each storage type. See section 4.1a. Open part: the names of the paths.
+   each storage type. See section 4.1a. The three paths keep their names in this migration
+   (DT-4504, section 4.1a).
 10. *(Not needed for this migration: storage C is not part of it, DT-4501. Answer it, with an owner,
     before the team selects a view later.)* Is a delay between a dataset change and its effect in
     search acceptable? If the answer is yes, how long? Storage C2 with a scheduled refresh is
@@ -1241,13 +1404,16 @@ not public through a raw query today can lose those results.
     filters match the same asset (section 4.2)?
 13. Does a request for a target that the user cannot read get a 403 or a 404 response
     (section 7.4a)? An existing study check returns 404.
-14. If the search row write fails in the transaction, does the change of the user fail, or does
-    the server write a log entry and repair the row later (section 10)? The second answer needs a
-    savepoint or a write after the commit, and a content check that can find a stale row
-    (section 9.4).
+14. ~~If the search row write fails in the transaction, does the change of the user fail, or does
+    the server write a log entry and repair the row later (section 10)?~~ **Answered (DT-4504):**
+    the change of the user fails. See section 4.1b. DT-4527 is not necessary.
 15. The ownership clause on `study.dataCustodianEmail` possibly never matches today (section 4.2).
     Does the new search keep that behavior, or does a data custodian start to see those datasets
     in Submissions and in the dashboard counts?
+
+16. `DacServiceDAO.deleteDacAndRemoveDaaAssociation` clears `dataset.dac_id` and causes no search
+    write (section 4.1b). Does the delete of a DAC refresh the search row of each of its
+    datasets in the same transaction?
 
 Questions 5 and 7 have no owner. Question 5 can change the plan and must have an answer in the
 first sprint (section 9.5). The team must name one owner for each of these two questions.
