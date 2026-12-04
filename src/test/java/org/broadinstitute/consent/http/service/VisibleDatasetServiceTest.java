@@ -12,6 +12,7 @@ import org.broadinstitute.consent.http.models.DataAccessRequestData;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
@@ -403,6 +404,7 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
     Scope fullLibrary = new FullLibrary();
     Scope study = new Study(1);
     Scope dacs = new Dacs(Set.of(1));
+    Scope dacLibrary = new DacLibrary(Set.of(1));
 
     assertThrows(
         IllegalArgumentException.class,
@@ -419,6 +421,34 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
     assertThrows(
         IllegalArgumentException.class,
         () -> new VisibleDatasetRules(false, false, false, true, study));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(true, true, false, false, dacLibrary));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(false, false, false, true, dacLibrary));
+  }
+
+  @Test
+  void testTheDacLibraryAcceptsThePublicAndApprovedRules() {
+    Scope dacLibrary = new DacLibrary(Set.of(1));
+
+    assertEquals(dacLibrary, new VisibleDatasetRules(true, false, false, true, dacLibrary).scope());
+  }
+
+  @Test
+  void testTheDacLibraryShowsAStudyThatIsNotPublicOnlyInItsDacs() {
+    Integer inDac = dac();
+    Integer otherDac = dac();
+    Integer publicDataset = published(study(true));
+    Integer hiddenInDac = publishedInDac(study(false), inDac);
+    publishedInDac(study(false), otherDac);
+
+    assertEquals(
+        List.of(publicDataset, hiddenInDac),
+        visible(
+            createUser(),
+            new VisibleDatasetRules(true, false, false, false, new DacLibrary(Set.of(inDac)))));
   }
 
   @Test

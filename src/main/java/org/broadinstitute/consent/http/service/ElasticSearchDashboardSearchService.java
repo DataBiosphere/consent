@@ -113,7 +113,7 @@ public class ElasticSearchDashboardSearchService implements DashboardSearchServi
 
   /** One Elasticsearch request. Members skip the global chair-only aggregation entirely. */
   @Override
-  public DacSearchCounts getDacSearchCounts(boolean isChair, List<Integer> dacIds) {
+  public DacSearchCounts getDacSearchCounts(User user, boolean isChair, List<Integer> dacIds) {
     String dacIdsJson = String.join(",", dacIds.stream().map(String::valueOf).toList());
     String dacDatasetAggregation = "";
     if (isChair) {
