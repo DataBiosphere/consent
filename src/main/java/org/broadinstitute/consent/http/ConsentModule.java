@@ -84,6 +84,7 @@ import org.broadinstitute.consent.http.service.MetricsService;
 import org.broadinstitute.consent.http.service.NihService;
 import org.broadinstitute.consent.http.service.OidcService;
 import org.broadinstitute.consent.http.service.OntologyService;
+import org.broadinstitute.consent.http.service.PostgresDashboardSearchService;
 import org.broadinstitute.consent.http.service.ResearcherDashboardService;
 import org.broadinstitute.consent.http.service.SigningOfficialDashboardService;
 import org.broadinstitute.consent.http.service.StudyAssetService;
@@ -518,12 +519,18 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private DashboardSearchService providesDashboardSearchService(
-      ElasticSearchService elasticSearchService) {
+      Jdbi jdbi,
+      ElasticSearchService elasticSearchService,
+      VisibleDatasetService visibleDatasetService) {
     DashboardSearchConfiguration.Provider provider =
         config.getDashboardSearchConfiguration().getProvider();
     logInfo("Dashboard search provider: " + provider);
+    ElasticSearchDashboardSearchService elasticSearch =
+        new ElasticSearchDashboardSearchService(elasticSearchService);
     return switch (provider) {
-      case ELASTICSEARCH -> new ElasticSearchDashboardSearchService(elasticSearchService);
+      case ELASTICSEARCH -> elasticSearch;
+      case POSTGRESQL ->
+          new PostgresDashboardSearchService(jdbi, visibleDatasetService, elasticSearch);
     };
   }
 
