@@ -1022,8 +1022,8 @@ pages show now. The server must keep one rule set for each scope:
 | Dataset page | No | No | One dataset |
 | DAC Datasets, Manage DAC, DAC Profile | No | No | DAC ids |
 | DAR review and DUC addendum | No | No | Dataset ids |
-| Researcher dashboard | Yes, with the same role exception | Yes | Ownership for the submission count |
-| DAC dashboard | Public, or in a DAC of the user | Yes | None |
+| Researcher dashboard | Yes, with the same role exception and the owner exception (a study the user created or keeps) | Yes | Ownership for the submission count |
+| DAC dashboard | Public, in a DAC of the user, or a study the user created or keeps | Yes | None |
 | Signing Official dashboard | No | No | Institution of the user |
 
 A proposal to make these rules tighter or the same is a separate decision. The open items of the

@@ -429,10 +429,25 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
   }
 
   @Test
-  void testTheDacLibraryTakesThePublicAndApprovedRules() {
+  void testTheDacLibraryAcceptsThePublicAndApprovedRules() {
     Scope dacLibrary = new DacLibrary(Set.of(1));
 
     assertEquals(dacLibrary, new VisibleDatasetRules(true, false, false, true, dacLibrary).scope());
+  }
+
+  @Test
+  void testTheDacLibraryShowsAStudyThatIsNotPublicOnlyInItsDacs() {
+    Integer inDac = dac();
+    Integer otherDac = dac();
+    Integer publicDataset = published(study(true));
+    Integer hiddenInDac = publishedInDac(study(false), inDac);
+    publishedInDac(study(false), otherDac);
+
+    assertEquals(
+        List.of(publicDataset, hiddenInDac),
+        visible(
+            createUser(),
+            new VisibleDatasetRules(true, false, false, false, new DacLibrary(Set.of(inDac)))));
   }
 
   @Test

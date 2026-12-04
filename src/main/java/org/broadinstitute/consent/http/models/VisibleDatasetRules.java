@@ -77,7 +77,8 @@ public record VisibleDatasetRules(
 
   /**
    * The library of the DAC dashboard: under the public rule, the datasets of these DACs are visible
-   * and no role sees every study.
+   * and no role sees every study. The caller must check that the user belongs to these DACs: the
+   * scope does not.
    */
   public record DacLibrary(Set<Integer> dacIds) implements Scope {
 

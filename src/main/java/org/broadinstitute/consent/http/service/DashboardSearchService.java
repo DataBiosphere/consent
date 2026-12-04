@@ -17,8 +17,8 @@ public interface DashboardSearchService {
   long getDataSubmissionCount(User user);
 
   /**
-   * Data Library counts scoped to public studies or the caller's DACs and, for chairs only, the
-   * dataset count shown by My DAC's Datasets.
+   * Data Library counts scoped to public studies, studies in the caller's DACs, or studies the
+   * caller created or keeps and, for chairs only, the dataset count shown by My DAC's Datasets.
    */
   DacSearchCounts getDacSearchCounts(User user, boolean isChair, List<Integer> dacIds);
 
