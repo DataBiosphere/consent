@@ -2818,11 +2818,11 @@ class DatasetServiceTest extends AbstractTestHelper {
     User researcher = userWithRoles(UserRoles.RESEARCHER);
     when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
     when(studyDAO.findStudyById(41)).thenReturn(null);
+    Integer studyId = study.getStudyId();
 
     NotFoundException hidden =
         assertThrows(
-            NotFoundException.class,
-            () -> datasetService.findStudyForPage(researcher, study.getStudyId()));
+            NotFoundException.class, () -> datasetService.findStudyForPage(researcher, studyId));
     NotFoundException missing =
         assertThrows(
             NotFoundException.class, () -> datasetService.findStudyForPage(researcher, 41));
@@ -2916,12 +2916,11 @@ class DatasetServiceTest extends AbstractTestHelper {
     User member = userWithRoles(UserRoles.MEMBER);
     when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
     when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(77));
+    Integer studyId = study.getStudyId();
 
+    assertThrows(NotFoundException.class, () -> datasetService.findStudyForPage(member, studyId));
     assertThrows(
-        NotFoundException.class, () -> datasetService.findStudyForPage(member, study.getStudyId()));
-    assertThrows(
-        NotFoundException.class,
-        () -> datasetService.findStudyPageDatasets(member, study.getStudyId()));
+        NotFoundException.class, () -> datasetService.findStudyPageDatasets(member, studyId));
     verify(datasetDAO, never()).findDatasetsByIdList(any());
     verify(datasetDAO, never()).findDatasetsByIdListWithoutFiles(any());
   }
@@ -2929,11 +2928,11 @@ class DatasetServiceTest extends AbstractTestHelper {
   @Test
   void testFindStudyPageDatasets_MissingStudyIsNotFound() {
     when(studyDAO.findStudyById(404)).thenReturn(null);
+    User admin = userWithRoles(UserRoles.ADMIN);
 
     NotFoundException missing =
         assertThrows(
-            NotFoundException.class,
-            () -> datasetService.findStudyPageDatasets(userWithRoles(UserRoles.ADMIN), 404));
+            NotFoundException.class, () -> datasetService.findStudyPageDatasets(admin, 404));
 
     assertEquals("Study not found", missing.getMessage());
     verifyNoInteractions(datasetDAO);
@@ -2948,10 +2947,11 @@ class DatasetServiceTest extends AbstractTestHelper {
     Study study = hiddenStudyWithDatasets();
     User datasetCreator = userWithRoles(UserRoles.RESEARCHER);
     when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    Integer studyId = study.getStudyId();
 
     assertThrows(
         NotFoundException.class,
-        () -> datasetService.findStudyPageDatasets(datasetCreator, study.getStudyId()));
+        () -> datasetService.findStudyPageDatasets(datasetCreator, studyId));
     verifyNoInteractions(datasetDAO);
   }
 
