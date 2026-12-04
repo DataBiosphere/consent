@@ -83,6 +83,7 @@ import org.broadinstitute.consent.http.models.dataset_registration_v1.DatasetReg
 import org.broadinstitute.consent.http.models.dataset_registration_v1.builder.DatasetRegistrationSchemaV1Builder;
 import org.broadinstitute.consent.http.service.DatasetService.DatasetRead;
 import org.broadinstitute.consent.http.service.DatasetService.DatasetReadBasis;
+import org.broadinstitute.consent.http.service.DatasetService.StudyPageAccess;
 import org.broadinstitute.consent.http.service.ElasticSearchService.Reindex;
 import org.broadinstitute.consent.http.service.dao.DatasetDeletionException;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
@@ -93,6 +94,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -2639,6 +2641,112 @@ class DatasetServiceTest extends AbstractTestHelper {
     study.setCreateUserId(99);
     study.setPublicVisibility(false);
     assertFalse(datasetService.canReadStudy(user, study));
+  }
+
+  // ==================== studyPageAccess ====================
+
+  /** A study that is not public, created by another user, with datasets 10 and 11. */
+  private static Study hiddenStudyWithDatasets() {
+    Study study = new Study();
+    study.setStudyId(40);
+    study.setCreateUserId(99);
+    study.setPublicVisibility(false);
+    study.addDatasetIds(Set.of(10, 11));
+    return study;
+  }
+
+  @Test
+  void testStudyPageAccess_NullStudy() {
+    assertNull(datasetService.studyPageAccess(userWithRoles(UserRoles.ADMIN), null));
+  }
+
+  @Test
+  void testStudyPageAccess_PublicStudyIsWholeForAResearcher() {
+    Study study = hiddenStudyWithDatasets();
+    study.setPublicVisibility(true);
+
+    StudyPageAccess access =
+        datasetService.studyPageAccess(userWithRoles(UserRoles.RESEARCHER), study);
+
+    assertTrue(access.wholeStudy());
+    verifyNoInteractions(datasetDAO);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = UserRoles.class,
+      names = {"CHAIRPERSON", "DATASUBMITTER", "ADMIN", "SIGNINGOFFICIAL"})
+  void testStudyPageAccess_HiddenStudyIsWholeForALibraryRole(UserRoles role) {
+    StudyPageAccess access =
+        datasetService.studyPageAccess(userWithRoles(role), hiddenStudyWithDatasets());
+
+    assertTrue(access.wholeStudy());
+    verifyNoInteractions(datasetDAO);
+  }
+
+  @Test
+  void testStudyPageAccess_HiddenStudyIsWholeForItsCreator() {
+    Study study = hiddenStudyWithDatasets();
+    User creator = userWithRoles(UserRoles.RESEARCHER);
+    study.setCreateUserId(creator.getUserId());
+
+    assertTrue(datasetService.studyPageAccess(creator, study).wholeStudy());
+  }
+
+  @Test
+  void testStudyPageAccess_HiddenStudyIsWholeForADataCustodian() {
+    Study study = hiddenStudyWithDatasets();
+    User custodian = userWithRoles(UserRoles.RESEARCHER);
+    study.addProperty(
+        new StudyProperty(
+            dataCustodianEmail,
+            GsonUtil.getInstance().toJson(List.of(" " + custodian.getEmail())),
+            PropertyType.Json));
+
+    assertTrue(datasetService.studyPageAccess(custodian, study).wholeStudy());
+  }
+
+  /** A null public_visibility is not a grant, as in canReadStudy. */
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(booleans = false)
+  void testStudyPageAccess_HiddenStudyIsHiddenFromAResearcher(Boolean publicVisibility) {
+    Study study = hiddenStudyWithDatasets();
+    study.setPublicVisibility(publicVisibility);
+
+    assertNull(datasetService.studyPageAccess(userWithRoles(UserRoles.RESEARCHER), study));
+    // Only a Member has a DAC to look up.
+    verifyNoInteractions(datasetDAO);
+  }
+
+  /** The Member reviews dataset 10 and a dataset of another study; dataset 11 is another DAC's. */
+  @Test
+  void testStudyPageAccess_MemberSeesOnlyTheDatasetsOfTheirDacs() {
+    User member = userWithRoles(UserRoles.MEMBER);
+    when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(10, 77));
+
+    StudyPageAccess access = datasetService.studyPageAccess(member, hiddenStudyWithDatasets());
+
+    assertFalse(access.wholeStudy());
+    assertEquals(Set.of(10), access.datasetIds());
+  }
+
+  @Test
+  void testStudyPageAccess_MemberOfAnotherDacGetsNothing() {
+    User member = userWithRoles(UserRoles.MEMBER);
+    when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(77));
+
+    assertNull(datasetService.studyPageAccess(member, hiddenStudyWithDatasets()));
+  }
+
+  /** A study without datasets gives a Member no grant, and no DAC is looked up. */
+  @Test
+  void testStudyPageAccess_MemberWithoutStudyDatasetsGetsNothing() {
+    Study study = hiddenStudyWithDatasets();
+    study.getDatasetIds().clear();
+
+    assertNull(datasetService.studyPageAccess(userWithRoles(UserRoles.MEMBER), study));
+    verifyNoInteractions(datasetDAO);
   }
 
   // ==================== isCreatorOrCustodian(User, Study) – null study ====================

@@ -305,6 +305,58 @@ public class DatasetService implements ConsentLogger {
         || isCreatorCustodianOrAdmin(user, study);
   }
 
+  /**
+   * What the study page shows a user of a study: the whole study, or only the datasets a DAC of the
+   * user reviews.
+   *
+   * @param wholeStudy true when the user sees the study and each of its datasets
+   * @param datasetIds when {@code wholeStudy} is false, the ids of the study's datasets that the
+   *     user sees; the study's other datasets, and their ids, stay hidden
+   */
+  public record StudyPageAccess(boolean wholeStudy, Set<Integer> datasetIds) {
+    static final StudyPageAccess WHOLE_STUDY = new StudyPageAccess(true, Set.of());
+  }
+
+  /**
+   * How much of this study its page shows the user, or null when the study is hidden from them. A
+   * caller reports a hidden study as it reports one that does not exist.
+   *
+   * <p>This is the rule of the typed search contract for a study that is not public
+   * (docs/plans/typed-search-contract.md, section 3, Q6), for the study scope. Such a study is
+   * shown to:
+   *
+   * <ul>
+   *   <li>a Chairperson, Data Submitter, Admin or Signing Official, as in the Data Library;
+   *   <li>its creator and its data custodians;
+   *   <li>a Member of the DAC of one of its datasets, for the datasets of the user's DACs only.
+   * </ul>
+   *
+   * <p>It is wider than {@link #canReadStudy(User, Study)}, which still decides every other read of
+   * a study and of its datasets. Creating one of the study's datasets is a grant on that dataset
+   * only, so it is not decided here: it gives no grant on the study, and it adds no dataset to a
+   * Member's. A caller that lists datasets decides it for each dataset.
+   *
+   * @param study The study, loaded with its dataset ids ({@code StudyDAO.findStudyById}). The
+   *     Member grant reads them, so a study loaded without them gives a Member no grant.
+   */
+  protected StudyPageAccess studyPageAccess(User user, Study study) {
+    if (study == null) {
+      return null;
+    }
+    if (Boolean.TRUE.equals(study.getPublicVisibility())
+        || user.hasAnyUserRole(DashboardSearchService.UNRESTRICTED_VISIBILITY_ROLES)
+        || isCreatorOrCustodian(user, study)) {
+      return StudyPageAccess.WHOLE_STUDY;
+    }
+    if (!user.hasUserRole(UserRoles.MEMBER) || CollectionUtils.isEmpty(study.getDatasetIds())) {
+      return null;
+    }
+    // A dataset converted to external has no DAC, so it gives no grant.
+    Set<Integer> reviewed = new HashSet<>(datasetDAO.findDatasetIdsByDACUserId(user.getUserId()));
+    reviewed.retainAll(study.getDatasetIds());
+    return reviewed.isEmpty() ? null : new StudyPageAccess(false, Set.copyOf(reviewed));
+  }
+
   protected boolean isCreatorOrCustodian(User user, Dataset dataset) {
     if (dataset.getCreateUserId().equals(user.getUserId())) {
       return true;
