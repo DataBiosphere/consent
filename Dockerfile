@@ -23,8 +23,13 @@ RUN attempt=1; \
       attempt=$((attempt + 1)); \
     done
 
-# Published
+# The jar alone. The image build workflow builds the jar on the runner and replaces this stage
+# (docker build --build-context jar=<directory of consent.jar>). Docker then skips the Builder stage.
+FROM scratch AS jar
+COPY --from=build /usr/src/app/target/consent.jar /consent.jar
+
+# Published. Keep this the last FROM line: the AppSec Trivy check reads the last one.
 FROM us.gcr.io/broad-dsp-gcr-public/base/jre:25-jre
 # Liquibase 4.30+ sends usage analytics by default. That call can stall where egress is closed.
 ENV LIQUIBASE_ANALYTICS_ENABLED=false
-COPY --from=build /usr/src/app/target/consent.jar /opt/consent.jar
+COPY --from=jar /consent.jar /opt/consent.jar

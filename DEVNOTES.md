@@ -36,6 +36,16 @@ docker build . -t consent
 
 This image can then be run with the proper configuration files provided.
 
+This command builds the jar with Maven inside Docker. CI builds the jar on the runner, where it has
+a cache of the Maven repository, and gives it to Docker (`.github/workflows/build.yaml`). To do the
+same locally:
+
+```
+./mvnw clean package -Dmaven.test.skip=true
+mkdir -p /tmp/consent-jar && cp target/consent.jar /tmp/consent-jar/
+docker build --build-context jar=/tmp/consent-jar . -t consent
+```
+
 ## Dev Container
 
 If you use Visual Studio Code (VSCode) and Docker, you can use the Dev Container configuration. The
