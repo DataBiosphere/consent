@@ -969,9 +969,12 @@ public class DarCollectionService implements ConsentLogger {
     // Find dataset ids the chairperson has access to:
     Set<Integer> datasetIds = Set.copyOf(datasetDAO.findDatasetIdsByDACUserId(user.getUserId()));
 
-    // Filter the list of DARs we can operate on by the datasets accessible to this chairperson
+    // Filter the list of DARs we can operate on by the datasets accessible to this chairperson.
+    // A DAR with no datasets (a DAC converted to external removes them) is no chair's to cancel:
+    // containsAll is true for an empty list, whichever DACs the user chairs.
     List<String> referenceIds =
         collection.getDars().values().stream()
+            .filter(d -> !d.getDatasetIds().isEmpty())
             .filter(d -> datasetIds.containsAll(d.getDatasetIds()))
             .map(DataAccessRequest::getReferenceId)
             .toList();

@@ -773,6 +773,53 @@ class DarCollectionServiceTest extends AbstractTestHelper {
     verifyNoMoreInteractions(electionDAO);
   }
 
+  /**
+   * A DAC converted to external removes the dar_dataset rows of its DARs and can leave their RP
+   * elections open. Such a DAR names no dataset of the chair's DACs, so the cancel leaves it out
+   * and cancels only the elections of the DAR whose datasets the chair reviews.
+   */
+  @Test
+  void testCancelDarCollectionAsChairSkipsADarWithNoDatasets() {
+    User chair = new User();
+    chair.setUserId(1);
+    DataAccessRequest reviewed = new DataAccessRequest();
+    reviewed.setReferenceId("reviewed");
+    reviewed.setData(new DataAccessRequestData());
+    reviewed.setDatasetIds(List.of(1));
+    DataAccessRequest converted = new DataAccessRequest();
+    converted.setReferenceId("converted-to-external");
+    converted.setData(new DataAccessRequestData());
+    DarCollection collection = createMockCollections().getFirst();
+    collection.addDar(reviewed);
+    collection.addDar(converted);
+    when(datasetDAO.findDatasetIdsByDACUserId(chair.getUserId())).thenReturn(List.of(1));
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
+
+    service.cancelDarCollectionByRole(chair, collection, UserRoles.CHAIRPERSON);
+
+    verify(electionDAO).findOpenElectionsByReferenceIds(List.of("reviewed"));
+  }
+
+  /** When every DAR of the collection has lost its datasets, the chair cancels nothing. */
+  @Test
+  void testCancelDarCollectionAsChairWithOnlyDarsWithNoDatasetsCancelsNothing() {
+    User chair = new User();
+    chair.setUserId(1);
+    DataAccessRequest converted = new DataAccessRequest();
+    converted.setReferenceId("converted-to-external");
+    converted.setData(new DataAccessRequestData());
+    DarCollection collection = createMockCollections().getFirst();
+    collection.addDar(converted);
+    when(datasetDAO.findDatasetIdsByDACUserId(chair.getUserId())).thenReturn(List.of(1));
+    when(darCollectionDAO.findDARCollectionByCollectionId(collection.getDarCollectionId()))
+        .thenReturn(collection);
+
+    service.cancelDarCollectionByRole(chair, collection, UserRoles.CHAIRPERSON);
+
+    verifyNoInteractions(electionDAO);
+  }
+
   @Test
   void cancelDarCollectionByRole_ProgressReport() {
     DarCollection collection = createMockCollections().getFirst();
