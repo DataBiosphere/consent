@@ -26,6 +26,7 @@ import org.broadinstitute.consent.http.authentication.DuosUserAuthenticator;
 import org.broadinstitute.consent.http.authentication.OAuthAuthenticator;
 import org.broadinstitute.consent.http.cloudstore.GCSService;
 import org.broadinstitute.consent.http.configurations.ConsentConfiguration;
+import org.broadinstitute.consent.http.configurations.DashboardSearchConfiguration.Provider;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.configurations.MailConfiguration;
 import org.broadinstitute.consent.http.configurations.OidcConfiguration;
@@ -81,6 +82,7 @@ import org.broadinstitute.consent.http.service.MetricsService;
 import org.broadinstitute.consent.http.service.NihService;
 import org.broadinstitute.consent.http.service.OidcService;
 import org.broadinstitute.consent.http.service.OntologyService;
+import org.broadinstitute.consent.http.service.PostgresDashboardSearchService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
@@ -108,12 +110,13 @@ import org.junit.jupiter.api.Test;
 
 class ConsentModuleTest extends AbstractTestHelper {
 
+  private ConsentConfiguration config;
   private Environment environment;
   private Injector injector;
 
   @BeforeEach
   void setUp() throws Exception {
-    ConsentConfiguration config =
+    config =
         new YamlConfigurationFactory<>(
                 ConsentConfiguration.class,
                 Validators.newValidator(),
@@ -142,6 +145,17 @@ class ConsentModuleTest extends AbstractTestHelper {
     assertInstanceOf(
         ElasticSearchDashboardSearchService.class,
         injector.getInstance(DashboardSearchService.class));
+  }
+
+  @Test
+  void testProvidesThePostgresqlDashboardSearchWhenConfigured() {
+    config.getDashboardSearchConfiguration().setProvider(Provider.POSTGRESQL);
+    Injector postgresInjector =
+        Guice.createInjector(new ConsentModule(config, new Environment("postgres")));
+
+    assertInstanceOf(
+        PostgresDashboardSearchService.class,
+        postgresInjector.getInstance(DashboardSearchService.class));
   }
 
   @Test
