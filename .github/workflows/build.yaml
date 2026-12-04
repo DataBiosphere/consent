@@ -32,6 +32,8 @@ jobs:
           distribution: 'temurin'
           java-version: 25
           cache: 'maven'
+          # Restore only. Coverage saves the cache: it also has the artifacts that the tests need.
+          cache-read-only: 'true'
       - name: Install Maven wrapper distribution
         env:
           # Print the wget error when the download fails.
