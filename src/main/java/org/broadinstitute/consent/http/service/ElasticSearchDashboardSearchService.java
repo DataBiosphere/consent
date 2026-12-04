@@ -66,9 +66,11 @@ public class ElasticSearchDashboardSearchService implements DashboardSearchServi
   }
 
   @Override
-  public DataLibrary getDataLibraryCounts(boolean restrictToPublicVisibility) {
+  public DataLibrary getDataLibraryCounts(User user) {
     String visibilityClause =
-        restrictToPublicVisibility ? ", {\"term\": {\"study.publicVisibility\": true}}" : "";
+        user.hasAnyUserRole(UserRoles.UNRESTRICTED_VISIBILITY_ROLES)
+            ? ""
+            : ", {\"term\": {\"study.publicVisibility\": true}}";
     return countTabs(
             visibilityClause,
             APPROVED_DATASETS_FILTER,
