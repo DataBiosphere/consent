@@ -35,6 +35,14 @@ class DashboardSearchConfigurationTest {
   }
 
   @Test
+  void testReadsThePostgresqlProvider() throws Exception {
+    ConsentConfiguration config =
+        mapper.readValue("dashboardSearch:\n  provider: postgresql\n", ConsentConfiguration.class);
+
+    assertEquals(Provider.POSTGRESQL, config.getDashboardSearchConfiguration().getProvider());
+  }
+
+  @Test
   void testUnknownProviderIsRejected() {
     assertThrows(
         InvalidFormatException.class,
