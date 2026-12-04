@@ -3,10 +3,15 @@ package org.broadinstitute.consent.http.service;
 import com.google.inject.Inject;
 import java.util.List;
 import org.broadinstitute.consent.http.db.VisibleDatasetDAO;
+import org.broadinstitute.consent.http.db.VisibleDatasetQuery;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 import org.jdbi.v3.core.Jdbi;
 
 /** The published datasets that a search may return to a caller, under the rules of one result. */
@@ -22,17 +27,27 @@ public class VisibleDatasetService {
   public List<Integer> findVisibleDatasetIds(SearchCaller caller, VisibleDatasetRules rules) {
     boolean privileged =
         UserRoles.UNRESTRICTED_VISIBILITY_ROLES.stream().anyMatch(caller.roles()::contains);
-    Library library = rules.library();
+    Library library = rules.scope() instanceof Library l ? l : null;
     return visibleDatasetDAO.findVisibleDatasetIds(
-        caller.userId(),
-        caller.email(),
-        privileged,
-        rules.publicRule(),
-        rules.approvedRule(),
-        rules.ownedByCaller(),
-        library != null,
-        library == null ? null : library.institutionId(),
-        library == null ? List.of() : List.copyOf(library.institutionNames()),
-        library == null ? List.of() : List.copyOf(library.tags()));
+        new VisibleDatasetQuery(
+            caller.userId(),
+            caller.email(),
+            privileged,
+            rules.publicRule(),
+            rules.memberGrant(),
+            List.copyOf(caller.dacIds()),
+            rules.submittedDarGrant(),
+            rules.approvedRule(),
+            rules.scope() instanceof OwnedByCaller,
+            library != null,
+            library == null ? null : library.institutionId(),
+            library == null ? List.of() : List.copyOf(library.institutionNames()),
+            library == null ? List.of() : List.copyOf(library.tags()),
+            rules.scope() instanceof Study,
+            rules.scope() instanceof Study(int studyId) ? studyId : null,
+            rules.scope() instanceof Datasets,
+            rules.scope() instanceof Datasets(var ids) ? List.copyOf(ids) : List.of(),
+            rules.scope() instanceof Dacs,
+            rules.scope() instanceof Dacs(var ids) ? List.copyOf(ids) : List.of()));
   }
 }
