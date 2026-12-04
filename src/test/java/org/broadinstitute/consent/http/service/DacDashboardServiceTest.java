@@ -61,7 +61,7 @@ class DacDashboardServiceTest {
     service =
         new DacDashboardService(
             jdbi,
-            new DashboardSearchService(elasticSearchService),
+            new ElasticSearchDashboardSearchService(elasticSearchService),
             executorService,
             Clock.fixed(Instant.parse("2026-10-01T15:00:00Z"), ZoneOffset.UTC));
   }

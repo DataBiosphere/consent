@@ -227,10 +227,9 @@ public class DatasetService implements ConsentLogger {
   /**
    * The ids of {@code datasetIds} that this user may not name in a data access request: each id
    * with no dataset, and each dataset the user cannot see in the Data Library. A user sees a
-   * dataset there when they hold a role in {@link
-   * DashboardSearchService#UNRESTRICTED_VISIBILITY_ROLES}, or when {@link #readBasis(Dataset,
-   * User)} lets them read it (its study is public, it has no study, or they created it or its
-   * study, or are a custodian of its study).
+   * dataset there when they hold a role in {@link UserRoles#UNRESTRICTED_VISIBILITY_ROLES}, or when
+   * {@link #readBasis(Dataset, User)} lets them read it (its study is public, it has no study, or
+   * they created it or its study, or are a custodian of its study).
    *
    * <p>A submitted DAR lets its researcher see its datasets, so without this check a researcher
    * could see a hidden study by naming one of its datasets in a DAR. Callers report a missing
@@ -249,8 +248,7 @@ public class DatasetService implements ConsentLogger {
     if (ids.isEmpty()) {
       return notRequestable;
     }
-    boolean seesEveryStudy =
-        user.hasAnyUserRole(DashboardSearchService.UNRESTRICTED_VISIBILITY_ROLES);
+    boolean seesEveryStudy = user.hasAnyUserRole(UserRoles.UNRESTRICTED_VISIBILITY_ROLES);
     Map<Integer, Study> studies = new HashMap<>();
     for (Dataset dataset : datasetDAO.findDatasetsByIdListWithoutFiles(ids)) {
       if (!seesEveryStudy

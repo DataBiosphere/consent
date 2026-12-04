@@ -42,7 +42,7 @@ class SigningOfficialDashboardServiceTest {
     when(jdbi.onDemand(SigningOfficialDashboardDAO.class)).thenReturn(dashboardDAO);
     service =
         new SigningOfficialDashboardService(
-            jdbi, new DashboardSearchService(elasticSearchService), executorService);
+            jdbi, new ElasticSearchDashboardSearchService(elasticSearchService), executorService);
     user = new User();
     user.setUserId(10);
     user.setInstitutionId(42);
