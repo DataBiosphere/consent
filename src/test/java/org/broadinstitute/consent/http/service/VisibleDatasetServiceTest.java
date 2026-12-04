@@ -404,6 +404,7 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
     Scope fullLibrary = new FullLibrary();
     Scope study = new Study(1);
     Scope dacs = new Dacs(Set.of(1));
+    Scope dacLibrary = new DacLibrary(Set.of(1));
 
     assertThrows(
         IllegalArgumentException.class,
@@ -422,10 +423,10 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
         () -> new VisibleDatasetRules(false, false, false, true, study));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new VisibleDatasetRules(true, true, false, false, new DacLibrary(Set.of(1))));
+        () -> new VisibleDatasetRules(true, true, false, false, dacLibrary));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new VisibleDatasetRules(false, false, false, true, new DacLibrary(Set.of(1))));
+        () -> new VisibleDatasetRules(false, false, false, true, dacLibrary));
   }
 
   @Test
