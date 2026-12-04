@@ -435,7 +435,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
                         Map.of("workspaceId", "client-id", "duosIdentifier", "DUOS-W-000001"))),
             PropertyType.Json));
 
-    StudyTerm term = service.toStudyTerm(study);
+    StudyTerm term =
+        new DatasetDocumentBuilder(jdbi, new AssetDataUse(translationUtil)).toStudyTerm(study);
 
     List<?> workspaces = (List<?>) term.getAssets().get("workspaces");
     assertEquals("DUOS-W-000012", ((Map<?, ?>) workspaces.get(0)).get("duosIdentifier"));
@@ -459,7 +460,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
                         Map.of("modelId", 4))),
             PropertyType.Json));
 
-    StudyTerm term = service.toStudyTerm(study);
+    StudyTerm term =
+        new DatasetDocumentBuilder(jdbi, new AssetDataUse(translationUtil)).toStudyTerm(study);
 
     List<?> models = (List<?>) term.getAssets().get("models");
     Map<?, ?> withDataUse = (Map<?, ?>) models.get(0);
