@@ -345,7 +345,7 @@ public class DatasetService implements ConsentLogger {
       return null;
     }
     if (Boolean.TRUE.equals(study.getPublicVisibility())
-        || user.hasAnyUserRole(DashboardSearchService.UNRESTRICTED_VISIBILITY_ROLES)
+        || user.hasAnyUserRole(UserRoles.UNRESTRICTED_VISIBILITY_ROLES)
         || isCreatorOrCustodian(user, study)) {
       return StudyPageAccess.WHOLE_STUDY;
     }

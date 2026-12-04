@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.service;
 import com.google.inject.Inject;
 import java.util.List;
 import org.broadinstitute.consent.http.db.VisibleDatasetDAO;
+import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
@@ -20,8 +21,7 @@ public class VisibleDatasetService {
 
   public List<Integer> findVisibleDatasetIds(SearchCaller caller, VisibleDatasetRules rules) {
     boolean privileged =
-        DashboardSearchService.UNRESTRICTED_VISIBILITY_ROLES.stream()
-            .anyMatch(caller.roles()::contains);
+        UserRoles.UNRESTRICTED_VISIBILITY_ROLES.stream().anyMatch(caller.roles()::contains);
     Library library = rules.library();
     return visibleDatasetDAO.findVisibleDatasetIds(
         caller.userId(),
