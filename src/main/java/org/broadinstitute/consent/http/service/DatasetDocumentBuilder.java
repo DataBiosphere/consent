@@ -11,33 +11,55 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
+import org.broadinstitute.consent.http.db.DacDAO;
 import org.broadinstitute.consent.http.db.InstitutionDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
+import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
+import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.Institution;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.StudyAssetIdentifiers;
 import org.broadinstitute.consent.http.models.StudyAssets;
 import org.broadinstitute.consent.http.models.StudyProperty;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.models.datause.DataUsePrimaryClassifier;
 import org.broadinstitute.consent.http.models.elastic_search.DacTerm;
+import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.broadinstitute.consent.http.models.elastic_search.InstitutionTerm;
 import org.broadinstitute.consent.http.models.elastic_search.StudyTerm;
 import org.broadinstitute.consent.http.models.elastic_search.UserTerm;
+import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
+import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
+import org.broadinstitute.consent.http.rules.DACRuleAssignment;
+import org.broadinstitute.consent.http.rules.Rules;
+import org.broadinstitute.consent.http.util.ConsentLogger;
+import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Jdbi;
 
 /** Builds the search document of a dataset from the database. */
-public class DatasetDocumentBuilder {
+public class DatasetDocumentBuilder implements ConsentLogger {
 
+  private final DacDAO dacDAO;
+  private final DACAutomationRuleDAO dacAutomationRuleDAO;
   private final UserDAO userDAO;
   private final InstitutionDAO institutionDAO;
+  private final OntologyService ontologyService;
   private final StudyAssets studyAssets = new StudyAssets();
   private final AssetDataUse assetDataUse;
 
-  public DatasetDocumentBuilder(Jdbi jdbi, AssetDataUse assetDataUse) {
+  public DatasetDocumentBuilder(
+      Jdbi jdbi, OntologyService ontologyService, AssetDataUse assetDataUse) {
+    this.dacDAO = jdbi.onDemand(DacDAO.class);
+    this.dacAutomationRuleDAO = jdbi.onDemand(DACAutomationRuleDAO.class);
     this.userDAO = jdbi.onDemand(UserDAO.class);
     this.institutionDAO = jdbi.onDemand(InstitutionDAO.class);
+    this.ontologyService = ontologyService;
     this.assetDataUse = assetDataUse;
   }
 
@@ -98,8 +120,7 @@ public class DatasetDocumentBuilder {
       term.setAssets(studyAssetsMap);
     }
     findStudyProperty(study.getProperties(), data)
-        .ifPresent(
-            prop -> term.setData(ElasticSearchService.buildMapFromPropertyValue(prop.getValue())));
+        .ifPresent(prop -> term.setData(buildMapFromPropertyValue(prop.getValue())));
     findStudyProperty(study.getProperties(), EXTERNAL_IDENTIFIER)
         .ifPresent(prop -> term.setExternalIdentifier(prop.getValue().toString()));
     findStudyProperty(study.getProperties(), EXTERNAL_IDENTIFIER_TYPE)
@@ -136,5 +157,191 @@ public class DatasetDocumentBuilder {
     return (props == null)
         ? Optional.empty()
         : props.stream().filter(p -> p.getKey().equals(key)).findFirst();
+  }
+
+  /**
+   * The automation rules each DAC currently has enabled, keyed by DAC id. {@code Optional.empty()}
+   * means they could not be resolved at all, unlike an empty map, which means no DAC has any rule
+   * enabled. Indexing continues either way, but unresolved rules are not reported as dataset state.
+   */
+  Optional<Map<Integer, Set<DACAutomationRuleType>>> resolveEnabledRulesByDacId() {
+    try {
+      List<DACRuleAssignment> assignments =
+          Objects.requireNonNullElse(dacAutomationRuleDAO.findEnabledRuleAssignments(), List.of());
+      return Optional.of(
+          assignments.stream()
+              .collect(
+                  Collectors.groupingBy(
+                      DACRuleAssignment::dacId,
+                      Collectors.mapping(
+                          DACRuleAssignment::ruleType, Collectors.toUnmodifiableSet()))));
+    } catch (Exception e) {
+      logWarn("Unable to resolve enabled DAC automation rules", e);
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * Whether the dataset's DAC has an enabled rule that would automatically approve a matching
+   * request for it. Only the dataset half of each rule applies; the request half is unknowable at
+   * indexing time. Mirrors {@code DACAutomationRuleService.applyRule}, shape gate first.
+   */
+  private boolean isInstantApprovalEligible(Dataset dataset, Set<DACAutomationRuleType> dacRules) {
+    if (!DataUsePrimaryClassifier.hasCanonicalSinglePrimary(dataset.getDataUse())) {
+      return false;
+    }
+    return Rules.implementationList.stream()
+        .filter(rule -> dacRules.contains(rule.getRuleType()))
+        .anyMatch(rule -> rule.datasetQualifies(dataset));
+  }
+
+  /**
+   * @param enabledRulesByDacId resolved DAC rules, or {@code null} when they could not be resolved
+   *     — the rule-derived fields are then left unset so clients render nothing rather than being
+   *     told the wrong approval process
+   */
+  DatasetTerm toDatasetTerm(
+      Dataset dataset, Map<Integer, Set<DACAutomationRuleType>> enabledRulesByDacId) {
+    if (Objects.isNull(dataset)) {
+      return null;
+    }
+
+    DatasetTerm term = new DatasetTerm();
+
+    term.setDatasetId(dataset.getDatasetId());
+    Optional.ofNullable(dataset.getCreateUserId())
+        .ifPresent(
+            userId -> {
+              User user = userDAO.findUserById(dataset.getCreateUserId());
+              term.setCreateUserId(dataset.getCreateUserId());
+              term.setCreateUserDisplayName(user.getDisplayName());
+              term.setSubmitter(toUserTerm(user));
+            });
+    Optional.ofNullable(dataset.getUpdateUserId())
+        .map(userDAO::findUserById)
+        .map(this::toUserTerm)
+        .ifPresent(term::setUpdateUser);
+    term.setDatasetIdentifier(dataset.getDatasetIdentifier());
+    term.setDeletable(dataset.getDeletable());
+    term.setDatasetName(dataset.getName());
+
+    if (Objects.nonNull(dataset.getStudy())) {
+      term.setStudy(toStudyTerm(dataset.getStudy()));
+    }
+
+    Optional.ofNullable(dataset.getDacId())
+        .ifPresent(
+            dacId -> {
+              Dac dac = dacDAO.findById(dataset.getDacId());
+              term.setDacId(dataset.getDacId());
+              if (Objects.nonNull(dataset.getDacApproval())) {
+                term.setDacApproval(dataset.getDacApproval());
+              }
+              term.setDac(toDacTerm(dac));
+            });
+
+    // A dataset with no DAC has no per-request approval step to satisfy and no DAC rule that could
+    // auto-approve it, which holds whether or not the rules resolved; only datasets whose state
+    // depends on the unresolved rules are left unset
+    if (Objects.isNull(dataset.getDacId())) {
+      term.setSoApprovalModel(SoApprovalModel.PRE_AUTHORIZED);
+      term.setInstantApprovalEligible(false);
+    } else if (Objects.nonNull(enabledRulesByDacId)) {
+      Set<DACAutomationRuleType> dacRules =
+          enabledRulesByDacId.getOrDefault(dataset.getDacId(), Set.of());
+      term.setSoApprovalModel(
+          dacRules.contains(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL)
+              ? SoApprovalModel.PER_REQUEST
+              : SoApprovalModel.PRE_AUTHORIZED);
+      term.setInstantApprovalEligible(isInstantApprovalEligible(dataset, dacRules));
+    }
+
+    if (Objects.nonNull(dataset.getDataUse())) {
+      DataUseSummary summary = ontologyService.translateDataUseSummary(dataset.getDataUse());
+      if (summary != null) {
+        term.setDataUse(summary);
+      } else {
+        logWarn("No data use summary for dataset id: %d".formatted(dataset.getDatasetId()));
+      }
+    }
+
+    Optional.ofNullable(dataset.getNihInstitutionalCertificationFile())
+        .ifPresent(obj -> term.setHasInstitutionCertification(true));
+
+    Optional.ofNullable(dataset.getAccessManagement())
+        .ifPresent(accessManagement -> term.setAccessManagement(accessManagement.value()));
+
+    findFirstDatasetPropertyByName(dataset.getProperties(), "# of participants")
+        .ifPresent(
+            datasetProperty -> {
+              String value = datasetProperty.getPropertyValueAsString();
+              try {
+                term.setParticipantCount(Integer.valueOf(value));
+              } catch (NumberFormatException e) {
+                logWarn(
+                    String.format(
+                        "Unable to coerce participant count to integer: %s for dataset: %s",
+                        value, dataset.getDatasetIdentifier()),
+                    e);
+              }
+            });
+
+    findDatasetProperty(dataset.getProperties(), "url")
+        .ifPresent(datasetProperty -> term.setUrl(datasetProperty.getPropertyValueAsString()));
+
+    findDatasetProperty(dataset.getProperties(), "requestLocation")
+        .ifPresent(
+            datasetProperty -> term.setRequestLocation(datasetProperty.getPropertyValueAsString()));
+
+    findDatasetProperty(dataset.getProperties(), "dataLocation")
+        .ifPresent(
+            datasetProperty -> term.setDataLocation(datasetProperty.getPropertyValueAsString()));
+    findDatasetProperty(dataset.getProperties(), "data")
+        .ifPresent(
+            datasetProperty ->
+                term.setData(buildMapFromPropertyValue(datasetProperty.getPropertyValue())));
+    return term;
+  }
+
+  private Optional<DatasetProperty> findDatasetProperty(
+      Collection<DatasetProperty> props, String schemaProp) {
+    return (props == null)
+        ? Optional.empty()
+        : props.stream()
+            .filter(p -> Objects.nonNull(p.getSchemaProperty()))
+            .filter(p -> p.getSchemaProperty().equals(schemaProp))
+            .findFirst();
+  }
+
+  private Optional<DatasetProperty> findFirstDatasetPropertyByName(
+      Collection<DatasetProperty> props, String propertyName) {
+    return (props == null)
+        ? Optional.empty()
+        : props.stream()
+            .filter(p -> p.getPropertyName().equalsIgnoreCase(propertyName))
+            .findFirst();
+  }
+
+  public static Map<String, Object> buildMapFromPropertyValue(Object value) {
+    Map<String, Object> objectMap;
+    // When property is loaded from db it is deserialized as JsonObject
+    if (value instanceof com.google.gson.JsonElement element) {
+      objectMap =
+          GsonUtil.getInstance()
+              .fromJson(
+                  element,
+                  new com.google.gson.reflect.TypeToken<Map<String, Object>>() {}.getType());
+      // Otherwise the value is a Map that Gson built from JSON
+    } else if (value instanceof Map) {
+      objectMap = (Map<String, Object>) value;
+      // Fallback: try to parse as JSON string
+    } else {
+      objectMap =
+          GsonUtil.getInstance()
+              .fromJson(
+                  value.toString(),
+                  new com.google.gson.reflect.TypeToken<Map<String, Object>>() {}.getType());
+    }
+    return objectMap;
   }
 }

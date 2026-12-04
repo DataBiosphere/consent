@@ -22,7 +22,7 @@ import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup.DataLocation;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.FileTypeObject;
-import org.broadinstitute.consent.http.service.ElasticSearchService;
+import org.broadinstitute.consent.http.service.DatasetDocumentBuilder;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 
 public class ConsentGroupFromDataset {
@@ -164,7 +164,7 @@ public class ConsentGroupFromDataset {
                       p.getSchemaProperty() != null && p.getSchemaProperty().equalsIgnoreCase(data))
               .findFirst();
       if (prop.isPresent()) {
-        return ElasticSearchService.buildMapFromPropertyValue(prop.get().getPropertyValue());
+        return DatasetDocumentBuilder.buildMapFromPropertyValue(prop.get().getPropertyValue());
       }
     }
     return null;
