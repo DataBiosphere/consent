@@ -145,7 +145,7 @@ all-sections acceptance criteria in S1.1.
 | --- | --- | --- |
 | R0: implementation-ready contracts | S1.1 and the field/visibility decisions in S2.1 | Reviewed artifact reconciled with remaining Jira/source gaps, MVP accepted, config type and lookup fixtures agreed across repositories. |
 | R1: MVP pilot and public launch | E1–E5, except the scheduled and PR runs of the S4.3 health check; its manual run is a go-live step (S4.2) | Real flagship plus two partners as code, the second added by guide alone; public lookup, browse and request handoff, basic analytics, accessibility and operational gates. |
-| Fast-follow after R1 | S4.3 identifier and link health check | Owners hear about datasets that went unavailable and broken links without checking pages by hand. |
+| Fast-follow after R1 | Scheduled and PR runs of the S4.3 identifier and link health check | Owners hear about datasets that went unavailable and broken links without checking pages by hand. |
 | Partner waves (operational cadence, not a release) | S4.1 guide on R1 capabilities | Partner 3 onward ship as config-only PRs; no change to shared components. |
 | R2: richer discovery | E6 | Rankings, aggregate charts, remaining compute types and research groupings; no changes to access decisions. |
 | R3: program engagement | E7 and E10, independently releasable | Subscription delivery, community/education content, publications and agreed impact presentation; native workshop enrollment only if selected in S7.4. |
