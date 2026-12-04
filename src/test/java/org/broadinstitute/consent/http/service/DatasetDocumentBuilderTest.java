@@ -259,9 +259,9 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
     jdbi.useTransaction(
         handle -> {
           handle.execute("ALTER TABLE ontology_index RENAME TO ontology_index_moved");
+          List<Integer> ids = List.of(datasetId);
           assertThrows(
-              UnableToExecuteStatementException.class,
-              () -> builder.buildDocuments(handle, List.of(datasetId)));
+              UnableToExecuteStatementException.class, () -> builder.buildDocuments(handle, ids));
           handle.rollback();
         });
   }
@@ -271,10 +271,11 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
     jdbi.useTransaction(
         handle -> {
           handle.execute("ALTER TABLE dac_rule_settings RENAME TO dac_rule_settings_moved");
+          List<Integer> ids = List.of(datasetId);
           UnableToExecuteStatementException failure =
               assertThrows(
                   UnableToExecuteStatementException.class,
-                  () -> builder.buildDocuments(handle, List.of(datasetId)));
+                  () -> builder.buildDocuments(handle, ids));
           assertTrue(failure.getMessage().contains("dac_rule_settings"));
           handle.rollback();
         });
