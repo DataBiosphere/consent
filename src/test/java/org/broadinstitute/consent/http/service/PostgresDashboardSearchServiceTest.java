@@ -6,12 +6,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.DashboardSummary.DataLibrary;
 import org.broadinstitute.consent.http.models.DashboardSummary.InstitutionLibrary;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.models.UserRole;
 import org.broadinstitute.consent.http.service.DashboardSearchService.DacSearchCounts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -209,14 +211,97 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
     assertEquals(0, service.getDataSubmissionCount(loaded(submitter)));
   }
 
+  /**
+   * A chair of DACs A and B, beside the public study and the study of another submitter: a study
+   * that is not public in each of A, B and an unrelated DAC C, and a dataset in A with no study.
+   */
+  private User chairOfTwoDacs() {
+    Integer dacA =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer dacB =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer dacC =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    publishInDac(dataset(study(false, publicStudyCreator), "open"), dacA, PRIVATE_ASSETS);
+    publishInDac(
+        dataset(study(false, publicStudyCreator), "controlled"),
+        dacB,
+        "{\"study\": {\"assets\": {\"workspaces\": [{}, {}]}}}");
+    publishInDac(dataset(study(false, publicStudyCreator), "open"), dacC, PRIVATE_ASSETS);
+    publishInDac(
+        datasetDAO.insertDataset(
+            "dataset " + UUID.randomUUID(), publicStudyCreator.getUserId(), null, null, null),
+        dacA,
+        "{}");
+    User chair = createUserWithRoleInDac(UserRoles.CHAIRPERSON.getRoleId(), dacA);
+    dacDAO.addDacMember(
+        UserRoles.CHAIRPERSON.getRoleId(), chair.getUserId(), dacB, chair.getUserId());
+    return loaded(chair);
+  }
+
+  private void publishInDac(Integer datasetId, Integer dacId, String document) {
+    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dacId, datasetId));
+    publish(datasetId, document);
+  }
+
+  private static List<Integer> dacIdsOf(User user) {
+    return user.getRoles().stream()
+        .map(UserRole::getDacId)
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
+  }
+
   @Test
-  void takesTheDacAndInstitutionCountsFromElasticsearch() {
-    DacSearchCounts dacCounts = new DacSearchCounts(new DataLibrary(1, 2, 3, 4), 5);
+  void countsThePublicStudiesAndTheDacsOfAChairOfTwoDacs() {
+    User chair = chairOfTwoDacs();
+
+    // The public study and the studies in A and B count; DAC C and the chair role add none.
+    // Of the four datasets with a study, the open ones in the public study and in A count.
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(3, 2, 3, 3), 3),
+        service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
+  }
+
+  @Test
+  void countsTheChairsOwnStudyThatIsNotPublicInAnotherDac() {
+    User chair = chairOfTwoDacs();
+    Integer dacD =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    publishInDac(dataset(study(false, chair), "open"), dacD, PRIVATE_ASSETS);
+
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(4, 3, 4, 3), 3),
+        service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
+  }
+
+  @Test
+  void countsNoDacDatasetsForAMember() {
+    User chair = chairOfTwoDacs();
+    Integer dacA = dacIdsOf(chair).getFirst();
+    User member = loaded(createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dacA));
+
+    DacSearchCounts counts = service.getDacSearchCounts(member, false, dacIdsOf(member));
+
+    assertEquals(0, counts.dacDatasets());
+    assertEquals(2, counts.dataLibrary().studies());
+  }
+
+  @Test
+  void countsOnlyThePublicStudiesForAChairWithNoDac() {
+    chairOfTwoDacs();
+    User chair = loaded(createUserWithRole(UserRoles.CHAIRPERSON.getRoleId()));
+
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(1, 1, 2, 1), 0),
+        service.getDacSearchCounts(chair, true, List.of()));
+  }
+
+  @Test
+  void takesTheInstitutionCountsFromElasticsearch() {
     InstitutionLibrary institutionCounts = new InstitutionLibrary(6, 7);
-    when(elasticSearch.getDacSearchCounts(true, List.of(1))).thenReturn(dacCounts);
     when(elasticSearch.getInstitutionLibraryCounts(8)).thenReturn(institutionCounts);
 
-    assertSame(dacCounts, service.getDacSearchCounts(true, List.of(1)));
     assertSame(institutionCounts, service.getInstitutionLibraryCounts(8));
   }
 }

@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.service;
 
 import java.util.List;
+import java.util.Set;
 import org.broadinstitute.consent.http.db.DashboardSearchCountDAO;
 import org.broadinstitute.consent.http.db.DashboardSearchCountDAO.DashboardSearchCounts;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
@@ -9,11 +10,13 @@ import org.broadinstitute.consent.http.models.DashboardSummary.InstitutionLibrar
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
 import org.jdbi.v3.core.Jdbi;
 
-/** Researcher dashboard counts in PostgreSQL; the DAC and Signing Official ones stay in ES. */
+/** Researcher and DAC dashboard counts in PostgreSQL; the Signing Official ones stay in ES. */
 public class PostgresDashboardSearchService implements DashboardSearchService {
 
   private static final VisibleDatasetRules LIBRARY =
@@ -56,9 +59,28 @@ public class PostgresDashboardSearchService implements DashboardSearchService {
     return countVisible(SearchCaller.of(user), OWNED).submissionTotal();
   }
 
+  /** A chair's DAC dataset count takes neither rule and includes datasets with no study. */
   @Override
-  public DacSearchCounts getDacSearchCounts(boolean isChair, List<Integer> dacIds) {
-    return elasticSearchDashboardSearchService.getDacSearchCounts(isChair, dacIds);
+  public DacSearchCounts getDacSearchCounts(User user, boolean isChair, List<Integer> dacIds) {
+    SearchCaller caller = SearchCaller.of(user);
+    Set<Integer> dacs = Set.copyOf(dacIds);
+    DashboardSearchCounts counts =
+        countVisible(
+            caller, new VisibleDatasetRules(true, false, false, false, new DacLibrary(dacs)));
+    long approvedDatasets =
+        dashboardSearchCountDAO.countDatasetsWithStudy(
+            visibleDatasetService.findVisibleDatasetIds(
+                caller, new VisibleDatasetRules(true, false, false, true, new DacLibrary(dacs))));
+    long dacDatasets =
+        isChair
+            ? visibleDatasetService
+                .findVisibleDatasetIds(
+                    caller, new VisibleDatasetRules(false, false, false, false, new Dacs(dacs)))
+                .size()
+            : 0;
+    return new DacSearchCounts(
+        new DataLibrary(counts.studies(), approvedDatasets, counts.models(), counts.workspaces()),
+        dacDatasets);
   }
 
   @Override
