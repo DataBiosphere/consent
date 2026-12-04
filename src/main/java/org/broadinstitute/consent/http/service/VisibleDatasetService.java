@@ -7,6 +7,7 @@ import org.broadinstitute.consent.http.db.VisibleDatasetQuery;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
@@ -25,8 +26,10 @@ public class VisibleDatasetService {
   }
 
   public List<Integer> findVisibleDatasetIds(SearchCaller caller, VisibleDatasetRules rules) {
+    DacLibrary dacLibrary = rules.scope() instanceof DacLibrary d ? d : null;
     boolean privileged =
-        UserRoles.UNRESTRICTED_VISIBILITY_ROLES.stream().anyMatch(caller.roles()::contains);
+        dacLibrary == null
+            && UserRoles.UNRESTRICTED_VISIBILITY_ROLES.stream().anyMatch(caller.roles()::contains);
     Library library = rules.scope() instanceof Library l ? l : null;
     return visibleDatasetDAO.findVisibleDatasetIds(
         new VisibleDatasetQuery(
@@ -43,6 +46,8 @@ public class VisibleDatasetService {
             library == null ? null : library.institutionId(),
             library == null ? List.of() : List.copyOf(library.institutionNames()),
             library == null ? List.of() : List.copyOf(library.tags()),
+            dacLibrary != null,
+            dacLibrary == null ? List.of() : List.copyOf(dacLibrary.dacIds()),
             rules.scope() instanceof Study,
             rules.scope() instanceof Study(int studyId) ? studyId : null,
             rules.scope() instanceof Datasets,

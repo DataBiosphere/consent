@@ -65,6 +65,7 @@ public interface VisibleDatasetDAO {
           OR caller.dataset_creator IS TRUE
           OR caller.study_owner IS TRUE
           OR (:memberGrant AND d.dac_id = ANY(CAST(:callerDacIds AS int[])))
+          OR (:dacLibrary AND d.dac_id = ANY(CAST(:dacLibraryIds AS int[])))
           OR (
               :submittedDarGrant
               AND d.dataset_id IN (

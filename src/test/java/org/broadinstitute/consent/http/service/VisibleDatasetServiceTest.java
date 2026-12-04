@@ -12,6 +12,7 @@ import org.broadinstitute.consent.http.models.DataAccessRequestData;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
@@ -419,6 +420,19 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
     assertThrows(
         IllegalArgumentException.class,
         () -> new VisibleDatasetRules(false, false, false, true, study));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(true, true, false, false, new DacLibrary(Set.of(1))));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new VisibleDatasetRules(false, false, false, true, new DacLibrary(Set.of(1))));
+  }
+
+  @Test
+  void testTheDacLibraryTakesThePublicAndApprovedRules() {
+    Scope dacLibrary = new DacLibrary(Set.of(1));
+
+    assertEquals(dacLibrary, new VisibleDatasetRules(true, false, false, true, dacLibrary).scope());
   }
 
   @Test
