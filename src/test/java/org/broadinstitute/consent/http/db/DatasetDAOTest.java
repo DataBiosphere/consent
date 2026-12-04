@@ -638,6 +638,22 @@ class DatasetDAOTest extends DAOTestHelper {
     assertTrue(datasets.isEmpty());
   }
 
+  @Test
+  void testFindDatasetIdsByStudyIdAndCreateUserId() {
+    Study study = insertStudyWithProperties();
+    Dataset created = insertDataset();
+    Dataset othersInStudy = insertDataset();
+    Dataset createdElsewhere = insertDataset();
+    Integer userId = created.getCreateUserId();
+    datasetDAO.updateDatasetCreateUserId(createdElsewhere.getDatasetId(), userId);
+    datasetDAO.updateStudyId(created.getDatasetId(), study.getStudyId());
+    datasetDAO.updateStudyId(othersInStudy.getDatasetId(), study.getStudyId());
+
+    assertEquals(
+        List.of(created.getDatasetId()),
+        datasetDAO.findDatasetIdsByStudyIdAndCreateUserId(study.getStudyId(), userId));
+  }
+
   // User -> UserRoles -> DACs -> Consents -> Consent Associations -> DataSets
   @Test
   void testFindDataSetsByAuthUserEmail() {

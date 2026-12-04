@@ -2749,6 +2749,209 @@ class DatasetServiceTest extends AbstractTestHelper {
     verifyNoInteractions(datasetDAO);
   }
 
+  // ==================== findStudyForPage / findStudyPageDatasets ====================
+
+  /** canReadStudy hides the study from a Signing Official; the study page shows it whole. */
+  @Test
+  void testFindStudyForPage_SigningOfficialReadsAHiddenStudy() {
+    Study study = hiddenStudyWithDatasets();
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+
+    Study result =
+        datasetService.findStudyForPage(
+            userWithRoles(UserRoles.SIGNINGOFFICIAL), study.getStudyId());
+
+    assertEquals(Set.of(10, 11), result.getDatasetIds());
+  }
+
+  /**
+   * Dataset 11 is another DAC's, so its id is not in the study a Member of dataset 10's DAC gets.
+   */
+  @Test
+  void testFindStudyForPage_MemberGetsOnlyTheDatasetIdsOfTheirDacs() {
+    Study study = hiddenStudyWithDatasets();
+    User member = userWithRoles(UserRoles.MEMBER);
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(10));
+
+    Study result = datasetService.findStudyForPage(member, study.getStudyId());
+
+    assertEquals(Set.of(10), result.getDatasetIds());
+  }
+
+  /**
+   * A Data Submitter may retrieve the plan of a study canReadStudy admits them to. The study page
+   * admits them to any hidden study, where the documents API gives them nothing, so the plan's
+   * metadata is removed.
+   */
+  @Test
+  void testFindStudyForPage_NewReaderGetsNoPlanFileMetadata() {
+    Study study = publicStudyWithPlan();
+    study.setPublicVisibility(false);
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+
+    Study result =
+        datasetService.findStudyForPage(userWithRoles(UserRoles.DATASUBMITTER), study.getStudyId());
+
+    assertNull(result.getAlternativeDataSharingPlan());
+    assertTrue(
+        result.getProperties().stream()
+            .noneMatch(p -> alternativeDataSharingPlanFileName.equals(p.getKey())));
+  }
+
+  /** The same Data Submitter keeps the plan of a study canReadStudy admits them to. */
+  @Test
+  void testFindStudyForPage_DataSubmitterKeepsThePlanOfAPublicStudy() {
+    Study study = publicStudyWithPlan();
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+
+    Study result =
+        datasetService.findStudyForPage(userWithRoles(UserRoles.DATASUBMITTER), study.getStudyId());
+
+    assertNotNull(result.getAlternativeDataSharingPlan());
+  }
+
+  /** A hidden study and a missing one are the same 404, with the same message. */
+  @Test
+  void testFindStudyForPage_HiddenAndMissingStudiesAreTheSameNotFound() {
+    Study study = hiddenStudyWithDatasets();
+    User researcher = userWithRoles(UserRoles.RESEARCHER);
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    when(studyDAO.findStudyById(41)).thenReturn(null);
+    Integer studyId = study.getStudyId();
+
+    NotFoundException hidden =
+        assertThrows(
+            NotFoundException.class, () -> datasetService.findStudyForPage(researcher, studyId));
+    NotFoundException missing =
+        assertThrows(
+            NotFoundException.class, () -> datasetService.findStudyForPage(researcher, 41));
+
+    assertEquals(missing.getMessage(), hidden.getMessage());
+  }
+
+  /** A dataset that moved to another study after the ids were read is left out. */
+  @Test
+  void testFindStudyPageDatasets_SigningOfficialGetsEachDatasetStillInAHiddenStudy() {
+    Study study = hiddenStudyWithDatasets();
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    when(datasetDAO.findDatasetsByIdList(anyList()))
+        .thenReturn(List.of(datasetInStudy(10, 40, 99), datasetInStudy(11, 41, 99)));
+
+    List<Dataset> result =
+        datasetService.findStudyPageDatasets(
+            userWithRoles(UserRoles.SIGNINGOFFICIAL), study.getStudyId());
+
+    assertEquals(List.of(10), result.stream().map(Dataset::getDatasetId).toList());
+  }
+
+  @Test
+  void testFindStudyPageDatasets_MemberGetsOnlyTheDatasetsOfTheirDacs() {
+    Study study = hiddenStudyWithDatasets();
+    User member = userWithRoles(UserRoles.MEMBER);
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(10));
+    Dataset reviewed = datasetInStudy(10, 40, 99);
+    reviewed.setNihInstitutionalCertificationFile(new FileStorageObject());
+    when(datasetDAO.findDatasetsByIdList(anyList()))
+        .thenReturn(List.of(reviewed, datasetInStudy(11, 40, 99)));
+
+    List<Dataset> result = datasetService.findStudyPageDatasets(member, study.getStudyId());
+
+    assertEquals(List.of(10), result.stream().map(Dataset::getDatasetId).toList());
+    // A Member may retrieve the certification of a dataset they can read by id. This one they
+    // cannot, so its file metadata is removed.
+    assertNull(result.getFirst().getNihInstitutionalCertificationFile());
+  }
+
+  /**
+   * The Member reviews dataset 10 and created dataset 11, which is another DAC's. Dataset 12 is
+   * neither, so it stays hidden. The Member keeps the certification of the dataset they created.
+   */
+  @Test
+  void testFindStudyPageDatasets_MemberAlsoGetsADatasetTheyCreated() {
+    Study study = hiddenStudyWithDatasets();
+    study.addDatasetIds(Set.of(12));
+    User member = userWithRoles(UserRoles.MEMBER);
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(10));
+    Dataset reviewed = datasetInStudy(10, 40, 99);
+    reviewed.setNihInstitutionalCertificationFile(new FileStorageObject());
+    Dataset created = datasetInStudy(11, 40, member.getUserId());
+    created.setNihInstitutionalCertificationFile(new FileStorageObject());
+    when(datasetDAO.findDatasetsByIdList(anyList()))
+        .thenReturn(List.of(reviewed, created, datasetInStudy(12, 40, 99)));
+
+    List<Dataset> result = datasetService.findStudyPageDatasets(member, study.getStudyId());
+
+    assertEquals(List.of(10, 11), result.stream().map(Dataset::getDatasetId).toList());
+    assertNull(result.get(0).getNihInstitutionalCertificationFile());
+    assertNotNull(result.get(1).getNihInstitutionalCertificationFile());
+  }
+
+  /** As above for the study body: the ids of datasets 10 (reviewed) and 11 (created) stay. */
+  @Test
+  void testFindStudyForPage_MemberAlsoGetsTheIdOfADatasetTheyCreated() {
+    Study study = hiddenStudyWithDatasets();
+    study.addDatasetIds(Set.of(12));
+    User member = userWithRoles(UserRoles.MEMBER);
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(10));
+    // 78 is a dataset the Member created that the study no longer lists.
+    when(datasetDAO.findDatasetIdsByStudyIdAndCreateUserId(40, member.getUserId()))
+        .thenReturn(List.of(11, 78));
+
+    Study result = datasetService.findStudyForPage(member, study.getStudyId());
+
+    assertEquals(Set.of(10, 11), result.getDatasetIds());
+  }
+
+  /** A Member whose DACs review none of the study's datasets gets 404, whatever they created. */
+  @Test
+  void testFindStudyPage_MemberWhoOnlyCreatedADatasetIsNotFound() {
+    Study study = hiddenStudyWithDatasets();
+    User member = userWithRoles(UserRoles.MEMBER);
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(77));
+    Integer studyId = study.getStudyId();
+
+    assertThrows(NotFoundException.class, () -> datasetService.findStudyForPage(member, studyId));
+    assertThrows(
+        NotFoundException.class, () -> datasetService.findStudyPageDatasets(member, studyId));
+    verify(datasetDAO, never()).findDatasetsByIdList(any());
+    verify(datasetDAO, never()).findDatasetIdsByStudyIdAndCreateUserId(any(), any());
+  }
+
+  @Test
+  void testFindStudyPageDatasets_MissingStudyIsNotFound() {
+    when(studyDAO.findStudyById(404)).thenReturn(null);
+    User admin = userWithRoles(UserRoles.ADMIN);
+
+    NotFoundException missing =
+        assertThrows(
+            NotFoundException.class, () -> datasetService.findStudyPageDatasets(admin, 404));
+
+    assertEquals("Study not found", missing.getMessage());
+    verifyNoInteractions(datasetDAO);
+  }
+
+  /**
+   * Creating one of a hidden study's datasets is no grant on the study, so its page stays a 404 for
+   * that user and no dataset is read.
+   */
+  @Test
+  void testFindStudyPageDatasets_HiddenStudyIsNotFoundForADatasetCreator() {
+    Study study = hiddenStudyWithDatasets();
+    User datasetCreator = userWithRoles(UserRoles.RESEARCHER);
+    when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
+    Integer studyId = study.getStudyId();
+
+    assertThrows(
+        NotFoundException.class,
+        () -> datasetService.findStudyPageDatasets(datasetCreator, studyId));
+    verifyNoInteractions(datasetDAO);
+  }
+
   // ==================== isCreatorOrCustodian(User, Study) – null study ====================
 
   @Test

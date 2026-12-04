@@ -145,7 +145,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(true);
     study.setCreateUserId(1);
     study.setName("asdfasdfasdfasdfasdfasdf");
-    when(datasetService.findStudyByIdForRead(user, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(user, study.getStudyId())).thenReturn(study);
     when(duosUser.getUser()).thenReturn(user);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -170,7 +170,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(true);
     study.setCreateUserId(9);
 
-    when(datasetService.findStudyByIdForRead(user, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(user, study.getStudyId())).thenReturn(study);
     when(duosUser.getUser()).thenReturn(user);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -181,8 +181,7 @@ class StudyResourceTest extends AbstractTestHelper {
 
   @Test
   void testGetStudyByIdNotFound() {
-    when(datasetService.findStudyByIdForRead(duosUser.getUser(), 1))
-        .thenThrow(new NotFoundException());
+    when(datasetService.findStudyForPage(duosUser.getUser(), 1)).thenThrow(new NotFoundException());
 
     try (var response = resource.getStudyById(duosUser, 1)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_NOT_FOUND, response.getStatus());
@@ -196,7 +195,7 @@ class StudyResourceTest extends AbstractTestHelper {
     User generalUser = new User();
     generalUser.setUserId(randomInt(1000, 1100));
     when(duosUser.getUser()).thenReturn(generalUser);
-    when(datasetService.findStudyByIdForRead(generalUser, study.getStudyId()))
+    when(datasetService.findStudyForPage(generalUser, study.getStudyId()))
         .thenThrow(new NotFoundException("Study not found"));
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -211,7 +210,7 @@ class StudyResourceTest extends AbstractTestHelper {
     User createUser = new User();
     createUser.setUserId(study.getCreateUserId());
     when(duosUser.getUser()).thenReturn(createUser);
-    when(datasetService.findStudyByIdForRead(createUser, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(createUser, study.getStudyId())).thenReturn(study);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
       assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
@@ -228,8 +227,8 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setStudyId(12345);
     study.addDatasetIds(Set.of(1, 2));
     when(duosUser.getUser()).thenReturn(user);
-    when(datasetService.findStudyByIdForRead(user, study.getStudyId())).thenReturn(study);
-    when(datasetService.findStudyDatasets(user, study)).thenReturn(List.of(ds1, ds2));
+    when(datasetService.findStudyPageDatasets(user, study.getStudyId()))
+        .thenReturn(List.of(ds1, ds2));
 
     try (var response = resource.getStudyDatasets(duosUser, study.getStudyId())) {
       assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
@@ -242,8 +241,7 @@ class StudyResourceTest extends AbstractTestHelper {
     Study study = new Study();
     study.setStudyId(12345);
     when(duosUser.getUser()).thenReturn(user);
-    when(datasetService.findStudyByIdForRead(user, study.getStudyId())).thenReturn(study);
-    when(datasetService.findStudyDatasets(user, study)).thenReturn(List.of());
+    when(datasetService.findStudyPageDatasets(user, study.getStudyId())).thenReturn(List.of());
 
     try (var response = resource.getStudyDatasets(duosUser, study.getStudyId())) {
       assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
@@ -258,12 +256,11 @@ class StudyResourceTest extends AbstractTestHelper {
   @Test
   void testGetStudyDatasetsHiddenStudyIsNotFound() {
     when(duosUser.getUser()).thenReturn(user);
-    when(datasetService.findStudyByIdForRead(user, 1))
-        .thenThrow(new NotFoundException("Entity not found"));
+    when(datasetService.findStudyPageDatasets(user, 1))
+        .thenThrow(new NotFoundException("Study not found"));
 
     try (var response = resource.getStudyDatasets(duosUser, 1)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_NOT_FOUND, response.getStatus());
-      verify(datasetService, never()).findStudyDatasets(any(), any());
     }
   }
 
@@ -678,7 +675,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(true);
     User approvedUser = new User();
     approvedUser.setUserId(study.getCreateUserId());
-    when(datasetService.findStudyByIdForRead(approvedUser, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(approvedUser, study.getStudyId())).thenReturn(study);
     when(duosUser.getUser()).thenReturn(approvedUser);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -692,7 +689,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(true);
     User generalUser = new User();
     generalUser.setUserId(randomInt(1000, 1100));
-    when(datasetService.findStudyByIdForRead(generalUser, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(generalUser, study.getStudyId())).thenReturn(study);
     when(duosUser.getUser()).thenReturn(generalUser);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -706,7 +703,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(false);
     User creator = new User();
     creator.setUserId(study.getCreateUserId());
-    when(datasetService.findStudyByIdForRead(creator, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(creator, study.getStudyId())).thenReturn(study);
     when(duosUser.getUser()).thenReturn(creator);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -720,7 +717,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(false);
     User custodian = new User();
     custodian.setUserId(randomInt(1000, 1100));
-    when(datasetService.findStudyByIdForRead(custodian, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(custodian, study.getStudyId())).thenReturn(study);
     when(duosUser.getUser()).thenReturn(custodian);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -735,7 +732,7 @@ class StudyResourceTest extends AbstractTestHelper {
     User admin = new User();
     admin.setUserId(randomInt(1000, 1100));
     admin.setAdminRole();
-    when(datasetService.findStudyByIdForRead(admin, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(admin, study.getStudyId())).thenReturn(study);
     when(duosUser.getUser()).thenReturn(admin);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -749,7 +746,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(false);
     User generalUser = new User();
     generalUser.setUserId(randomInt(1000, 1100));
-    when(datasetService.findStudyByIdForRead(generalUser, study.getStudyId()))
+    when(datasetService.findStudyForPage(generalUser, study.getStudyId()))
         .thenThrow(new NotFoundException("Study not found"));
     when(duosUser.getUser()).thenReturn(generalUser);
 
@@ -767,7 +764,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(null);
     User approvedUser = new User();
     approvedUser.setUserId(study.getCreateUserId());
-    when(datasetService.findStudyByIdForRead(approvedUser, study.getStudyId())).thenReturn(study);
+    when(datasetService.findStudyForPage(approvedUser, study.getStudyId())).thenReturn(study);
     when(duosUser.getUser()).thenReturn(approvedUser);
 
     try (var response = resource.getStudyById(duosUser, study.getStudyId())) {
@@ -781,7 +778,7 @@ class StudyResourceTest extends AbstractTestHelper {
     study.setPublicVisibility(null);
     User generalUser = new User();
     generalUser.setUserId(randomInt(1000, 1100));
-    when(datasetService.findStudyByIdForRead(generalUser, study.getStudyId()))
+    when(datasetService.findStudyForPage(generalUser, study.getStudyId()))
         .thenThrow(new NotFoundException("Study not found"));
     when(duosUser.getUser()).thenReturn(generalUser);
 

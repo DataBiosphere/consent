@@ -307,19 +307,22 @@ public class DatasetService implements ConsentLogger {
 
   /**
    * What the study page shows a user of a study: the whole study, or only the datasets a DAC of the
-   * user reviews.
+   * user reviews, to which the page reads add the datasets the user created.
    *
    * @param wholeStudy true when the user sees the study and each of its datasets
-   * @param datasetIds when {@code wholeStudy} is false, the ids of the study's datasets that the
-   *     user sees; the study's other datasets, and their ids, stay hidden
+   * @param datasetIds when {@code wholeStudy} is false, the ids of the study's datasets that a DAC
+   *     of the user reviews. The study's other datasets, and their ids, stay hidden, except those
+   *     the user created.
    */
   public record StudyPageAccess(boolean wholeStudy, Set<Integer> datasetIds) {
     static final StudyPageAccess WHOLE_STUDY = new StudyPageAccess(true, Set.of());
   }
 
   /**
-   * How much of this study its page shows the user, or null when the study is hidden from them. A
-   * caller reports a hidden study as it reports one that does not exist.
+   * How much of this study its page shows the user, or null when the study is hidden from them or
+   * does not exist. {@link #findStudyForPage(User, Integer)} and {@link
+   * #findStudyPageDatasets(User, Integer)} read through it. A caller reports a hidden study as it
+   * reports one that does not exist.
    *
    * <p>This is the rule of the typed search contract for a study that is not public
    * (docs/plans/typed-search-contract.md, section 3, Q6), for the study scope. Such a study is
@@ -333,8 +336,8 @@ public class DatasetService implements ConsentLogger {
    *
    * <p>It is wider than {@link #canReadStudy(User, Study)}, which still decides every other read of
    * a study and of its datasets. Creating one of the study's datasets is a grant on that dataset
-   * only, so it is not decided here: it gives no grant on the study, and it adds no dataset to a
-   * Member's. A caller that lists datasets decides it for each dataset.
+   * only, so it is not decided here: it gives no grant on the study, and it adds no id to {@code
+   * datasetIds}. The two page reads add the datasets a Member created to those of their DACs.
    *
    * @param study The study, loaded with its dataset ids ({@code StudyDAO.findStudyById}). The
    *     Member grant reads them, so a study loaded without them gives a Member no grant.
@@ -692,6 +695,81 @@ public class DatasetService implements ConsentLogger {
     return redactRestrictedFiles(verifyStudyVisibilityAccess(study, user), user);
   }
 
+  /**
+   * The study as its page reads it, or reports it absent.
+   *
+   * <p>{@link #studyPageAccess(User, Study)} decides who reads it, which is wider than {@link
+   * #findStudyByIdForRead(User, Integer)}: the study's registration, documents, comments, metrics
+   * and assets still follow that one. A user whose only grant is a DAC of some of the study's
+   * datasets gets the study with the ids of those datasets, and of the study's datasets that the
+   * user created, only.
+   *
+   * @throws NotFoundException if the study does not exist or is hidden from the user, with the same
+   *     message for both
+   */
+  public Study findStudyForPage(User user, Integer studyId) {
+    Study study = studyDAO.findStudyById(studyId);
+    StudyPageAccess access = requireStudyPageAccess(user, study);
+    if (!access.wholeStudy()) {
+      // Creating a dataset is a grant on that dataset, so a Member also keeps the ids of their own.
+      Set<Integer> shown = new HashSet<>(access.datasetIds());
+      shown.addAll(
+          datasetDAO.findDatasetIdsByStudyIdAndCreateUserId(study.getStudyId(), user.getUserId()));
+      study.getDatasetIds().retainAll(shown);
+    }
+    // The documents API gives a study's files only to a user canReadStudy admits, so a user this
+    // wider rule admits gets no file metadata, whatever their role.
+    return redactRestrictedFiles(study, canReadStudy(user, study) && mayRetrieveStudyFiles(user));
+  }
+
+  /**
+   * The datasets of a study as its page reads them: each dataset still in the study for a user who
+   * sees the whole study, and the datasets of the user's own DACs, with the datasets the user
+   * created, for a user whose only grant is one of those DACs. See {@link #findStudyForPage(User,
+   * Integer)}.
+   *
+   * <p>A user who created one of the study's datasets and has no other grant on the study gets the
+   * same 404 as before, not that dataset.
+   *
+   * @throws NotFoundException if the study does not exist or is hidden from the user, with the same
+   *     message for both
+   */
+  public List<Dataset> findStudyPageDatasets(User user, Integer studyId) {
+    Study study = studyDAO.findStudyById(studyId);
+    StudyPageAccess access = requireStudyPageAccess(user, study);
+    if (study.getDatasetIds().isEmpty()) {
+      return List.of();
+    }
+    // The documents API gives a dataset's files only to a user readBasis admits: here, one who
+    // canReadStudy admits or who created the dataset. The others get no file metadata.
+    boolean studyReadable = canReadStudy(user, study);
+    // Only datasets still in this study are its datasets, as in findStudyDatasets.
+    return datasetDAO.findDatasetsByIdList(new ArrayList<>(study.getDatasetIds())).stream()
+        .filter(d -> Objects.equals(d.getStudyId(), study.getStudyId()))
+        .filter(
+            d ->
+                access.wholeStudy()
+                    || access.datasetIds().contains(d.getDatasetId())
+                    || Objects.equals(d.getCreateUserId(), user.getUserId()))
+        .map(
+            d -> {
+              if (studyReadable || Objects.equals(d.getCreateUserId(), user.getUserId())) {
+                return redactRestrictedFiles(d, user);
+              }
+              d.setNihInstitutionalCertificationFile(null);
+              return d;
+            })
+        .toList();
+  }
+
+  private StudyPageAccess requireStudyPageAccess(User user, Study study) {
+    StudyPageAccess access = studyPageAccess(user, study);
+    if (access == null) {
+      throw new NotFoundException("Study not found");
+    }
+    return access;
+  }
+
   public List<DatasetStudySummary> findAllDatasetStudySummaries(User user) {
     List<DatasetStudySummary> summaries = datasetDAO.findAllDatasetStudySummaries();
     return verifyPublicVisibilityAccess(summaries, user);
@@ -844,7 +922,15 @@ public class DatasetService implements ConsentLogger {
    * before the file is removed. All users then see the same plan flag in the registration schema.
    */
   private Study redactRestrictedFiles(Study study, User user) {
-    if (study != null && !hasAnyRole(user, FileStorageObjectService.STUDY_READ_ROLES)) {
+    return redactRestrictedFiles(study, mayRetrieveStudyFiles(user));
+  }
+
+  private static boolean mayRetrieveStudyFiles(User user) {
+    return hasAnyRole(user, FileStorageObjectService.STUDY_READ_ROLES);
+  }
+
+  private Study redactRestrictedFiles(Study study, boolean mayRetrieveFiles) {
+    if (study != null && !mayRetrieveFiles) {
       if (study.getAlternativeDataSharingPlan() != null) {
         study.getProperties().removeIf(p -> ALTERNATIVE_DATA_SHARING_PLAN.equals(p.getKey()));
         study.addProperty(
