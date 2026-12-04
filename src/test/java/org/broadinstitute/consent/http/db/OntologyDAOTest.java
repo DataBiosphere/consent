@@ -25,10 +25,12 @@ import org.broadinstitute.consent.http.models.DataUseBuilder;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.OntologyEntry;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.service.ontology.OntologyDAO;
 import org.broadinstitute.consent.http.service.ontology.OntologyIndexService;
 import org.broadinstitute.consent.http.service.ontology.OntologyReconciliationResult;
 import org.broadinstitute.consent.http.service.ontology.OntologyTerm;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
+import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -91,6 +93,40 @@ class OntologyDAOTest extends DAOTestHelper {
     StreamingOutput output = ontologyDAO.findByTermIds(new String[] {"DUO_0000006", "DUO_0000007"});
     JsonArray jsonArray = getJsonArrayFromStreamingOutput(output);
     assertEquals(2, jsonArray.size());
+  }
+
+  @Test
+  void testFindTermDocumentsByLowerCaseIds() throws Exception {
+    batchInsertTerms();
+    List<String> documents =
+        ontologyDAO.findTermDocumentsByLowerCaseIds(
+            new String[] {
+              "duo_0000006", "http://purl.obolibrary.org/obo/duo_0000007" // NOSONAR: java:S5332
+            });
+    assertEquals(2, documents.size());
+  }
+
+  @Test
+  void testFindTermDocumentsByLowerCaseIdsUsesTheNormalizedIdIndexes() throws Exception {
+    String query =
+        OntologyDAO.class
+            .getMethod("findTermDocumentsByLowerCaseIds", String[].class)
+            .getAnnotation(SqlQuery.class)
+            .value();
+    String plan =
+        jdbi.inTransaction(
+            handle -> {
+              handle.execute("SET LOCAL enable_seqscan = off");
+              return handle
+                  .createQuery("EXPLAIN " + query)
+                  .bindArray("ids", String.class, List.of("duo_0000006"))
+                  .mapTo(String.class)
+                  .list()
+                  .stream()
+                  .collect(Collectors.joining("\n"));
+            });
+    assertTrue(plan.contains("idx_ontology_index_normalized_id"), plan);
+    assertTrue(plan.contains("idx_ontology_index_normalized_obo_id"), plan);
   }
 
   @Test
