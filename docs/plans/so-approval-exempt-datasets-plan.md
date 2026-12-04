@@ -139,7 +139,7 @@ Existing tests keep passing with no change, because an unstubbed `findSoApproval
 ### Task 3: `NOT_REQUIRED` value in the search index (consent)
 
 - Add `NOT_REQUIRED` to `SoApprovalModel`.
-- In `ElasticSearchService.toDatasetTerm`, today one branch sets two fields together when the DAC rules resolve: `soApprovalModel` and `instantApprovalEligible`. Keep them independent:
+- In `DatasetDocumentBuilder.toDatasetTerm`, today one branch sets two fields together when the DAC rules resolve: `soApprovalModel` and `instantApprovalEligible`. Keep them independent:
   - `soApprovalModel`: if the dataset is exempt, set `NOT_REQUIRED`. The flag alone decides this, so set it also when the rules could not be resolved (`enabledRulesByDacId == null`). Otherwise keep the current rule-based value.
   - `instantApprovalEligible`: no change. It still comes from the DAC rules, and it stays unset when the rules could not be resolved. Exempt datasets still go through RADAR (Task 2, edge case 1), so they keep this value.
   - Datasets with no DAC keep `PRE_AUTHORIZED`. Such a dataset cannot be exempt, because Task 1 resets the flag with the DAC.
