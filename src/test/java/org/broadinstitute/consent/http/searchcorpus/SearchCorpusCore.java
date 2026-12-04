@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -83,7 +84,7 @@ public final class SearchCorpusCore {
     }
     StringBuilder key = new StringBuilder("roles");
     ROLES.stream().filter(roles::contains).forEach(r -> key.append('-').append(r.name()));
-    return key.toString().toLowerCase();
+    return key.toString().toLowerCase(Locale.ROOT);
   }
 
   private static UserRow user(String key, Set<UserRoles> roles, boolean hasInstitution) {
