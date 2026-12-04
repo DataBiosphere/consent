@@ -121,6 +121,19 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
   }
 
   @Test
+  void countsTheDatasetThatIsNotPublicForItsCreator() {
+    User researcher = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
+    Integer othersStudy = study(false, privateStudyCreator);
+    Integer datasetId = dataset(othersStudy, "open");
+    executeSql(
+        "UPDATE dataset SET create_user_id = %d WHERE dataset_id = %d"
+            .formatted(researcher.getUserId(), datasetId));
+    publish(datasetId, PRIVATE_ASSETS);
+
+    assertEquals(new DataLibrary(2, 2, 3, 1), service.getDataLibraryCounts(loaded(researcher)));
+  }
+
+  @Test
   void leavesOutADatasetWithNoStudy() {
     Integer datasetId =
         datasetDAO.insertDataset(
