@@ -144,8 +144,8 @@ all-sections acceptance criteria in S1.1.
 | Release | Included epics/stories | Demonstrable completion |
 | --- | --- | --- |
 | R0: implementation-ready contracts | S1.1 and the field/visibility decisions in S2.1 | Reviewed artifact reconciled with remaining Jira/source gaps, MVP accepted, config type and lookup fixtures agreed across repositories. |
-| R1: MVP pilot and public launch | E1–E5, except the S4.3 health check | Real flagship plus two partners as code, the second added by guide alone; public lookup, browse and request handoff, basic analytics, accessibility and operational gates. |
-| Fast-follow after R1 | S4.3 identifier and link health check | Owners hear about datasets that went unavailable and broken links without checking pages by hand. |
+| R1: MVP pilot and public launch | E1–E5, except the scheduled and PR runs of the S4.3 health check; its manual run is a go-live step (S4.2) | Real flagship plus two partners as code, the second added by guide alone; public lookup, browse and request handoff, basic analytics, accessibility and operational gates. |
+| Fast-follow after R1 | Scheduled and PR runs of the S4.3 identifier and link health check | Owners hear about datasets that went unavailable and broken links without checking pages by hand. |
 | Partner waves (operational cadence, not a release) | S4.1 guide on R1 capabilities | Partner 3 onward ship as config-only PRs; no change to shared components. |
 | R2: richer discovery | E6 | Rankings, aggregate charts, remaining compute types and research groupings; no changes to access decisions. |
 | R3: program engagement | E7 and E10, independently releasable | Subscription delivery, community/education content, publications and agreed impact presentation; native workshop enrollment only if selected in S7.4. |
@@ -154,8 +154,9 @@ all-sections acceptance criteria in S1.1.
 
 R1 includes the config type and showcase index, the CI guard, shared defaults, bundled assets,
 date-bounded content, the public lookup endpoint, the template and six sections, the guide and
-review roles and analytics. The S4.3 identifier and link health check follows launch as a fast-follow,
-because the page already hides ineligible records at runtime. R1 excludes rankings other than `newest`, email
+review roles and analytics. The scheduled and PR runs of the S4.3 health check follow launch as a
+fast-follow, because the page already hides ineligible records at runtime; its manual run is a
+go-live step (S4.2). R1 excludes rankings other than `newest`, email
 signup, automated approval changes, archive notices, publication submissions, through.bio, advanced
 charts and the remaining 17 sections. Disabled features must not display inert CTAs.
 
@@ -267,7 +268,7 @@ content are **scope changes**, recorded as product decisions rather than equival
 | --- | --- | --- |
 | Public lookup spike | Known public/private synthetic datasets, field provenance, bounded query plan and response size for each lookup mode; count of public-eligible datasets, the size of an all-eligible response, and the cost of an unscoped `stats` count on every no-store page view | S2.1/S2.2/S6.3 |
 | Ranking query cost | Query plans and latency for newest, most requested and largest cohort at production scale, with eligibility and scope filters applied | S2.2/S6.1; whether rankings need caching or materialization |
-| Cross-environment lookup | Read-only production-data previews through the BFF public proxy or approved legacy CSP/CORS; functional request flows use environment-local synthetic records; colliding aliases cannot cross environments | S2.2/S3.2/S4.2 identifier decision |
+| Cross-environment lookup | Previews outside production show layout only and make no lookup; functional request flows use environment-local synthetic records; colliding aliases cannot cross environments | S2.2/S3.2/S4.2 identifier decision |
 | Shared card slice | One dataset entry and one compute entry rendered from config and checked by the guard | S1.2/S3.3/S3.4 |
 | Existing RADAR coverage matrix | Agreed DUO use cases classified as supported, unsupported or ambiguous with current rule tests | S8.1 |
 | Provider capability check | Supported polling/events, notice lead-time budget, subscription attribution or impact-link capability | S7.1/S9.1/S10.3 |
@@ -275,16 +276,16 @@ content are **scope changes**, recorded as product decisions rather than equival
 ### Dataset identifiers across environments
 
 `DUOS-` identifiers derive from a per-environment database sequence, so a production identifier
-does not name the same dataset in staging. Proposed policy: configs list **production** identifiers.
-Non-production content previews resolve them against the production public lookup, which is
-anonymous, read-only and returns only allowlisted fields. BFF mode uses the credential-stripping
-public proxy defined below. Legacy mode uses an explicitly configured public lookup origin with
-CORS and CSP allowances for the approved staging/local preview origins (S2.2). Those CORS
-allowances apply to the `/showcase` path only; authenticated `/api` routes must not trust them.
+does not name the same dataset in staging. Policy: configs list **production** identifiers, and
+only production looks them up. Outside production a registry entry shows its layout only, and a
+manual S4.3 run on `develop` checks a new showcase's identifiers before it goes live
+([`data-showcase-authenticated-plan.md`](data-showcase-authenticated-plan.md), Task 3). This
+replaced the original plan, in which non-production previews resolved them through the anonymous
+production public lookup.
 
 Bind the lookup environment and DUOS handoff environment explicitly. Production pages use production
-for both. A non-production preview using production metadata is read-only: disable authenticated
-DUOS search, dataset-detail and request handoffs with an explanation in the preview UI. Do not pass
+for both. A preview outside production shows layout only: it makes no lookup and opens no search,
+dataset-detail or request handoff for a registry entry. Do not pass
 production aliases, dataset IDs or scope IDs to a staging/local backend, or silently redirect a
 reviewer into a production request workflow. Approved external resource links may still be reviewed.
 
@@ -404,8 +405,9 @@ title (contracts record, D10). Decorative empty alt is otherwise allowed only fo
 Set a per-showcase asset budget (S1.3) and lazy-load below-the-fold images, since
 `libraryVersions.ts` already bundles 30+ logos.
 
-Routes are `/data` (flagship) and `/showcase/:key`, rendered outside `Authenticated` and generated
-from the index. Unknown or hidden keys render the standard not-found page. Transport is explicit:
+Routes are `/data` (flagship) and `/showcase/:key`, generated from the index. They were first
+rendered outside `Authenticated`; they are now behind sign-in
+([`data-showcase-authenticated-plan.md`](data-showcase-authenticated-plan.md), Task 2). Unknown or hidden keys render the standard not-found page. Transport is explicit:
 
 - **BFF mode:** add `POST /public/showcase/datasets` to
   `duos-ui:server/src/proxy/publicProxy.ts`, forwarding only to Consent's
@@ -415,15 +417,15 @@ from the index. Unknown or hidden keys render the standard not-found page. Trans
   uses no session or authenticated CSRF endpoint and does not broaden BFF `connect-src`.
 - **Legacy mode:** the client posts directly to the explicitly configured public lookup origin,
   with `credentials: 'omit'` and no auth headers. Include that exact origin in legacy CSP and
-  configure Consent CORS/preflight for approved UI origins, including production-data previews.
+  configure Consent CORS/preflight for approved UI origins. Previews no longer read production (S4.2).
   Scope those origin and preflight allowances to `/showcase/*`, so they never widen what
   authenticated `/api` routes accept. CORS is set in Consent's proxy configuration, which is not
   tracked in this repository; the local developer `config/site.conf` already sets wildcard CORS on
   every path outside `/introspect/`. Production CORS has not been verified, so S2.2 first records
   what production allows today and changes only `/showcase/*`.
 - **Environment configuration:** add a dedicated server-side showcase upstream setting and legacy
-  client lookup-origin setting. Production points to production; content-preview deployments point
-  to production; functional-test deployments point to their own seeded environment. Do not change
+  client lookup-origin setting. Production points to production; functional-test deployments point
+  to their own seeded environment. Content previews make no lookup (S4.2). Do not change
   the authenticated API base URL or accept an upstream URL from a request parameter. Missing
   configuration fails visibly (503 from the proxy), with no fallback to another environment.
 - **Failure/limits:** enforce the S2.2 body limit and a rate limit both at the public proxy and
@@ -755,7 +757,8 @@ workflows. **Owner:** duos-ui lead with consent reviewer. **Source:** 3–5, 8, 
 
 - **Frontend:** add `src/components/showcase/sectionRegistry.ts`, `ShowcaseTemplate` and page
   loaders. Registry entries own fixed order, component, item type, default labels, `navigable` and
-  renderability. Generate `/data` and `/showcase/:key` routes from the index, outside `Authenticated`.
+  renderability. Generate `/data` and `/showcase/:key` routes from the index. They were first built
+  outside `Authenticated` and are now behind sign-in (`data-showcase-authenticated-plan.md`, Task 2).
 - **Frontend:** share accessible shelf, grid, featured-card and structured-panel primitives while
   preserving their registry-specific layouts. Use template-owned typography and scoped theme
   tokens, so a dark theme can be added later; system dark mode is not part of the MVP (product
@@ -788,12 +791,12 @@ workflows. **Owner:** duos-ui lead with consent reviewer. **Source:** 3–5, 8, 
   excluding masthead/hero. Account for the sticky header when scrolling to headings. Turn the
   mockup's inert search button and placeholder links into real keyboard-operable destinations.
 - **Frontend/backend:** search, dataset detail and requests are signed-in pages (`AppRoutes.tsx`
-  wraps them in `Authenticated`), so each handoff from the public page runs: visitor clicks, signs
-  in if needed, lands on the intended destination. Label these actions as requiring sign-in, and
-  preserve the intended search/dataset destination through the existing authentication flow.
+  wraps them in `Authenticated`). The showcase is behind sign-in too
+  (`data-showcase-authenticated-plan.md`, Task 2), so a handoff is a plain link with no sign-in
+  label; preserve the intended search/dataset destination through the existing authentication flow.
   Dataset request actions enter the current DAR path; show the existing login/eligibility
-  requirements accurately. Enforce the environment binding in section 3: production-data previews
-  cannot enter environment-local authenticated flows. No new approval behavior and no anonymous
+  requirements accurately. Enforce the environment binding in section 3: a preview outside production
+  opens no handoff for a registry entry. No new approval behavior and no anonymous
   library API exposure.
 - **Acceptance/tests:** search text survives sign-in safely, return destinations are internal,
   request actions retain selected dataset IDs, logo links have accessible names, disabled or empty
@@ -846,8 +849,9 @@ workflows. **Owner:** duos-ui lead with consent reviewer. **Source:** 3–5, 8, 
 **Outcome:** anyone comfortable with PRs can add or change a showcase safely, with program-owner
 approval, without help from the original authors. **Owner:** duos-ui lead with product/content owner.
 **Source:** 27–30 (reinterpreted: index replaces the manage table, PR review replaces publication).
-**Dependencies:** E1; the S4.3 health check, a fast-follow outside the MVP gate, needs E2's lookup
-through the authenticated route (`data-showcase-authenticated-plan.md`, Task 1).
+**Dependencies:** E1; the S4.3 health check, whose scheduled and PR runs are a fast-follow outside
+the MVP gate, needs E2's lookup through the authenticated route and its credential
+(`data-showcase-authenticated-plan.md`, Tasks 1 and 4).
 
 #### S4.1 — Showcase guide and review roles
 
@@ -868,20 +872,29 @@ through the authenticated route (`data-showcase-authenticated-plan.md`, Task 1).
 #### S4.2 — Preview procedure
 
 - **Implement:** document and support preview of a branch: local `pnpm start` (Vite only;
-  `pnpm run start:server` to preview BFF mode) and staging, both
-  resolving production identifiers in read-only content-preview mode per the identifier policy,
-  with `status: 'hidden'` entries viewable in non-production builds only. Document the separate
-  environment-local synthetic fixture for functional request testing. Use PR preview deployments
-  if the team adds them; none were found in `.github/workflows`.
-- **Acceptance/tests:** a reviewer can see a pending showcase with real live cards before merge,
-  authenticated DUOS handoffs are disabled in production-data previews, and a hidden entry is not
-  routable in a production build. Synthetic integration fixtures never enter production bundles.
-- **Dependencies/PR boundary:** S2.2 public proxy and legacy CSP/CORS configuration + S3.1.
+  `pnpm run start:bff` to preview BFF mode), with `status: 'hidden'` entries viewable in
+  non-production builds only. Outside production a registry entry shows its layout only: no lookup,
+  no dataset shelves or hero counts, and its DUOS handoffs as text
+  ([`data-showcase-authenticated-plan.md`](data-showcase-authenticated-plan.md), Task 2). A new
+  showcase merges `hidden`; a manual S4.3 run on `develop` then checks its identifiers in
+  production, and a one-line PR sets it `live`. No one runs a PR's code with a production
+  credential. Document the separate environment-local synthetic fixture for functional request
+  testing. Use PR preview deployments if the team adds them; none were found in
+  `.github/workflows`.
+- **Acceptance/tests:** a reviewer can see a pending showcase's layout before merge, no preview
+  outside production makes a lookup or opens a DUOS handoff for a registry entry, and a hidden
+  entry is not routable in a production build. Synthetic integration fixtures never enter
+  production bundles.
+- **Dependencies/PR boundary:** S3.1, the authenticated client and the health-check credential
+  (`data-showcase-authenticated-plan.md`, Tasks 2 and 4).
 
-#### S4.3 — Scheduled identifier and link health check (fast-follow, not in the MVP gate)
+#### S4.3 — Scheduled identifier and link health check (scheduled and PR runs are a fast-follow; the manual run gates go-live)
 
-This story ships after R1. Until then, owners check their showcase pages after each change; the
-page already hides unavailable records at runtime, so nothing broken is shown to visitors.
+The scheduled and PR runs are a fast-follow after R1; the page already hides unavailable records at
+runtime, so nothing broken is shown to visitors. The manual run on `develop` is not deferred: it
+checks a new showcase's identifiers before the PR that sets it `live` (S4.2), so it gates R1. A PR
+that changes the identifiers of a showcase that is already `live` gets the same manual run right
+after it merges.
 
 - **Implement:** a scheduled job (GitHub Action or equivalent) resolves every configured identifier
   and pin against the production lookup and checks configured external links, then reports
@@ -899,8 +912,8 @@ page already hides unavailable records at runtime, so nothing broken is shown to
   report; a broken link is reported separately. Transient failures retry before alerting; the job
   never blocks the page, which already hides ineligible records at runtime. A run without a token
   checks links only and says so; a 401 or 403 stops the dataset checks and fails the run.
-- **Dependencies/PR boundary:** S1.2, and E2's lookup through the authenticated route
-  (`data-showcase-authenticated-plan.md`, Task 1).
+- **Dependencies/PR boundary:** S1.2, and E2's lookup through the authenticated route and its
+  credential (`data-showcase-authenticated-plan.md`, Tasks 1 and 4).
 
 ### E5 — Flagship, partner pilot and measured launch (MVP)
 
@@ -916,8 +929,8 @@ Content inventory and analytics design start in parallel with R0.
   illustrative studies, counts, fees or citations. Remove the illustrative-data footer only once
   illustrative content is absent. Product/content owners approve real fields in the PR.
 - **Acceptance/tests:** both showcases have meaningful dataset and compute content; missing-source
-  sections remain off; every configured identifier resolves in the production lookup; no mock data
-  reaches production.
+  sections remain off; a manual S4.3 run on `develop` resolves every configured identifier in the
+  production lookup before the PR that sets the showcase `live`; no mock data reaches production.
 - **Dependencies/PR boundary:** E1–E4; one PR per showcase.
 
 #### S5.2 — Showcase event context and baseline metrics
@@ -939,16 +952,16 @@ Content inventory and analytics design start in parallel with R0.
   public/private metadata adversarial checks against the lookup. Document the rollout flag,
   alerting, content ownership and support handling for broken links or ineligible datasets.
   Measure page/lookup sizes and performance against an agreed pilot load budget.
-- **Rollout:** deploy the consent lookup, then duos-ui with entries `hidden`, and verify them in
-  staging (read-only live cards via the production lookup); qualify request flows separately with
-  environment-local synthetic records. After content approval, a PR flips `status` to
-  `live` while the S3.1 rollout flag is off; enabling the flag is the public launch, verified in
+- **Rollout:** deploy the consent lookup, then duos-ui with entries `hidden`, and check their
+  layout in staging and their identifiers with a manual S4.3 run on `develop`; qualify request
+  flows separately with environment-local synthetic records. After content approval and a passing
+  run, a PR flips `status` to `live` while the S3.1 rollout flag is off; enabling the flag is the public launch, verified in
   production immediately. Roll back by reverting the PR
   (hotfix if urgent) or disabling the rollout flag; users return to existing entry points. A revert
   must retain accumulated retirement tombstones and pass the historical key guard; rebuilding prior
   content does not authorize redeployment of an artifact that restores a retired key.
 - **Acceptance/tests:** a named product owner accepts the pilot and its approved scope; both
-  anonymous routes pass in staging and production with mocks off. A rollback drill restores the old
+  routes pass in production with mocks off, and show their layout in staging. A rollback drill restores the old
   entry experience. Record PR-open-to-production lead time.
 - **Follow-up:** prepare a Jira-ready retirement story under E10/S10.4; creating external Jira tickets
   or changing library tiles is not part of this documentation task.
@@ -1110,7 +1123,8 @@ Suggested implementation increments within MVP:
 1. Agree contracts, identifier policy and data visibility; land the config type and CI guard.
 2. Land the public lookup with tests; land the template plus one synthetic dataset section.
 3. Complete the six section families against fixtures, then against the real lookup.
-4. Write the guide and preview procedure. The S4.3 health check follows launch.
+4. Write the guide and preview procedure. The scheduled S4.3 health check follows launch; its manual
+   run is a go-live step.
 5. Add flagship and pilot partner as hidden entries, qualify, approve and go live.
 6. Add the second partner by guide only, then start partner waves.
 
@@ -1131,7 +1145,7 @@ of the listed implementation story, not as a prerequisite to saving this plannin
 | Artifact interpretation and earlier criteria | **Decided in S1.1:** source precedence and recovered criteria in the [contracts record](data-showcase-contracts.md) | Product/design | Recorded |
 | Artifact-only fields and interactions | **Decided in S1.1:** participants, not samples; Story 29 item fields only. Metric windows stay with their section stories | Product/catalog/design | Recorded; section stories |
 | Release-date source | **Decided in S1.1:** the NewStudyDigest “new in DUOS” dates (`dac_approval_date`, or `create_date` for open/external), no window; “New in DUOS” badge for 30 days | Product/catalog | Recorded |
-| Dataset identifiers across environments | **Approved in S1.1:** production identifiers for production/content previews; disable authenticated DUOS handoffs in production-data previews; functional tests use environment-local synthetic records and destinations | Frontend/backend/AppSec | S2.2/S3.2/S4.2 |
+| Dataset identifiers across environments | **Approved in S1.1, revised in DT-4567:** configs list production identifiers and only production looks them up; previews outside production show layout only; functional tests use environment-local synthetic records and destinations | Frontend/backend/AppSec | S2.2/S3.2/S4.2 |
 | Public-bundle exposure | Merge only public-safe content; `hidden` is not a privacy control | Product/content | S4.1 and every showcase PR |
 | Review roles | CODEOWNERS or named reviewers for showcase paths; program owner approves copy in the PR | Product/frontend lead | S4.1 |
 | Workshop enrollment | Prefer provider links; native multi-session signup requires a separate provider enrollment contract | Program/frontend/backend | S7.4 |
@@ -1179,10 +1193,10 @@ synthetic fixtures in tests; real showcase content lives only in `src/showcases/
 | Public data exposure | JSON key set equals the allowlist; planted sensitive values never appear in any response; private, hard-deleted, unapproved controlled and null-visibility records return no metadata and never affect rankings; unavailable results do not distinguish private from nonexistent IDs |
 | Computed shelves | Rankings, scope, pins and exclusions resolve correctly with a fixed clock, including `archive-soonest`; popularity thresholds hold and no request counts or volume trends are returned |
 | Live metadata | Catalog rename/DAC/access/visibility/deletion changes appear without a release; no stale public eligibility |
-| Identifier health (fast-follow, S4.3; not an R1 gate) | Scheduled check reports unavailable identifiers without existence/privacy diagnoses, plus broken links to owners |
+| Identifier health (S4.3; the scheduled and PR runs are a fast-follow, not an R1 gate) | A manual run resolves every new showcase's identifiers before it goes live; the scheduled check reports unavailable identifiers without existence/privacy diagnoses, plus broken links to owners |
 | Visibility gating | `hidden` entries are not routable in production; flipping to `live` and reverting both work |
 | Time-bounded content | Items appear and expire on schedule with a fixed clock |
-| Routing | `/data`, partner key, unknown/hidden 404, login return-to; BFF same-origin public proxy with no forwarded credentials/session dependency and enforced CSP, legacy direct lookup with CSP/CORS/preflight; production-data previews block authenticated DUOS handoffs; environment-local synthetic request flows pass and alias collisions cannot cross environments |
+| Routing | `/data`, partner key, unknown/hidden 404, sign-in that returns to the showcase; the lookup through the authenticated `/api/showcase/datasets` as the signed-in user; previews outside production make no lookup and open no DUOS handoff for a registry entry; environment-local synthetic request flows pass and alias collisions cannot cross environments |
 | Subscription synchronization (E7) | Deployment-authorized manifest activation, active-key/topic validation, freshness failure, rollback, retirement and queued-send suppression; editorial/computed membership independent of display limits; unsubscribe survives outages |
 | Accessibility | Keyboard-only page; inactive carousel links excluded; semantic headings; sticky-header anchor offset; accessible tooltips; reduced-motion shelf scrolling; WCAG AA contrast in supported themes; no page overflow at mobile widths/zoom |
 | Performance/failure | Maximum supported config, lookup query count and size, asset budget, failed lookup/analytics and no mock fallback; exact-limit/over-limit requests for every input bound, 413 at Consent and proxy, 400 before DAO calls, capped pagination, and 429 with `Retry-After` at both Consent and the proxy, including direct calls with the authenticated limiter disabled |
@@ -1230,7 +1244,7 @@ This document covers both repositories, records the code-defined content decisio
 DT-3904 stories and 23 sections, and reconciles the reviewed artifact with remaining source gaps
 and explicit scope decisions. It does not create Jira tickets or implement a showcase.
 
-The MVP implementation is complete only when E1–E5 acceptance checks (except fast-follow S4.3) pass
+The MVP implementation is complete only when E1–E5 acceptance checks (except the scheduled and PR runs of S4.3) pass
 with mocks off, the agreed
 MVP scope and factual content are approved, the flagship and pilot partner are live in production,
 and the second partner shipped through a config-only PR by someone using only the guide. Later
