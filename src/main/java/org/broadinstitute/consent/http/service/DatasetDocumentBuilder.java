@@ -71,6 +71,7 @@ public class DatasetDocumentBuilder implements ConsentLogger {
         assetDataUse);
   }
 
+  // Takes DAOs attached to the caller's handle: onDemand DAOs cannot join its transaction.
   private DatasetDocumentBuilder(
       DacDAO dacDAO,
       DACAutomationRuleDAO dacAutomationRuleDAO,

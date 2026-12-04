@@ -322,6 +322,7 @@ public class TranslationUtil implements ConsentLogger {
               .map(String::trim)
               .toArray(String[]::new);
       return ontologyDAO.findTermDocumentsByLowerCaseIds(lowerCaseIds).stream()
+          .filter(Objects::nonNull)
           .map(document -> gson.fromJson(document, OntologyTerm.class))
           .toList();
     }

@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -176,6 +177,78 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
             .formatted(datasetId));
 
     assertEquals(1, jdbi.withHandle(h -> builder.buildDocuments(h, List.of(datasetId))).size());
+  }
+
+  private void indexTerm(String id, String label, String document) {
+    jdbi.useHandle(
+        handle ->
+            handle
+                .createUpdate(
+                    """
+                    INSERT INTO ontology_index
+                        (id, version, ontology, label, usable, json_document, create_user_id)
+                    VALUES (:id, '1', 'DOID', :label, true, CAST(:document AS jsonb), :userId)
+                    """)
+                .bind("id", id)
+                .bind("label", label)
+                .bind("document", document)
+                .bind("userId", user.getUserId())
+                .execute());
+  }
+
+  private void restrictToDiseases(String diseaseRestrictionsJson) {
+    executeSql(
+        "UPDATE dataset SET data_use = '{\"diseaseRestrictions\": %s}' WHERE dataset_id = %d"
+            .formatted(diseaseRestrictionsJson, datasetId));
+  }
+
+  private String dataUseJson() {
+    DatasetTerm term = jdbi.withHandle(h -> builder.buildDocuments(h, List.of(datasetId))).get(0);
+    return GsonUtil.getInstance().toJson(term.getDataUse());
+  }
+
+  @Test
+  void labelsTheOtherDiseasesWhereTheElasticsearchPathDropsANullOne() throws Exception {
+    indexTerm("doid_4", "test disease", "{\"id\": \"DOID_4\", \"label\": \"test disease\"}");
+    restrictToDiseases("[null, \"DOID_4\"]");
+    List<DatasetTerm> sent = new ArrayList<>();
+    new ElasticSearchService(
+        jdbi,
+        mock(DatasetServiceDAO.class),
+        mock(RestClient.class),
+        mock(ElasticSearchConfiguration.class),
+        ontologyService,
+        assetDataUse) {
+      @Override
+      public Response indexDatasetTerms(List<DatasetTerm> datasets) {
+        sent.addAll(datasets);
+        return Response.ok().build();
+      }
+    }.indexDatasets(List.of(datasetId));
+
+    assertFalse(GsonUtil.getInstance().toJson(sent.get(0).getDataUse()).contains("test disease"));
+    assertTrue(dataUseJson().contains("test disease"));
+  }
+
+  @Test
+  void leavesATermWithoutADocumentUnlabelled() {
+    indexTerm("doid_4", "test disease", "{\"id\": \"DOID_4\", \"label\": \"test disease\"}");
+    indexTerm("doid_5", "no document", null);
+    restrictToDiseases("[\"DOID_4\", \"DOID_5\"]");
+
+    String dataUse = dataUseJson();
+
+    assertTrue(dataUse.contains("test disease"));
+    assertFalse(dataUse.contains("no document"));
+  }
+
+  @Test
+  void labelsDiseasesInTermIdOrder() {
+    indexTerm("doid_9", "label nine", "{\"id\": \"DOID_9\", \"label\": \"label nine\"}");
+    indexTerm("doid_10", "label ten", "{\"id\": \"DOID_10\", \"label\": \"label ten\"}");
+    restrictToDiseases("[\"DOID_9\", \"DOID_10\"]");
+
+    assertTrue(dataUseJson().contains("label ten, label nine"));
   }
 
   @Test
