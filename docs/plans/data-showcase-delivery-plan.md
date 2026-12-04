@@ -791,9 +791,9 @@ workflows. **Owner:** duos-ui lead with consent reviewer. **Source:** 3–5, 8, 
   excluding masthead/hero. Account for the sticky header when scrolling to headings. Turn the
   mockup's inert search button and placeholder links into real keyboard-operable destinations.
 - **Frontend/backend:** search, dataset detail and requests are signed-in pages (`AppRoutes.tsx`
-  wraps them in `Authenticated`), so each handoff from the public page runs: visitor clicks, signs
-  in if needed, lands on the intended destination. Label these actions as requiring sign-in, and
-  preserve the intended search/dataset destination through the existing authentication flow.
+  wraps them in `Authenticated`). The showcase is behind sign-in too
+  (`data-showcase-authenticated-plan.md`, Task 2), so a handoff is a plain link with no sign-in
+  label; preserve the intended search/dataset destination through the existing authentication flow.
   Dataset request actions enter the current DAR path; show the existing login/eligibility
   requirements accurately. Enforce the environment binding in section 3: a preview outside production
   opens no handoff for a registry entry. No new approval behavior and no anonymous
