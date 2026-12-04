@@ -131,6 +131,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
   @Mock private TranslationUtil translationUtil;
 
+  private DatasetDocumentBuilder documentBuilder;
+
   @BeforeEach
   void initService() {
     when(jdbi.onDemand(DacDAO.class)).thenReturn(dacDAO);
@@ -148,6 +150,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
             ontologyService,
             new AssetDataUse(translationUtil));
     service.setIndexKey("_index");
+    documentBuilder =
+        new DatasetDocumentBuilder(jdbi, ontologyService, new AssetDataUse(translationUtil));
   }
 
   /** An indexed dataset with its study and creator stubbed, ready to send to the index. */
@@ -286,7 +290,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
   /** Mirrors indexDatasetList: rules resolved once, then applied to the dataset. */
   private DatasetTerm toDatasetTerm(Dataset dataset) {
-    return service.toDatasetTerm(dataset, service.resolveEnabledRulesByDacId().orElse(null));
+    return documentBuilder.toDatasetTerm(
+        dataset, documentBuilder.resolveEnabledRulesByDacId().orElse(null));
   }
 
   /** Private container record to consolidate dataset and associated object creation */
@@ -435,8 +440,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
                         Map.of("workspaceId", "client-id", "duosIdentifier", "DUOS-W-000001"))),
             PropertyType.Json));
 
-    StudyTerm term =
-        new DatasetDocumentBuilder(jdbi, new AssetDataUse(translationUtil)).toStudyTerm(study);
+    StudyTerm term = documentBuilder.toStudyTerm(study);
 
     List<?> workspaces = (List<?>) term.getAssets().get("workspaces");
     assertEquals("DUOS-W-000012", ((Map<?, ?>) workspaces.get(0)).get("duosIdentifier"));
@@ -460,8 +464,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
                         Map.of("modelId", 4))),
             PropertyType.Json));
 
-    StudyTerm term =
-        new DatasetDocumentBuilder(jdbi, new AssetDataUse(translationUtil)).toStudyTerm(study);
+    StudyTerm term = documentBuilder.toStudyTerm(study);
 
     List<?> models = (List<?>) term.getAssets().get("models");
     Map<?, ?> withDataUse = (Map<?, ?>) models.get(0);
