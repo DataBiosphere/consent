@@ -101,7 +101,8 @@ future requirements such as fine-grained access control.
 - Two endpoints send that JSON to ES without change.
 - Those two endpoints authenticate the caller. They do no authorization, and they add no
   visibility filter.
-- The server builds its own search queries in one place only: `DashboardSearchService`. Other
+- The server builds its own search queries in one place only:
+  `ElasticSearchDashboardSearchService`, the implementation of `DashboardSearchService`. Other
   server code also sends requests to ES:
   - `ElasticSearchService` sends `_delete_by_query` for a removal and `_validate/query` before a
     v1 search.
@@ -139,7 +140,7 @@ today.
 | --- | --- | --- |
 | `POST /api/dataset/search/index` (v1) | duos-ui, 4 call sites | Sends the client query to `_validate/query`, then to `_search`. Returns the list of `_source` documents. |
 | `POST /api/dataset/search/index/v2` | duos-ui Data Library, Submissions page, Study page | Sends the client query to `_search`. Returns the raw ES response, with `hits` and `aggregations`. |
-| `DashboardSearchService` | Researcher, DAC, and Signing Official dashboards | Builds aggregation queries on the server. Returns counts. |
+| `ElasticSearchDashboardSearchService` | Researcher, DAC, and Signing Official dashboards | Builds aggregation queries on the server. Returns counts. |
 | `ElasticSearchCapabilityResource` | Admin only | Probes the security functions of the cluster. The `/capabilities` operations create and delete API keys and roles in the cluster. `GET /license` and `POST /license/trial` read the license and start a trial. Not a search path. The four operations and their OpenAPI files are part of the removal. |
 | `ElasticSearchHealthCheck` | `/status` | Reads the cluster health. A failure sets `degraded`, not `ok=false`. |
 
@@ -197,7 +198,7 @@ not use it as that limit.
 
 `terms`, `composite` (without `after`), `top_hits`, `cardinality`, `value_count`, `sum`, and `filter`.
 
-**Shapes that the server builds (`DashboardSearchService`)**
+**Shapes that the server builds (`ElasticSearchDashboardSearchService`)**
 
 `match_all`, `match_none`, a `global` aggregation, and `track_total_hits`. These are not in the
 duos-ui set, but the replacement of the dashboard counts must supply the same results.
@@ -806,8 +807,8 @@ different assets.
 
 **A known difference: the data custodian email.**
 
-- `DatasetSubmissions.tsx` and `DashboardSearchService` send `term` on `study.dataCustodianEmail`,
-  without `.keyword`. This clause is one of three ownership clauses.
+- `DatasetSubmissions.tsx` and `ElasticSearchDashboardSearchService` send `term` on
+  `study.dataCustodianEmail`, without `.keyword`. This clause is one of three ownership clauses.
 - The field holds a list of email addresses. Under dynamic mapping, the field without `.keyword`
   is analyzed text, and the ES standard analyzer divides an email address into tokens.
 - A reviewer found that this clause thus never matches a full email address today. The author read
@@ -1104,7 +1105,7 @@ The contract gives no access for these items. Each is deferred until product app
 | Rule set | Where | Who sees a study that is not public |
 | --- | --- | --- |
 | Access contract | `DatasetService`, for the dataset endpoints | Admin, dataset creator, study creator, custodian |
-| Role rule | duos-ui `isRestrictedToPublicVisibility`, and `DashboardSearchService` on the server | Chairperson, Data Submitter, Admin, Signing Official |
+| Role rule | duos-ui `isRestrictedToPublicVisibility`, and `UserRoles.UNRESTRICTED_VISIBILITY_ROLES` on the server | Chairperson, Data Submitter, Admin, Signing Official |
 | None | Study page, Dataset page, DAC pages, DAR review (ES queries) | Each user who signs in |
 | Role and institution | Signing Official dashboard | The endpoint permits only the Signing Official role. It returns counts only, for the institution of the user. |
 
@@ -1151,7 +1152,8 @@ This list applies to each option.
 
 - `ElasticSearchService`: the client calls go. The document builder stays under storage B. Under
   storage A or storage C, SQL replaces it.
-- `DashboardSearchService`: the three dashboard queries become SQL.
+- `ElasticSearchDashboardSearchService`: a PostgreSQL implementation of `DashboardSearchService`
+  replaces it, and the `dashboardSearch.provider` switch selects it.
 - `ElasticSearchCapabilityService` (1989 lines), its resource, its models, and its OpenAPI paths.
 - `ElasticSearchHealthCheck`, and the `elastic-search` entry in `StatusResource`.
 - `ElasticSearchSupport`, `ElasticSearchConfiguration`, and the Guice providers in `ConsentModule`.

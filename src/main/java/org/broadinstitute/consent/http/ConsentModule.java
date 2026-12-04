@@ -21,6 +21,7 @@ import org.broadinstitute.consent.http.authentication.DuosUserAuthenticator;
 import org.broadinstitute.consent.http.authentication.OAuthAuthenticator;
 import org.broadinstitute.consent.http.cloudstore.GCSService;
 import org.broadinstitute.consent.http.configurations.ConsentConfiguration;
+import org.broadinstitute.consent.http.configurations.DashboardSearchConfiguration;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.configurations.MailConfiguration;
 import org.broadinstitute.consent.http.configurations.OidcConfiguration;
@@ -70,6 +71,7 @@ import org.broadinstitute.consent.http.service.DataAccessRequestService;
 import org.broadinstitute.consent.http.service.DatasetRegistrationService;
 import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.ElasticSearchCapabilityService;
+import org.broadinstitute.consent.http.service.ElasticSearchDashboardSearchService;
 import org.broadinstitute.consent.http.service.ElasticSearchService;
 import org.broadinstitute.consent.http.service.ElectionService;
 import org.broadinstitute.consent.http.service.EmailService;
@@ -89,6 +91,7 @@ import org.broadinstitute.consent.http.service.StudyCommentService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
+import org.broadinstitute.consent.http.service.VisibleDatasetService;
 import org.broadinstitute.consent.http.service.VoteService;
 import org.broadinstitute.consent.http.service.dao.AssetCatalogServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DaaServiceDAO;
@@ -516,7 +519,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private DashboardSearchService providesDashboardSearchService(
       ElasticSearchService elasticSearchService) {
-    return new DashboardSearchService(elasticSearchService);
+    DashboardSearchConfiguration.Provider provider =
+        config.getDashboardSearchConfiguration().getProvider();
+    logInfo("Dashboard search provider: " + provider);
+    return switch (provider) {
+      case ELASTICSEARCH -> new ElasticSearchDashboardSearchService(elasticSearchService);
+    };
   }
 
   @Provides
@@ -536,6 +544,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private AssetCatalogServiceDAO providesAssetCatalogServiceDAO(Jdbi jdbi) {
     return new AssetCatalogServiceDAO(jdbi);
+  }
+
+  @Provides
+  @Singleton
+  private VisibleDatasetService providesVisibleDatasetService(Jdbi jdbi) {
+    return new VisibleDatasetService(jdbi);
   }
 
   @Provides

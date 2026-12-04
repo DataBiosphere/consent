@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.enumeration;
 
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import org.broadinstitute.consent.http.models.UserRole;
@@ -22,6 +23,14 @@ public enum UserRoles {
           ALUMNI, ADMIN, RESEARCHER, SIGNINGOFFICIAL, DATASUBMITTER, ITDIRECTOR, SERVICE_ACCOUNT);
   private static final Set<UserRoles> SO_AUTHORIZED_ROLES_TO_ADJUST =
       Set.of(ITDIRECTOR, SIGNINGOFFICIAL, DATASUBMITTER);
+
+  /**
+   * Roles that see every study in the Data Library, public or not. A Researcher sees only public
+   * studies there. The dashboard counts and the datasets a DAR may name follow the same list.
+   */
+  public static final List<UserRoles> UNRESTRICTED_VISIBILITY_ROLES =
+      List.of(CHAIRPERSON, DATASUBMITTER, ADMIN, SIGNINGOFFICIAL);
+
   private final String roleName;
   private final Integer roleId;
 
