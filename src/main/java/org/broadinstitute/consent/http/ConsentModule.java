@@ -91,6 +91,7 @@ import org.broadinstitute.consent.http.service.StudyCommentService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
+import org.broadinstitute.consent.http.service.VisibleDatasetService;
 import org.broadinstitute.consent.http.service.VoteService;
 import org.broadinstitute.consent.http.service.dao.AssetCatalogServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DaaServiceDAO;
@@ -543,6 +544,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private AssetCatalogServiceDAO providesAssetCatalogServiceDAO(Jdbi jdbi) {
     return new AssetCatalogServiceDAO(jdbi);
+  }
+
+  @Provides
+  @Singleton
+  private VisibleDatasetService providesVisibleDatasetService(Jdbi jdbi) {
+    return new VisibleDatasetService(jdbi);
   }
 
   @Provides
