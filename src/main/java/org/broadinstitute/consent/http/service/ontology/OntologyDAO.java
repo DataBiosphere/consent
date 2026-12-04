@@ -86,6 +86,16 @@ public interface OntologyDAO extends Transactional<OntologyDAO> {
           """)
   List<OntologyReconciliationResult> findReferencedTermsMissingFromIndex();
 
+  /** The terms whose id or OBO id is one of the lower-case ids; leaves the handle open. */
+  @SqlQuery(
+      """
+      SELECT json_document
+      FROM ontology_index
+      WHERE LOWER(id) = ANY (:ids)
+         OR LOWER(obo_id) = ANY (:ids)
+      """)
+  List<String> findTermDocumentsByLowerCaseIds(@Bind("ids") String[] lowerCaseIds);
+
   @Json
   default StreamingOutput findByTermIds(@Bind("ids") String[] ids) {
     String query =
