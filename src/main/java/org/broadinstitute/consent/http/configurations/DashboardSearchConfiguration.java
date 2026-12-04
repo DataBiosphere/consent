@@ -6,7 +6,9 @@ import jakarta.validation.constraints.NotNull;
 public class DashboardSearchConfiguration {
 
   public enum Provider {
-    ELASTICSEARCH
+    ELASTICSEARCH,
+    /** The Researcher dashboard counts in PostgreSQL; the DAC and Signing Official ones in ES. */
+    POSTGRESQL
   }
 
   @NotNull private Provider provider = Provider.ELASTICSEARCH;

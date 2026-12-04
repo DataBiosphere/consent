@@ -1,7 +1,6 @@
 package org.broadinstitute.consent.http.service;
 
 import java.util.List;
-import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.DashboardSummary.DataLibrary;
 import org.broadinstitute.consent.http.models.DashboardSummary.InstitutionLibrary;
 import org.broadinstitute.consent.http.models.User;
@@ -12,11 +11,7 @@ import org.broadinstitute.consent.http.models.User;
  */
 public interface DashboardSearchService {
 
-  default DataLibrary getDataLibraryCounts(User user) {
-    return getDataLibraryCounts(!user.hasAnyUserRole(UserRoles.UNRESTRICTED_VISIBILITY_ROLES));
-  }
-
-  DataLibrary getDataLibraryCounts(boolean restrictToPublicVisibility);
+  DataLibrary getDataLibraryCounts(User user);
 
   /** Sums the nine tabs shown by My Data Submissions for records owned or managed by the user. */
   long getDataSubmissionCount(User user);
