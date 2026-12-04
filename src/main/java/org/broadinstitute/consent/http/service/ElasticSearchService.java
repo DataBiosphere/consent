@@ -1,9 +1,5 @@
 package org.broadinstitute.consent.http.service;
 
-import static org.broadinstitute.consent.http.models.StudyPatch.EXTERNAL_IDENTIFIER;
-import static org.broadinstitute.consent.http.models.StudyPatch.EXTERNAL_IDENTIFIER_TYPE;
-import static org.broadinstitute.consent.http.models.dataset_registration_v1.builder.DatasetRegistrationSchemaV1Builder.data;
-
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -35,7 +31,6 @@ import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration
 import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
 import org.broadinstitute.consent.http.db.DacDAO;
 import org.broadinstitute.consent.http.db.DatasetDAO;
-import org.broadinstitute.consent.http.db.InstitutionDAO;
 import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
@@ -43,21 +38,13 @@ import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetProperty;
-import org.broadinstitute.consent.http.models.Institution;
 import org.broadinstitute.consent.http.models.Study;
-import org.broadinstitute.consent.http.models.StudyAssetIdentifiers;
-import org.broadinstitute.consent.http.models.StudyAssets;
-import org.broadinstitute.consent.http.models.StudyProperty;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.datause.DataUsePrimaryClassifier;
-import org.broadinstitute.consent.http.models.elastic_search.DacTerm;
 import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.broadinstitute.consent.http.models.elastic_search.ElasticSearchHits;
 import org.broadinstitute.consent.http.models.elastic_search.ElasticSearchInfo;
 import org.broadinstitute.consent.http.models.elastic_search.ElasticSearchVersion;
-import org.broadinstitute.consent.http.models.elastic_search.InstitutionTerm;
-import org.broadinstitute.consent.http.models.elastic_search.StudyTerm;
-import org.broadinstitute.consent.http.models.elastic_search.UserTerm;
 import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
 import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
 import org.broadinstitute.consent.http.rules.DACRuleAssignment;
@@ -78,9 +65,7 @@ public class ElasticSearchService implements ConsentLogger {
   private final DACAutomationRuleDAO dacAutomationRuleDAO;
   private final UserDAO userDAO;
   private final OntologyService ontologyService;
-  private final InstitutionDAO institutionDAO;
-  private final StudyAssets studyAssets = new StudyAssets();
-  private final AssetDataUse assetDataUse;
+  private final DatasetDocumentBuilder documentBuilder;
   private final DatasetDAO datasetDAO;
   private final DatasetServiceDAO datasetServiceDAO;
   private final StudyDAO studyDAO;
@@ -101,11 +86,10 @@ public class ElasticSearchService implements ConsentLogger {
     this.dacAutomationRuleDAO = jdbi.onDemand(DACAutomationRuleDAO.class);
     this.userDAO = jdbi.onDemand(UserDAO.class);
     this.ontologyService = ontologyService;
-    this.institutionDAO = jdbi.onDemand(InstitutionDAO.class);
     this.datasetDAO = jdbi.onDemand(DatasetDAO.class);
     this.datasetServiceDAO = datasetServiceDAO;
     this.studyDAO = jdbi.onDemand(StudyDAO.class);
-    this.assetDataUse = assetDataUse;
+    this.documentBuilder = new DatasetDocumentBuilder(jdbi, assetDataUse);
   }
 
   private static final int MAX_RESULT_WINDOW = 10000;
@@ -395,96 +379,6 @@ public class ElasticSearchService implements ConsentLogger {
     return response.getEntity().getContent();
   }
 
-  public StudyTerm toStudyTerm(Study study) {
-    if (Objects.isNull(study)) {
-      return null;
-    }
-
-    StudyTerm term = new StudyTerm();
-
-    term.setDescription(study.getDescription());
-    term.setStudyName(study.getName());
-    term.setStudyId(study.getStudyId());
-    term.setDataTypes(study.getDataTypes());
-    term.setPiName(study.getPiName());
-    term.setPublicVisibility(study.getPublicVisibility());
-
-    findStudyProperty(study.getProperties(), "throughBioId")
-        .ifPresent(prop -> term.setThroughBioId(prop.getValue().toString()));
-
-    findStudyProperty(study.getProperties(), "dbGaPPhsID")
-        .ifPresent(prop -> term.setPhsId(prop.getValue().toString()));
-
-    findStudyProperty(study.getProperties(), "phenotypeIndication")
-        .ifPresent(prop -> term.setPhenotype(prop.getValue().toString()));
-
-    findStudyProperty(study.getProperties(), "species")
-        .ifPresent(prop -> term.setSpecies(prop.getValue().toString()));
-
-    findStudyProperty(study.getProperties(), "dataCustodianEmail")
-        .ifPresent(
-            prop -> {
-              JsonArray jsonArray = (JsonArray) prop.getValue();
-              List<String> dataCustodianEmail = new ArrayList<>();
-              jsonArray.forEach(email -> dataCustodianEmail.add(email.getAsString()));
-              term.setDataCustodianEmail(dataCustodianEmail);
-            });
-
-    if (Objects.nonNull(study.getCreateUserId())) {
-      term.setDataSubmitterId(study.getCreateUserId());
-      User user = userDAO.findUserById(study.getCreateUserId());
-      if (Objects.nonNull(user)) {
-        study.setCreateUserEmail(user.getEmail());
-      }
-    }
-
-    if (Objects.nonNull(study.getCreateUserEmail())) {
-      term.setDataSubmitterEmail(study.getCreateUserEmail());
-    }
-
-    // Every promoted list plus the unpromoted legacy keys, as before the promotion, with each
-    // model, workspace and biospecimen's identifier added, and each model and workspace's data use
-    // summary. The raw dataUse stays, so that a client can send an entry back unchanged.
-    Map<String, Object> studyAssetsMap =
-        StudyAssetIdentifiers.decorate(
-            assetDataUse.withSummaries(studyAssets.assemble(study.getProperties())));
-    if (!studyAssetsMap.isEmpty()) {
-      term.setAssets(studyAssetsMap);
-    }
-    findStudyProperty(study.getProperties(), data)
-        .ifPresent(prop -> term.setData(buildMapFromPropertyValue(prop.getValue())));
-    findStudyProperty(study.getProperties(), EXTERNAL_IDENTIFIER)
-        .ifPresent(prop -> term.setExternalIdentifier(prop.getValue().toString()));
-    findStudyProperty(study.getProperties(), EXTERNAL_IDENTIFIER_TYPE)
-        .ifPresent(prop -> term.setExternalIdentifierType(prop.getValue().toString()));
-    return term;
-  }
-
-  public UserTerm toUserTerm(User user) {
-    if (Objects.isNull(user)) {
-      return null;
-    }
-    InstitutionTerm institution =
-        (Objects.nonNull(user.getInstitutionId()))
-            ? toInstitutionTerm(institutionDAO.findInstitutionById(user.getInstitutionId()))
-            : null;
-    return new UserTerm(user.getUserId(), user.getDisplayName(), institution);
-  }
-
-  public DacTerm toDacTerm(Dac dac) {
-    if (Objects.isNull(dac)) {
-      return null;
-    }
-    return new DacTerm(dac.getDacId(), dac.getName(), dac.getEmail());
-  }
-
-  public InstitutionTerm toInstitutionTerm(Institution institution) {
-    if (Objects.isNull(institution)) {
-      return null;
-    }
-    return new InstitutionTerm(institution.getId(), institution.getName());
-  }
-
   public Reindex indexStudy(Integer studyId) {
     return indexStudy(studyId, Set.of());
   }
@@ -696,18 +590,18 @@ public class ElasticSearchService implements ConsentLogger {
               User user = userDAO.findUserById(dataset.getCreateUserId());
               term.setCreateUserId(dataset.getCreateUserId());
               term.setCreateUserDisplayName(user.getDisplayName());
-              term.setSubmitter(toUserTerm(user));
+              term.setSubmitter(documentBuilder.toUserTerm(user));
             });
     Optional.ofNullable(dataset.getUpdateUserId())
         .map(userDAO::findUserById)
-        .map(this::toUserTerm)
+        .map(documentBuilder::toUserTerm)
         .ifPresent(term::setUpdateUser);
     term.setDatasetIdentifier(dataset.getDatasetIdentifier());
     term.setDeletable(dataset.getDeletable());
     term.setDatasetName(dataset.getName());
 
     if (Objects.nonNull(dataset.getStudy())) {
-      term.setStudy(toStudyTerm(dataset.getStudy()));
+      term.setStudy(documentBuilder.toStudyTerm(dataset.getStudy()));
     }
 
     Optional.ofNullable(dataset.getDacId())
@@ -718,7 +612,7 @@ public class ElasticSearchService implements ConsentLogger {
               if (Objects.nonNull(dataset.getDacApproval())) {
                 term.setDacApproval(dataset.getDacApproval());
               }
-              term.setDac(toDacTerm(dac));
+              term.setDac(documentBuilder.toDacTerm(dac));
             });
 
     // A dataset with no DAC has no per-request approval step to satisfy and no DAC rule that could
@@ -820,12 +714,6 @@ public class ElasticSearchService implements ConsentLogger {
         : props.stream()
             .filter(p -> p.getPropertyName().equalsIgnoreCase(propertyName))
             .findFirst();
-  }
-
-  Optional<StudyProperty> findStudyProperty(Collection<StudyProperty> props, String key) {
-    return (props == null)
-        ? Optional.empty()
-        : props.stream().filter(p -> p.getKey().equals(key)).findFirst();
   }
 
   public static Map<String, Object> buildMapFromPropertyValue(Object value) {
