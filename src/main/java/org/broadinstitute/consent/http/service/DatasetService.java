@@ -713,10 +713,8 @@ public class DatasetService implements ConsentLogger {
     if (!access.wholeStudy()) {
       // Creating a dataset is a grant on that dataset, so a Member also keeps the ids of their own.
       Set<Integer> shown = new HashSet<>(access.datasetIds());
-      datasetDAO.findDatasetsByIdListWithoutFiles(study.getDatasetIds()).stream()
-          .filter(d -> Objects.equals(d.getStudyId(), study.getStudyId()))
-          .filter(d -> Objects.equals(d.getCreateUserId(), user.getUserId()))
-          .forEach(d -> shown.add(d.getDatasetId()));
+      shown.addAll(
+          datasetDAO.findDatasetIdsByStudyIdAndCreateUserId(study.getStudyId(), user.getUserId()));
       study.getDatasetIds().retainAll(shown);
     }
     // The documents API gives a study's files only to a user canReadStudy admits, so a user this

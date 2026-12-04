@@ -2897,12 +2897,9 @@ class DatasetServiceTest extends AbstractTestHelper {
     User member = userWithRoles(UserRoles.MEMBER);
     when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
     when(datasetDAO.findDatasetIdsByDACUserId(member.getUserId())).thenReturn(List.of(10));
-    when(datasetDAO.findDatasetsByIdListWithoutFiles(any()))
-        .thenReturn(
-            List.of(
-                datasetInStudy(10, 40, 99),
-                datasetInStudy(11, 40, member.getUserId()),
-                datasetInStudy(12, 40, 99)));
+    // 78 is a dataset the Member created that the study no longer lists.
+    when(datasetDAO.findDatasetIdsByStudyIdAndCreateUserId(40, member.getUserId()))
+        .thenReturn(List.of(11, 78));
 
     Study result = datasetService.findStudyForPage(member, study.getStudyId());
 
@@ -2922,7 +2919,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     assertThrows(
         NotFoundException.class, () -> datasetService.findStudyPageDatasets(member, studyId));
     verify(datasetDAO, never()).findDatasetsByIdList(any());
-    verify(datasetDAO, never()).findDatasetsByIdListWithoutFiles(any());
+    verify(datasetDAO, never()).findDatasetIdsByStudyIdAndCreateUserId(any(), any());
   }
 
   @Test

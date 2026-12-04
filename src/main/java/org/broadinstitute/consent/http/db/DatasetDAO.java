@@ -262,6 +262,14 @@ public interface DatasetDAO extends Transactional<DatasetDAO> {
       """)
   List<Integer> findDatasetIdsByDACUserId(@Bind("userId") Integer userId);
 
+  /** The ids of the datasets of a study that a user created. */
+  @SqlQuery(
+      """
+      SELECT dataset_id FROM dataset WHERE study_id = :studyId AND create_user_id = :userId
+      """)
+  List<Integer> findDatasetIdsByStudyIdAndCreateUserId(
+      @Bind("studyId") Integer studyId, @Bind("userId") Integer userId);
+
   @SqlQuery(
       """
           SELECT d.dataset_id
