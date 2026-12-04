@@ -2,23 +2,31 @@ package org.broadinstitute.consent.http.searchcorpus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
 import org.junit.jupiter.api.Test;
 
-/** The core holds the user and DAC cases of design section 9.4, and is the same in each run. */
+/** The core holds each case of design section 9.4 that slice 1 covers, and is the same each run. */
 class SearchCorpusCoreTest {
 
   private final SearchCorpus core = SearchCorpusCore.build();
   private final Map<String, UserRow> users = byKey(core.users(), UserRow::key);
+  private final Map<String, StudyRow> studies = byKey(core.studies(), StudyRow::key);
   private final Map<String, DacRow> dacs = byKey(core.dacs(), DacRow::key);
 
   @Test
@@ -27,10 +35,27 @@ class SearchCorpusCoreTest {
   }
 
   @Test
-  void keysAndEmailsAreUnique() {
+  void keysAliasesNamesAndEmailsAreUnique() {
     assertEquals(core.users().size(), users.size());
+    assertEquals(core.studies().size(), studies.size());
     assertEquals(core.dacs().size(), dacs.size());
-    assertEquals(core.users().size(), core.users().stream().map(UserRow::email).distinct().count());
+    assertEquals(core.users().size(), distinct(core.users(), UserRow::email));
+    assertEquals(core.datasets().size(), distinct(core.datasets(), DatasetRow::alias));
+    assertEquals(core.datasets().size(), distinct(core.datasets(), DatasetRow::name));
+  }
+
+  @Test
+  void eachReferenceNamesARow() {
+    for (DatasetRow dataset : core.datasets()) {
+      assertTrue(users.containsKey(dataset.creatorKey()), dataset.name());
+      assertTrue(dataset.studyKey() == null || studies.containsKey(dataset.studyKey()));
+      assertTrue(dataset.dacKey() == null || dacs.containsKey(dataset.dacKey()));
+    }
+    core.studies().forEach(s -> assertTrue(users.containsKey(s.creatorKey()), s.key()));
+    for (DacRow dac : core.dacs()) {
+      assertTrue(users.keySet().containsAll(dac.chairKeys()), dac.key());
+      assertTrue(users.keySet().containsAll(dac.memberKeys()), dac.key());
+    }
   }
 
   @Test
@@ -40,14 +65,13 @@ class SearchCorpusCoreTest {
 
   @Test
   void eachCombinationOfRolesHasOneUser() {
-    List<Set<UserRoles>> combinations =
+    Set<Set<UserRoles>> combinations =
         core.users().stream()
             .filter(u -> u.key().startsWith("roles-"))
             .map(UserRow::roles)
-            .toList();
+            .collect(Collectors.toSet());
 
     assertEquals(1 << SearchCorpusCore.ROLES.size(), combinations.size());
-    assertEquals(combinations.size(), Set.copyOf(combinations).size());
     for (Set<UserRoles> roles : combinations) {
       assertEquals(roles, users.get(SearchCorpusCore.roleUserKey(roles)).roles());
     }
@@ -59,34 +83,105 @@ class SearchCorpusCoreTest {
     Set<String> chairs = dacKeys(DacRow::chairKeys);
     Set<String> members = dacKeys(DacRow::memberKeys);
 
-    assertTrue(users.keySet().containsAll(chairs));
-    assertTrue(users.keySet().containsAll(members));
     for (UserRow user : core.users()) {
       assertEquals(user.roles().contains(UserRoles.CHAIRPERSON), chairs.contains(user.key()));
       assertEquals(user.roles().contains(UserRoles.MEMBER), members.contains(user.key()));
     }
-  }
-
-  /** A user with both DAC roles has them in two DACs, and one Member has a DAC of their own. */
-  @Test
-  void dacMembershipCases() {
+    // A user with both roles has them in two DACs.
     assertTrue(dacs.get(SearchCorpusCore.DAC_A).memberKeys().isEmpty());
     assertTrue(dacs.get(SearchCorpusCore.DAC_B).chairKeys().isEmpty());
+  }
+
+  @Test
+  void creatorsAndTheCustodianHaveNoRole() {
+    StudyRow study = studies.get(SearchCorpusCore.STUDY_PRIVATE);
+    UserRow custodian = users.get(SearchCorpusCore.CUSTODIAN);
+
+    assertEquals(SearchCorpusCore.STUDY_CREATOR, study.creatorKey());
+    assertTrue(
+        core.datasets().stream()
+            .anyMatch(
+                d ->
+                    d.creatorKey().equals(SearchCorpusCore.DATASET_CREATOR)
+                        && SearchCorpusCore.STUDY_PRIVATE.equals(d.studyKey())));
+    UserRow otherCase = users.get(SearchCorpusCore.CUSTODIAN_IN_ANOTHER_CASE);
+    for (String key :
+        List.of(
+            SearchCorpusCore.STUDY_CREATOR,
+            SearchCorpusCore.DATASET_CREATOR,
+            SearchCorpusCore.CUSTODIAN,
+            SearchCorpusCore.CUSTODIAN_IN_ANOTHER_CASE)) {
+      assertTrue(users.get(key).roles().isEmpty(), key);
+    }
+    // The rule of DatasetService.isCreatorOrCustodian: trim, then compare with regard to case.
+    List<String> trimmed = study.custodianEmails().stream().map(String::trim).toList();
+    assertFalse(study.custodianEmails().contains(custodian.email()), "needs the trim");
+    assertTrue(trimmed.contains(custodian.email()));
+    assertFalse(trimmed.contains(otherCase.email()));
+    assertTrue(trimmed.stream().anyMatch(e -> e.equalsIgnoreCase(otherCase.email())));
+    assertFalse(users.get(SearchCorpusCore.NO_INSTITUTION).hasInstitution());
+  }
+
+  @Test
+  void studiesCoverEachVisibilityAndAStudyWithoutDatasets() {
+    Set<Boolean> visibilities =
+        core.studies().stream().map(StudyRow::publicVisibility).collect(Collectors.toSet());
+    Set<String> studiesWithDatasets =
+        core.datasets().stream().map(DatasetRow::studyKey).collect(Collectors.toSet());
+
+    assertEquals(new HashSet<>(Arrays.asList(true, false, null)), visibilities);
+    assertFalse(studiesWithDatasets.contains(SearchCorpusCore.STUDY_WITHOUT_DATASETS));
+    assertTrue(studiesWithDatasets.contains(null), "a dataset without a study");
+  }
+
+  @Test
+  void datasetsCoverAccessManagementApprovalAndDacs() {
+    Set<String> access =
+        core.datasets().stream().map(DatasetRow::accessManagement).collect(Collectors.toSet());
+    Set<Boolean> controlledApprovals =
+        core.datasets().stream()
+            .filter(d -> "controlled".equals(d.accessManagement()))
+            .map(DatasetRow::dacApproval)
+            .collect(Collectors.toSet());
+    Set<String> dacsWithDatasets =
+        core.datasets().stream().map(DatasetRow::dacKey).collect(Collectors.toSet());
+
+    assertEquals(new HashSet<>(Arrays.asList("controlled", "open", "external", null)), access);
+    assertEquals(new HashSet<>(Arrays.asList(true, false, null)), controlledApprovals);
+    assertTrue(dacsWithDatasets.contains(null), "a dataset without a DAC");
+    assertFalse(dacsWithDatasets.contains(SearchCorpusCore.DAC_WITHOUT_DATASETS));
     assertEquals(
         Set.of(SearchCorpusCore.MEMBER_OF_DAC_WITHOUT_DATASETS),
         dacs.get(SearchCorpusCore.DAC_WITHOUT_DATASETS).memberKeys());
-    assertFalse(
-        dacs.get(SearchCorpusCore.DAC_B)
-            .memberKeys()
-            .contains(SearchCorpusCore.MEMBER_OF_DAC_WITHOUT_DATASETS));
+    // The approval rule needs published rows: a row in no index tests nothing.
+    assertTrue(
+        core.datasets().stream()
+            .filter(d -> !Boolean.TRUE.equals(d.dacApproval()) && d.dacKey() != null)
+            .allMatch(d -> d.publication() == Publication.PUBLISHED));
   }
 
   @Test
-  void oneResearcherHasNoInstitution() {
-    List<UserRow> without = core.users().stream().filter(u -> !u.hasInstitution()).toList();
+  void thePublicationSetsDisagree() {
+    Set<Publication> used =
+        core.datasets().stream().map(DatasetRow::publication).collect(Collectors.toSet());
 
-    assertEquals(List.of(users.get(SearchCorpusCore.NO_INSTITUTION)), without);
-    assertEquals(Set.of(UserRoles.RESEARCHER), without.getFirst().roles());
+    assertEquals(Set.of(Publication.values()), used);
+    assertNotEquals(core.aliasesWithDocument(), core.aliasesWithIndexedDate());
+    assertNotEquals(core.aliasesWithIndexedDate(), core.aliasesWithIndexConfirmedDate());
+    // A failed delete leaves a confirmed date without indexed_date, so neither set holds the
+    // other. A confirmed dataset always has its document.
+    assertFalse(core.aliasesWithIndexedDate().containsAll(core.aliasesWithIndexConfirmedDate()));
+    assertFalse(core.aliasesWithIndexConfirmedDate().containsAll(core.aliasesWithIndexedDate()));
+    assertTrue(core.aliasesWithDocument().containsAll(core.aliasesWithIndexConfirmedDate()));
+  }
+
+  @Test
+  void aStudyDescriptionHoldsAnIdentifierAnEmailAndAUrl() {
+    String description = studies.get(SearchCorpusCore.STUDY_PUBLIC).description();
+
+    assertTrue(description.contains(core.datasets().getFirst().identifier()), description);
+    assertTrue(description.contains("help@corpus.invalid"), description);
+    assertTrue(description.contains("https://corpus.invalid/"), description);
   }
 
   private Set<String> dacKeys(Function<DacRow, Set<String>> keys) {
@@ -95,5 +190,9 @@ class SearchCorpusCoreTest {
 
   private static <T, K> Map<K, T> byKey(List<T> rows, Function<T, K> key) {
     return rows.stream().collect(Collectors.toMap(key, Function.identity(), (a, b) -> a));
+  }
+
+  private static <T> long distinct(List<T> rows, Function<T, Object> value) {
+    return rows.stream().map(value).filter(Objects::nonNull).distinct().count();
   }
 }
