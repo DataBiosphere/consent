@@ -525,12 +525,9 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
     DashboardSearchConfiguration.Provider provider =
         config.getDashboardSearchConfiguration().getProvider();
     logInfo("Dashboard search provider: " + provider);
-    ElasticSearchDashboardSearchService elasticSearch =
-        new ElasticSearchDashboardSearchService(elasticSearchService);
     return switch (provider) {
-      case ELASTICSEARCH -> elasticSearch;
-      case POSTGRESQL ->
-          new PostgresDashboardSearchService(jdbi, visibleDatasetService, elasticSearch);
+      case ELASTICSEARCH -> new ElasticSearchDashboardSearchService(elasticSearchService);
+      case POSTGRESQL -> new PostgresDashboardSearchService(jdbi, visibleDatasetService);
     };
   }
 

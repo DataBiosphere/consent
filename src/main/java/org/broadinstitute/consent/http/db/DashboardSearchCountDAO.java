@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.db;
 
 import java.util.List;
+import org.broadinstitute.consent.http.models.DashboardSummary.InstitutionLibrary;
 import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
@@ -62,6 +63,16 @@ public interface DashboardSearchCountDAO {
         AND d.study_id IS NOT NULL
       """)
   long countDatasetsWithStudy(@Bind("datasetIds") List<Integer> datasetIds);
+
+  /** Each dataset, with or without a study, and the studies of those that have one. */
+  @RegisterConstructorMapper(InstitutionLibrary.class)
+  @SqlQuery(
+      """
+      SELECT COUNT(*) AS datasets, COUNT(DISTINCT d.study_id) AS studies
+      FROM dataset d
+      WHERE d.dataset_id = ANY(CAST(:datasetIds AS int[]))
+      """)
+  InstitutionLibrary countInstitutionLibrary(@Bind("datasetIds") List<Integer> datasetIds);
 
   record DashboardSearchCounts(
       long studies,

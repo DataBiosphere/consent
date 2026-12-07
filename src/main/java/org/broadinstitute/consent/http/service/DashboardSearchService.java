@@ -23,7 +23,7 @@ public interface DashboardSearchService {
    */
   DacSearchCounts getDacSearchCounts(User user, boolean isChair, List<Integer> dacIds);
 
-  /** The datasets and studies that users of the caller's institution submitted. */
+  /** The published datasets that users of the caller's institution created, and their studies. */
   InstitutionLibrary getInstitutionLibraryCounts(User user);
 
   record DacSearchCounts(DataLibrary dataLibrary, long dacDatasets) {}

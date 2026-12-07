@@ -13,10 +13,11 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
 import org.jdbi.v3.core.Jdbi;
 
-/** Researcher and DAC dashboard counts in PostgreSQL; the Signing Official ones stay in ES. */
+/** The Researcher, DAC and Signing Official dashboard counts in PostgreSQL. */
 public class PostgresDashboardSearchService implements DashboardSearchService {
 
   private static final VisibleDatasetRules LIBRARY =
@@ -28,15 +29,10 @@ public class PostgresDashboardSearchService implements DashboardSearchService {
 
   private final DashboardSearchCountDAO dashboardSearchCountDAO;
   private final VisibleDatasetService visibleDatasetService;
-  private final ElasticSearchDashboardSearchService elasticSearchDashboardSearchService;
 
-  public PostgresDashboardSearchService(
-      Jdbi jdbi,
-      VisibleDatasetService visibleDatasetService,
-      ElasticSearchDashboardSearchService elasticSearchDashboardSearchService) {
+  public PostgresDashboardSearchService(Jdbi jdbi, VisibleDatasetService visibleDatasetService) {
     this.dashboardSearchCountDAO = jdbi.onDemand(DashboardSearchCountDAO.class);
     this.visibleDatasetService = visibleDatasetService;
-    this.elasticSearchDashboardSearchService = elasticSearchDashboardSearchService;
   }
 
   /** Studies and assets ignore DAC approval; the dataset count applies it, as the library does. */
@@ -83,9 +79,14 @@ public class PostgresDashboardSearchService implements DashboardSearchService {
         dacDatasets);
   }
 
+  /** Neither the public nor the approved rule applies, and datasets with no study count. */
   @Override
   public InstitutionLibrary getInstitutionLibraryCounts(User user) {
-    return elasticSearchDashboardSearchService.getInstitutionLibraryCounts(user);
+    VisibleDatasetRules rules =
+        new VisibleDatasetRules(
+            false, false, false, false, new Library(Set.of(), Set.of(), user.getInstitutionId()));
+    return dashboardSearchCountDAO.countInstitutionLibrary(
+        visibleDatasetService.findVisibleDatasetIds(SearchCaller.of(user), rules));
   }
 
   private DashboardSearchCounts countVisible(SearchCaller caller, VisibleDatasetRules rules) {
