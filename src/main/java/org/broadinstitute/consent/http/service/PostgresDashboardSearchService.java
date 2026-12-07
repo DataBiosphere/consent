@@ -84,8 +84,8 @@ public class PostgresDashboardSearchService implements DashboardSearchService {
   }
 
   @Override
-  public InstitutionLibrary getInstitutionLibraryCounts(Integer institutionId) {
-    return elasticSearchDashboardSearchService.getInstitutionLibraryCounts(institutionId);
+  public InstitutionLibrary getInstitutionLibraryCounts(User user) {
+    return elasticSearchDashboardSearchService.getInstitutionLibraryCounts(user);
   }
 
   private DashboardSearchCounts countVisible(SearchCaller caller, VisibleDatasetRules rules) {

@@ -345,8 +345,9 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
   @Test
   void takesTheInstitutionCountsFromElasticsearch() {
     InstitutionLibrary institutionCounts = new InstitutionLibrary(6, 7);
-    when(elasticSearch.getInstitutionLibraryCounts(8)).thenReturn(institutionCounts);
+    User official = createUserWithInstitution();
+    when(elasticSearch.getInstitutionLibraryCounts(official)).thenReturn(institutionCounts);
 
-    assertSame(institutionCounts, service.getInstitutionLibraryCounts(8));
+    assertSame(institutionCounts, service.getInstitutionLibraryCounts(official));
   }
 }
