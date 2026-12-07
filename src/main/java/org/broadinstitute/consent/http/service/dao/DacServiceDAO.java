@@ -38,6 +38,8 @@ public class DacServiceDAO implements ConsentLogger {
       """;
   private static final String DELETE_DAC_RULES_STATEMENT =
       "DELETE FROM dac_rule_settings WHERE dac_id = :dacId ";
+  private static final String LOCK_DAC_STATEMENT =
+      "SELECT dac_id FROM dac WHERE dac_id = :dacId FOR NO KEY UPDATE";
   private static final String FIND_DATASET_IDS_FOR_DAC_STATEMENT =
       "SELECT dataset_id FROM dataset WHERE dac_id = :dacId";
   private static final String FIND_CONVERTIBLE_DATASET_IDS_STATEMENT =
@@ -171,6 +173,13 @@ public class DacServiceDAO implements ConsentLogger {
     }
     jdbi.useTransaction(
         handle -> {
+          // The DAC before its datasets, the lock order of DatasetPublication, so a search row
+          // write and this delete cannot deadlock.
+          handle
+              .createQuery(LOCK_DAC_STATEMENT)
+              .bind(DAC_ID, dac.getDacId())
+              .mapTo(Integer.class)
+              .list();
           DaaDAO daaDAO = handle.attach(DaaDAO.class);
           DacDAO dacDAO = handle.attach(DacDAO.class);
           DataAccessAgreement daa = dac.getAssociatedDaa();
