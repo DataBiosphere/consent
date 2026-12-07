@@ -63,9 +63,8 @@ This runbook uses placeholders: `<env>` (dev, staging or prod), `<project>` (GCP
 `<instance>` (Cloud SQL instance of the consent database) and `<namespace>` (Kubernetes namespace).
 
 The proxy is the method for all three environments. It connected to prod from a laptop on
-2026-12-07, and the SCRAM plan records a prod run on 2026-10-14. The purge jobs runbook says that
-the network rules for prod block the proxy. That statement is not correct for these dates. If the
-proxy cannot connect, use [Without the Proxy](#without-the-proxy).
+2026-12-07, and the SCRAM plan records a prod run on 2026-10-14. If the proxy cannot connect, use
+[Without the Proxy](#without-the-proxy).
 
 Do not copy the output of a command into a ticket, a pull request or the Results table. Record the
 result and the date only.
