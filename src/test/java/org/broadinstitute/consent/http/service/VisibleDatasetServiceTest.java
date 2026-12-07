@@ -53,6 +53,11 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
         SearchCaller.of(userDAO.findUserById(user.getUserId())), rules);
   }
 
+  private List<Integer> withVisibleStudy(User user, VisibleDatasetRules rules) {
+    return service.findDatasetIdsWithVisibleStudy(
+        SearchCaller.of(userDAO.findUserById(user.getUserId())), rules);
+  }
+
   private Integer study(boolean publicVisibility) {
     return studyDAO.insertStudy(
         "study " + UUID.randomUUID(),
@@ -218,6 +223,29 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
     published(studyId);
 
     assertEquals(List.of(theirs), visible(creator, PUBLIC_RULE));
+  }
+
+  @Test
+  void testADatasetCreatorGetsNoVisibleStudyWhereTheStudyOwnerDoes() {
+    User creator = createUser();
+    Integer studyId = study(false);
+    Integer theirs = dataset(studyId, creator);
+    publish(theirs);
+
+    assertEquals(List.of(), withVisibleStudy(creator, PUBLIC_RULE));
+    assertEquals(List.of(theirs), withVisibleStudy(owner, PUBLIC_RULE));
+  }
+
+  @Test
+  void testTheDacLibraryShowsTheCallersOwnStudyInAnotherDac() {
+    Integer datasetId = dataset(study(false), createUser());
+    publish(datasetId);
+    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dac(), datasetId));
+    VisibleDatasetRules dacLibrary =
+        new VisibleDatasetRules(true, false, false, false, new DacLibrary(Set.of(dac())));
+
+    assertEquals(List.of(datasetId), visible(owner, dacLibrary));
+    assertEquals(List.of(), visible(createUser(), dacLibrary));
   }
 
   @Test

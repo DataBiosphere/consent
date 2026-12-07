@@ -86,6 +86,13 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
             .formatted(datasetId, document));
   }
 
+  private Integer createdBy(Integer datasetId, User creator) {
+    executeSql(
+        "UPDATE dataset SET create_user_id = %d WHERE dataset_id = %d"
+            .formatted(creator.getUserId(), datasetId));
+    return datasetId;
+  }
+
   private User loaded(User user) {
     return userDAO.findUserById(user.getUserId());
   }
@@ -123,16 +130,12 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
   }
 
   @Test
-  void countsTheDatasetThatIsNotPublicForItsCreator() {
+  void countsOnlyTheDatasetThatIsNotPublicForItsCreator() {
     User researcher = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
     Integer othersStudy = study(false, privateStudyCreator);
-    Integer datasetId = dataset(othersStudy, "open");
-    executeSql(
-        "UPDATE dataset SET create_user_id = %d WHERE dataset_id = %d"
-            .formatted(researcher.getUserId(), datasetId));
-    publish(datasetId, PRIVATE_ASSETS);
+    publish(createdBy(dataset(othersStudy, "open"), researcher), PRIVATE_ASSETS);
 
-    assertEquals(new DataLibrary(2, 2, 3, 1), service.getDataLibraryCounts(loaded(researcher)));
+    assertEquals(new DataLibrary(1, 2, 2, 1), service.getDataLibraryCounts(loaded(researcher)));
   }
 
   @Test
@@ -281,10 +284,39 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
     User chair = chairOfTwoDacs();
     Integer dacD =
         dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
-    publishInDac(dataset(study(false, chair), "open"), dacD, PRIVATE_ASSETS);
+    Integer ownStudy = study(false, chair);
+    publishInDac(createdBy(dataset(ownStudy, "open"), publicStudyCreator), dacD, PRIVATE_ASSETS);
 
     assertEquals(
         new DacSearchCounts(new DataLibrary(4, 3, 4, 3), 3),
+        service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
+  }
+
+  @Test
+  void countsTheStudyThatIsNotPublicInAnotherDacForItsDataCustodian() {
+    User chair = chairOfTwoDacs();
+    Integer dacD =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer keptStudy = study(false, publicStudyCreator);
+    studyDAO.insertStudyProperty(
+        keptStudy, "dataCustodianEmail", "Json", "[\"%s\"]".formatted(chair.getEmail()));
+    publishInDac(dataset(keptStudy, "open"), dacD, PRIVATE_ASSETS);
+
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(4, 3, 4, 3), 3),
+        service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
+  }
+
+  @Test
+  void countsOnlyTheDatasetThatIsNotPublicInAnotherDacForItsCreator() {
+    User chair = chairOfTwoDacs();
+    Integer dacD =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer othersStudy = study(false, publicStudyCreator);
+    publishInDac(createdBy(dataset(othersStudy, "open"), chair), dacD, PRIVATE_ASSETS);
+
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(3, 3, 3, 3), 3),
         service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
   }
 

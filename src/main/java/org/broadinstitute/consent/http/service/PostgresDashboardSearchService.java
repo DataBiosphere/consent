@@ -89,7 +89,11 @@ public class PostgresDashboardSearchService implements DashboardSearchService {
   }
 
   private DashboardSearchCounts countVisible(SearchCaller caller, VisibleDatasetRules rules) {
-    return dashboardSearchCountDAO.countDatasets(
-        visibleDatasetService.findVisibleDatasetIds(caller, rules));
+    List<Integer> datasetIds = visibleDatasetService.findVisibleDatasetIds(caller, rules);
+    List<Integer> studyDatasetIds =
+        rules.publicRule()
+            ? visibleDatasetService.findDatasetIdsWithVisibleStudy(caller, rules)
+            : datasetIds;
+    return dashboardSearchCountDAO.countDatasets(datasetIds, studyDatasetIds);
   }
 }

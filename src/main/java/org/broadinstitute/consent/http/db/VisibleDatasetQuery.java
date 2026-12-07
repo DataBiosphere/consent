@@ -8,6 +8,7 @@ import java.util.List;
  *
  * @param privileged Whether the caller's role sees every study that is not public; off in the DAC
  *     library scope
+ * @param datasetCreatorGrant Under the public rule, show a caller the datasets they created
  * @param libraryInstitutionNames The library's institution names in lower case
  */
 public record VisibleDatasetQuery(
@@ -15,6 +16,7 @@ public record VisibleDatasetQuery(
     String email,
     boolean privileged,
     boolean publicRule,
+    boolean datasetCreatorGrant,
     boolean memberGrant,
     List<Integer> callerDacIds,
     boolean submittedDarGrant,

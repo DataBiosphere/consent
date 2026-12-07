@@ -26,6 +26,20 @@ public class VisibleDatasetService {
   }
 
   public List<Integer> findVisibleDatasetIds(SearchCaller caller, VisibleDatasetRules rules) {
+    return find(caller, rules, true);
+  }
+
+  /**
+   * The visible datasets whose study the caller may also see: the dataset creator grant shows a
+   * dataset that is not public, but not its study or the study's assets.
+   */
+  public List<Integer> findDatasetIdsWithVisibleStudy(
+      SearchCaller caller, VisibleDatasetRules rules) {
+    return find(caller, rules, false);
+  }
+
+  private List<Integer> find(
+      SearchCaller caller, VisibleDatasetRules rules, boolean datasetCreatorGrant) {
     DacLibrary dacLibrary = rules.scope() instanceof DacLibrary d ? d : null;
     boolean privileged =
         dacLibrary == null
@@ -37,6 +51,7 @@ public class VisibleDatasetService {
             caller.email(),
             privileged,
             rules.publicRule(),
+            datasetCreatorGrant,
             rules.memberGrant(),
             List.copyOf(caller.dacIds()),
             rules.submittedDarGrant(),
