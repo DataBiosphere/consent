@@ -62,10 +62,10 @@ The purge jobs of [`bff-session-purge-jobs-runbook.md`](bff-session-purge-jobs-r
 This runbook uses placeholders: `<env>` (dev, staging or prod), `<project>` (GCP project),
 `<instance>` (Cloud SQL instance of the consent database) and `<namespace>` (Kubernetes namespace).
 
-The proxy is the method for all three environments. The SCRAM plan records a prod run through the
-proxy on 2026-10-14. The purge jobs runbook (2026-12-01) says that the network rules for prod block
-the proxy, but nobody confirmed that statement for this runbook. Record the result of step 2 in
-[Results](#results). If the proxy cannot connect, use [Without the Proxy](#without-the-proxy).
+The proxy is the method for all three environments. It connected to prod from a laptop on
+2026-12-07, and the SCRAM plan records a prod run on 2026-10-14. The purge jobs runbook says that
+the network rules for prod block the proxy. That statement is not correct for these dates. If the
+proxy cannot connect, use [Without the Proxy](#without-the-proxy).
 
 Do not copy the output of a command into a ticket, a pull request or the Results table. Record the
 result and the date only.
@@ -78,6 +78,12 @@ Do one environment at a time: dev, then staging, then prod. Dev already has step
 grant to step 5 first.
 
 1. **Start the proxy.** Do step 2 of the SCRAM plan. It gives you a proxy on `127.0.0.1:5434`.
+
+   A container ID from `docker run` does not show that the proxy can connect. If `psql` in step 2
+   fails with `server closed the connection unexpectedly`, read the cause with
+   `docker logs --tail 10 scram-proxy`. The SCRAM plan gives the correction for `403` (the mounted
+   credentials file belongs to a different account) and for `invalid_rapt`. For `invalid_rapt`,
+   `gcloud auth login <account>` can use the stored credentials again: add `--force`.
 
 2. **Open a session as `consent`.** In terminal A:
 
@@ -440,7 +446,7 @@ Record the result and the date only, with no command output.
 
 | Check | Dev | Staging | Prod |
 | --- | --- | --- | --- |
-| 2. Proxy connects | | | |
+| 2. Proxy connects | | | Passed (2026-12-07) |
 | 3. Schema of the tables, and the settings | Schema `consent` (2026-12-04) | | |
 | 4, 5. Role and privileges | Done (2026-12-04), `search_path` corrected (2026-12-07) | | |
 | 6. Secret, and its content check | | | |
