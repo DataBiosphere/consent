@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.http.entity.ContentType;
 import org.apache.http.nio.entity.NStringEntity;
+import org.apache.http.util.EntityUtils;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.StudyDAO;
@@ -371,7 +372,7 @@ public class ElasticSearchService implements ConsentLogger {
     try {
       Request clear = new Request(HttpMethod.DELETE, "/_search/scroll");
       clear.setJsonEntity(GsonUtil.getInstance().toJson(Map.of("scroll_id", List.of(scrollId))));
-      esClient.performRequest(clear);
+      EntityUtils.consume(esClient.performRequest(clear).getEntity());
     } catch (IOException | RuntimeException e) {
       logWarn("Unable to clear the scroll of the dataset index scan", e);
     }

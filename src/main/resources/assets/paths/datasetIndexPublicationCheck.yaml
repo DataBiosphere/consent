@@ -22,10 +22,10 @@ get:
     403:
       description: Forbidden; the caller is not an Admin
     429:
-      description: Too Many Requests - rate limit exceeded
-      content:
-        application/json:
+      description: Too many requests; no body. Retry after `Retry-After` seconds.
+      headers:
+        Retry-After:
           schema:
-            $ref: '../schemas/ErrorResponse.yaml'
+            type: integer
     500:
       description: Internal Server Error

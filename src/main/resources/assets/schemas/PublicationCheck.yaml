@@ -22,6 +22,8 @@ properties:
       - DOCUMENT_WITHOUT_INDEXED_DATE: a document, no indexed_date.
       - CONFIRMED_WITHOUT_INDEXED_DATE: confirmed, no indexed_date and no document.
       - DOCUMENT_WITHOUT_DATASET: a document whose numeric id names no dataset.
+      - NEVER_PUBLISHED: no date, no document and no DEINDEXED audit row; an admin decides
+        whether to publish it before the PostgreSQL writes start.
     additionalProperties:
       type: array
       items:

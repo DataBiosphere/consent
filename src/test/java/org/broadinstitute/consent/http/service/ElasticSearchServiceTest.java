@@ -1974,7 +1974,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   void testCheckPublicationComparesTheScanWithTheIndexDates() throws IOException {
     stubScan(scanPage(1, "2"), scanPage(1));
     when(datasetDAO.findIndexStates())
-        .thenReturn(List.of(new PublicationCheck.IndexState(1, true, false)));
+        .thenReturn(List.of(new PublicationCheck.IndexState(1, true, false, false)));
 
     PublicationCheck check = service.checkPublication();
 
