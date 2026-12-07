@@ -1920,6 +1920,47 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testScanDocumentIdsIsIncompleteWhenALaterPageFails() throws IOException {
+    stubScan(
+        scanPage("a", 3, "1", "2"), scanPage("b", 3).replace("\"failed\": 0", "\"failed\": 2"));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertEquals("An Elasticsearch shard failed", scan.problem());
+    assertEquals(List.of("1", "2"), scan.ids());
+  }
+
+  @Test
+  void testScanDocumentIdsKeepsTheScrollIdWhenAPageOmitsIt() throws IOException {
+    stubScan(
+        scanPage("a", 3, "1", "2"),
+        "{\"hits\": {\"hits\": [{\"_id\": \"3\"}]}}",
+        "{\"_shards\": {}, \"hits\": {\"hits\": []}}");
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertNull(scan.problem());
+    assertEquals(List.of("1", "2", "3"), scan.ids());
+    ArgumentCaptor<Request> requests = ArgumentCaptor.forClass(Request.class);
+    verify(esClient, times(4)).performRequest(requests.capture());
+    assertTrue(EntityUtils.toString(requests.getAllValues().get(2).getEntity()).contains("\"a\""));
+  }
+
+  @Test
+  void testScanDocumentIdsIsCompleteWhenClearingTheScrollFails() throws IOException {
+    Response first = esResponse(scanPage(1, "1"));
+    Response last = esResponse(scanPage(1));
+    when(esClient.performRequest(any()))
+        .thenReturn(first, last)
+        .thenThrow(new IOException("clear failed"));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertNull(scan.problem());
+    assertEquals(List.of("1"), scan.ids());
+  }
+
+  @Test
   void testScanDocumentIdsIsIncompleteWhenARequestFails() throws IOException {
     when(esClient.performRequest(any())).thenThrow(new IOException("down"));
 

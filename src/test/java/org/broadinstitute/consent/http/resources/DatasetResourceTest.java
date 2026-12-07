@@ -565,6 +565,24 @@ class DatasetResourceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testIndexDatasetsError() {
+    when(datasetService.findAllDatasetIds()).thenThrow(new IllegalStateException("down"));
+
+    try (var response = resource.indexDatasets(duosUser)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+    }
+  }
+
+  @Test
+  void testCheckPublicationError() {
+    when(elasticSearchService.checkPublication()).thenThrow(new IllegalStateException("down"));
+
+    try (var response = resource.checkPublication(duosUser)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+    }
+  }
+
+  @Test
   void testIndexDelete() throws IOException {
     when(mockResponse.getStatus()).thenReturn(HttpStatusCodes.STATUS_CODE_OK);
     when(elasticSearchService.deleteIndex(any(), any())).thenReturn(mockResponse);
