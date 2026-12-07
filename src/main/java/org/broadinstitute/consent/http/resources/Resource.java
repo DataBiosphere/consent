@@ -82,6 +82,11 @@ public abstract class Resource implements ConsentLogger {
               PSQLState.UNIQUE_VIOLATION.getState(),
               ImmutablePair.of(Response.Status.CONFLICT.getStatusCode(), "Database conflict")),
           Map.entry(
+              "40P01",
+              ImmutablePair.of(
+                  Response.Status.CONFLICT.getStatusCode(),
+                  "Another change held the same data. Try again.")),
+          Map.entry(
               "22021",
               ImmutablePair.of(
                   Response.Status.BAD_REQUEST.getStatusCode(), "Invalid byte sequence")));
