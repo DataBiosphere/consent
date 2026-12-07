@@ -73,7 +73,7 @@ result and the date only.
 ## Procedure
 
 Do one environment at a time: dev, then staging, then prod. Dev already has steps 4 and 5: see
-[Dev only](#dev-only-the-remaining-steps). Before you start staging, do
+[Dev only](#dev-only-the-correction-of-steps-4-and-5). Before you start staging, do
 [Check the BFF operations](#check-the-bff-operations) on dev. If it finds an absent grant, add the
 grant to step 5 first.
 
