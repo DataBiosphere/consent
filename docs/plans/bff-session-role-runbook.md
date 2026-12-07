@@ -72,8 +72,8 @@ result and the date only.
 
 ## Procedure
 
-Do one environment at a time: dev, then staging, then prod. Dev already has steps 4 and 5 in an
-older form: see [Dev only](#dev-only-the-remaining-steps). Before you start staging, do
+Do one environment at a time: dev, then staging, then prod. Dev already has steps 4 and 5: see
+[Dev only](#dev-only-the-remaining-steps). Before you start staging, do
 [Check the BFF operations](#check-the-bff-operations) on dev. If it finds an absent grant, add the
 grant to step 5 first.
 
@@ -270,17 +270,17 @@ grant to step 5 first.
 
 ### Dev only: the remaining steps
 
-Dev got an older form of steps 4 and 5 on 2026-12-04, before this runbook existed. For dev, do
-steps 1 to 3, then the statements below in the session of terminal A, then steps 6 to 11. Step 7
-sets the password of the role from the secret.
-
-The older form put `public` on the `search_path`, and it gave the role `USAGE` on the schema
-`public`. These statements make dev agree with step 5:
+Dev got an older form of steps 4 and 5 on 2026-12-04, before this runbook existed. The older form
+put `public` on the `search_path`, and it gave the role `USAGE` on the schema `public`. On
+2026-12-07, these statements made dev agree with step 5:
 
 ```sql
 ALTER ROLE duos_bff IN DATABASE consent SET search_path = consent, pg_temp;
 REVOKE USAGE ON SCHEMA public FROM duos_bff;
 ```
+
+For dev, do steps 1 to 3 and then steps 6 to 11. Step 7 sets the password of the role from the
+secret.
 
 ### Without the Proxy
 
@@ -442,7 +442,7 @@ Record the result and the date only, with no command output.
 | --- | --- | --- | --- |
 | 2. Proxy connects | | | |
 | 3. Schema of the tables, and the settings | Schema `consent` (2026-12-04) | | |
-| 4, 5. Role and privileges | Older form (2026-12-04) | | |
+| 4, 5. Role and privileges | Done (2026-12-04), `search_path` corrected (2026-12-07) | | |
 | 6. Secret, and its content check | | | |
 | 7. Password with `\password` | | | |
 | 8. Login, denied read of `users`, and the write transaction | | | |
