@@ -468,5 +468,5 @@ Record the result and the date only, with no command output.
 | 9. Effective access | Passed (2026-12-07) | | |
 | 10. Logs | Passed, count 0 (2026-12-07) | | |
 | `ExternalSecret`, and the DUOS pod test for each pod | | | |
-| BFF operations (dev only) | Sign-in and logout passed (2026-12-07) | Not applicable | Not applicable |
+| BFF operations (dev only) | Passed, audit row shows `logout` (2026-12-07) | Not applicable | Not applicable |
 | Denied read of the search table | | | |
