@@ -2,6 +2,7 @@ package org.broadinstitute.consent.http.db;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,6 +52,7 @@ import org.broadinstitute.consent.http.models.DatasetStudySummary;
 import org.broadinstitute.consent.http.models.Dictionary;
 import org.broadinstitute.consent.http.models.FileStorageObject;
 import org.broadinstitute.consent.http.models.Institution;
+import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.rules.DACAutomationRule;
@@ -1739,6 +1741,22 @@ class DatasetDAOTest extends DAOTestHelper {
 
     assertFalse(isIndexConfirmed(older.getDatasetId()));
     assertTrue(isIndexConfirmed(newer.getDatasetId()));
+  }
+
+  @Test
+  void testFindIndexStatesReportsBothDatesOfEachDataset() {
+    Dataset neither = insertDataset();
+    Dataset indexed = insertDataset();
+    Dataset confirmed = insertDataset();
+    datasetDAO.updateDatasetsIndexedDate(Set.of(indexed.getDatasetId(), confirmed.getDatasetId()));
+    datasetDAO.confirmDatasetsIndexed(Set.of(confirmed.getDatasetId()));
+
+    assertThat(
+        datasetDAO.findIndexStates(),
+        hasItems(
+            new PublicationCheck.IndexState(neither.getDatasetId(), false, false),
+            new PublicationCheck.IndexState(indexed.getDatasetId(), true, false),
+            new PublicationCheck.IndexState(confirmed.getDatasetId(), true, true)));
   }
 
   private boolean isIndexConfirmed(int datasetId) {
