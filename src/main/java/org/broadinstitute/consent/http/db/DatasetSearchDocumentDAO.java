@@ -1,6 +1,8 @@
 package org.broadinstitute.consent.http.db;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.customizer.BindMethods;
@@ -16,7 +18,7 @@ public interface DatasetSearchDocumentDAO {
 
   record LockedDataset(int datasetId, boolean published, String name) {}
 
-  /** The row of one dataset. The array columns hold lower-case values. */
+  /** The row of one dataset. The array columns hold lower-case values, as the filters compare. */
   record SearchRow(
       int datasetId,
       String document,
@@ -27,7 +29,23 @@ public interface DatasetSearchDocumentDAO {
       Integer dacId,
       Integer participantCount,
       String soApprovalModel,
-      Boolean instantApproval) {}
+      Boolean instantApproval) {
+
+    public SearchRow {
+      dataUseCodes = lowerCase(dataUseCodes);
+      dataUseModifierCodes = lowerCase(dataUseModifierCodes);
+      dataTypes = lowerCase(dataTypes);
+    }
+
+    private static List<String> lowerCase(List<String> values) {
+      return values == null
+          ? null
+          : values.stream()
+              .filter(Objects::nonNull)
+              .map(value -> value.toLowerCase(Locale.ROOT))
+              .toList();
+    }
+  }
 
   /** Share-locks the DACs in id order, so a rule toggle waits for the transaction. */
   @SqlQuery(

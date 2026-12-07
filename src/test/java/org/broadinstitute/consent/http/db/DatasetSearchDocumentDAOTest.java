@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -111,9 +112,10 @@ class DatasetSearchDocumentDAOTest extends DAOTestHelper {
   void writesARowAndReplacesItOnTheNextWrite() {
     inTransaction(
         dao -> {
-          dao.writeRows(List.of(searchRow(first, "old", List.of("genomic"))));
+          dao.writeRows(List.of(searchRow(first, "old", Arrays.asList("WGS", null, "Genomic"))));
           return null;
         });
+    assertEquals("wgs,genomic", row(first).get("types"));
     Object created = row(first).get("update_date");
 
     inTransaction(
