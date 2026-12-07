@@ -2,8 +2,9 @@
 
 ## Status
 
-[DT-4507](https://broadworkbench.atlassian.net/browse/DT-4507). In progress. Dev has the role and its
-grants since 2026-12-04. Record each environment in [Results](#results).
+[DT-4507](https://broadworkbench.atlassian.net/browse/DT-4507). In progress. Dev is complete
+but for the checks after the deployment (2026-12-07). Record each environment in
+[Results](#results).
 
 Do this procedure in each environment before the search table of
 [`elasticsearch-to-postgresql-plan.md`](elasticsearch-to-postgresql-plan.md) goes to production. Do it
@@ -62,9 +63,9 @@ The purge jobs of [`bff-session-purge-jobs-runbook.md`](bff-session-purge-jobs-r
 This runbook uses placeholders: `<env>` (dev, staging or prod), `<project>` (GCP project),
 `<instance>` (Cloud SQL instance of the consent database) and `<namespace>` (Kubernetes namespace).
 
-The proxy is the method for all three environments. It connected to prod from a laptop on
-2026-12-07, and the SCRAM plan records a prod run on 2026-10-14. If the proxy cannot connect, use
-[Without the Proxy](#without-the-proxy).
+The proxy is the method for all three environments. It connected to dev and to prod from a laptop
+on 2026-12-07, and the SCRAM plan records a prod run on 2026-10-14. If the proxy cannot connect,
+stop. Find the cause in the proxy logs, as the note in step 1 tells you.
 
 Do not copy the output of a command into a ticket, a pull request or the Results table. Record the
 result and the date only.
@@ -273,7 +274,7 @@ grant to step 5 first.
 11. **Clean up:** close the two sessions, `docker rm -f scram-proxy`, `unset PGPASSWORD` in the two
     terminals, and clear the clipboard.
 
-### Dev only: the remaining steps
+### Dev only: the correction of steps 4 and 5
 
 Dev got an older form of steps 4 and 5 on 2026-12-04, before this runbook existed. The older form
 put `public` on the `search_path`, and it gave the role `USAGE` on the schema `public`. On
@@ -284,54 +285,7 @@ ALTER ROLE duos_bff IN DATABASE consent SET search_path = consent, pg_temp;
 REVOKE USAGE ON SCHEMA public FROM duos_bff;
 ```
 
-For dev, do steps 1 to 3 and then steps 6 to 11. Step 7 sets the password of the role from the
-secret.
-
-### Without the Proxy
-
-Use this method when the proxy cannot connect to the instance. Cloud SQL Studio replaces `psql`,
-and a local Postgres makes the hash.
-
-Nobody tried this method yet. Step 5 below assumes that Cloud SQL Studio lets a role with these
-few privileges sign in. Cloud SQL Studio cannot do the `require_auth` check. The DUOS pod test in
-[Deployment](#deployment) replaces it, because Node in FIPS mode can log in with SCRAM only.
-
-1. Do steps 3 to 5 and step 9 in Cloud SQL Studio, on the `consent` database as `consent`. Run each
-   statement alone and read its message. Do step 6 on your laptop.
-2. Start a local Postgres of the same major version as the instance. It publishes no port, and its
-   superuser password is random:
-
-   ```shell
-   docker run -d --name hash-pg -e POSTGRES_PASSWORD="$(openssl rand -hex 16)" postgres:<major version>
-   docker exec -it hash-pg psql -X -U postgres
-   ```
-
-   If `psql` cannot connect, wait some seconds and run the second command again.
-3. In that local session, make the hash of the password from the secret. Paste the password at
-   both prompts of `\password`:
-
-   ```sql
-   SET password_encryption = 'scram-sha-256';
-   CREATE ROLE duos_bff LOGIN;
-   \password duos_bff
-   SELECT rolpassword FROM pg_authid WHERE rolname = 'duos_bff';
-   ```
-
-   The result starts with `SCRAM-SHA-256$`. Treat it as a secret.
-4. In Cloud SQL Studio, set that hash on the role. The server stores a value in this format as it
-   is. The statement holds the hash only.
-
-   ```sql
-   ALTER ROLE duos_bff PASSWORD '<the SCRAM-SHA-256$… value>';
-   ```
-
-5. Sign out of Cloud SQL Studio. Sign in again on the `consent` database as `duos_bff`, with the
-   password from the secret. Run the two `SELECT` statements of step 8, each alone. Then run the
-   transaction of step 8, from `BEGIN` to `ROLLBACK`, as one execution. Cloud SQL Studio can use a
-   new session for each execution, so a part of the transaction alone can keep its rows. Expect
-   the same results as in step 8.
-6. Clean up: `docker rm -f -v hash-pg`, and clear the clipboard. The `-v` flag removes the data
-   volume, which holds the hash.
+Dev then got steps 6 to 11 on 2026-12-07. Step 7 set the password of the role from the secret.
 
 ## Deployment
 
