@@ -296,7 +296,9 @@ public class ElasticSearchService implements ConsentLogger {
 
   /** Read-only: it changes neither Elasticsearch nor the database. */
   public PublicationCheck checkPublication() {
-    return PublicationCheck.of(scanDocumentIds(), datasetDAO.findIndexStates());
+    PublicationCheck.DocumentScan scan = scanDocumentIds();
+    return PublicationCheck.of(
+        scan, scan.problem() == null ? datasetDAO.findIndexStates() : List.of());
   }
 
   /** Incomplete when a request or shard fails, a page times out, or it reads short of the total. */

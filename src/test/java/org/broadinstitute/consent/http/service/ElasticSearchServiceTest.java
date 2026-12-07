@@ -1971,6 +1971,16 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testCheckPublicationSkipsTheDatabaseWhenTheScanIsIncomplete() throws IOException {
+    when(esClient.performRequest(any())).thenThrow(new IOException("down"));
+
+    PublicationCheck check = service.checkPublication();
+
+    assertFalse(check.complete());
+    verify(datasetDAO, never()).findIndexStates();
+  }
+
+  @Test
   void testCheckPublicationComparesTheScanWithTheIndexDates() throws IOException {
     stubScan(scanPage(1, "2"), scanPage(1));
     when(datasetDAO.findIndexStates())

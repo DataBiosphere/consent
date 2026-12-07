@@ -22,7 +22,9 @@ get:
     403:
       description: Forbidden; the caller is not an Admin
     429:
-      description: Too many requests; no body. Retry after `Retry-After` seconds.
+      description: |
+        Too many requests; no body. The check did not start, so it is safe to retry after
+        `Retry-After` seconds.
       headers:
         Retry-After:
           schema:
