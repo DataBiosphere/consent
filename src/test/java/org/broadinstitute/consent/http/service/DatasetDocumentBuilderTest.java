@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -30,7 +31,6 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
 
   private OntologyService ontologyService;
   private AssetDataUse assetDataUse;
-  private DatasetDocumentBuilder builder;
   private User user;
   private Integer dacId;
   private Integer studyId;
@@ -42,7 +42,6 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
     TranslationUtil translationUtil = new TranslationUtil(jdbi);
     ontologyService = new OntologyService(jdbi, null, null, translationUtil);
     assetDataUse = new AssetDataUse(translationUtil);
-    builder = new DatasetDocumentBuilder(jdbi, ontologyService, assetDataUse);
     user = createUser();
     dacId = dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
     studyId =
@@ -63,6 +62,24 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
     datasetDAO.updateStudyId(datasetId, studyId);
   }
 
+  private List<DatasetTerm> sentByElasticsearch() throws Exception {
+    List<DatasetTerm> sent = new ArrayList<>();
+    new ElasticSearchService(
+        jdbi,
+        mock(DatasetServiceDAO.class),
+        mock(RestClient.class),
+        mock(ElasticSearchConfiguration.class),
+        ontologyService,
+        assetDataUse) {
+      @Override
+      public Response indexDatasetTerms(List<DatasetTerm> datasets) {
+        sent.addAll(datasets);
+        return Response.ok().build();
+      }
+    }.indexDatasets(List.of(datasetId));
+    return sent;
+  }
+
   private void requireSigningOfficialApproval(Handle handle) {
     handle
         .createUpdate(
@@ -79,24 +96,10 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
   @Test
   void buildsTheDocumentThatTheElasticsearchPathSends() throws Exception {
     jdbi.useHandle(this::requireSigningOfficialApproval);
-    List<DatasetTerm> sent = new ArrayList<>();
-    ElasticSearchService elasticSearch =
-        new ElasticSearchService(
-            jdbi,
-            mock(DatasetServiceDAO.class),
-            mock(RestClient.class),
-            mock(ElasticSearchConfiguration.class),
-            ontologyService,
-            assetDataUse) {
-          @Override
-          public Response indexDatasetTerms(List<DatasetTerm> datasets) {
-            sent.addAll(datasets);
-            return Response.ok().build();
-          }
-        };
-    elasticSearch.indexDatasets(List.of(datasetId));
+    List<DatasetTerm> sent = sentByElasticsearch();
 
-    List<DatasetTerm> built = jdbi.withHandle(h -> builder.buildDocuments(h, List.of(datasetId)));
+    List<DatasetTerm> built =
+        jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId)));
 
     assertEquals(1, built.size());
     assertNotNull(built.get(0).getDataUse());
@@ -127,10 +130,11 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
               .execute();
           requireSigningOfficialApproval(handle);
 
-          DatasetTerm inTransaction = builder.buildDocuments(handle, List.of(datasetId)).get(0);
+          DatasetTerm inTransaction =
+              DatasetDocumentBuilder.buildDocuments(handle, List.of(datasetId)).get(0);
           DatasetTerm committed;
           try (Handle other = jdbi.open()) {
-            committed = builder.buildDocuments(other, List.of(datasetId)).get(0);
+            committed = DatasetDocumentBuilder.buildDocuments(other, List.of(datasetId)).get(0);
           }
 
           assertEquals("changed name", inTransaction.getDatasetName());
@@ -146,7 +150,8 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
 
   @Test
   void buildsNothingForNoDatasets() {
-    assertEquals(List.of(), jdbi.withHandle(h -> builder.buildDocuments(h, List.of())));
+    assertEquals(
+        List.of(), jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of())));
   }
 
   @Test
@@ -163,7 +168,8 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
             .formatted(datasetId));
     jdbi.useTransaction(
         handle -> {
-          DatasetTerm term = builder.buildDocuments(handle, List.of(datasetId)).get(0);
+          DatasetTerm term =
+              DatasetDocumentBuilder.buildDocuments(handle, List.of(datasetId)).get(0);
 
           assertTrue(GsonUtil.getInstance().toJson(term.getDataUse()).contains("test disease"));
           assertEquals(1, handle.createQuery("SELECT 1").mapTo(Integer.class).one());
@@ -176,7 +182,9 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
         "UPDATE dataset SET data_use = '{\"diseaseRestrictions\": [null]}' WHERE dataset_id = %d"
             .formatted(datasetId));
 
-    assertEquals(1, jdbi.withHandle(h -> builder.buildDocuments(h, List.of(datasetId))).size());
+    assertEquals(
+        1,
+        jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId))).size());
   }
 
   private void indexTerm(String id, String label, String document) {
@@ -203,7 +211,8 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
   }
 
   private String dataUseJson() {
-    DatasetTerm term = jdbi.withHandle(h -> builder.buildDocuments(h, List.of(datasetId))).get(0);
+    DatasetTerm term =
+        jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId))).get(0);
     return GsonUtil.getInstance().toJson(term.getDataUse());
   }
 
@@ -211,44 +220,64 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
   void labelsTheOtherDiseasesWhereTheElasticsearchPathDropsANullOne() throws Exception {
     indexTerm("doid_4", "test disease", "{\"id\": \"DOID_4\", \"label\": \"test disease\"}");
     restrictToDiseases("[null, \"DOID_4\"]");
-    List<DatasetTerm> sent = new ArrayList<>();
-    new ElasticSearchService(
-        jdbi,
-        mock(DatasetServiceDAO.class),
-        mock(RestClient.class),
-        mock(ElasticSearchConfiguration.class),
-        ontologyService,
-        assetDataUse) {
-      @Override
-      public Response indexDatasetTerms(List<DatasetTerm> datasets) {
-        sent.addAll(datasets);
-        return Response.ok().build();
-      }
-    }.indexDatasets(List.of(datasetId));
+    List<DatasetTerm> sent = sentByElasticsearch();
 
     assertFalse(GsonUtil.getInstance().toJson(sent.get(0).getDataUse()).contains("test disease"));
     assertTrue(dataUseJson().contains("test disease"));
   }
 
   @Test
-  void leavesATermWithoutADocumentUnlabelled() {
+  void labelsTheOtherDiseasesWhereTheElasticsearchPathDropsATermWithoutADocument()
+      throws Exception {
     indexTerm("doid_4", "test disease", "{\"id\": \"DOID_4\", \"label\": \"test disease\"}");
     indexTerm("doid_5", "no document", null);
     restrictToDiseases("[\"DOID_4\", \"DOID_5\"]");
 
+    String sent = GsonUtil.getInstance().toJson(sentByElasticsearch().get(0).getDataUse());
     String dataUse = dataUseJson();
+
+    assertFalse(sent.contains("test disease"));
 
     assertTrue(dataUse.contains("test disease"));
     assertFalse(dataUse.contains("no document"));
   }
 
   @Test
-  void labelsDiseasesInTermIdOrder() {
-    indexTerm("doid_9", "label nine", "{\"id\": \"DOID_9\", \"label\": \"label nine\"}");
+  void labelsDiseasesInRestrictionOrderOnBothPaths() throws Exception {
     indexTerm("doid_10", "label ten", "{\"id\": \"DOID_10\", \"label\": \"label ten\"}");
+    indexTerm("doid_9", "label nine", "{\"id\": \"DOID_9\", \"label\": \"label nine\"}");
     restrictToDiseases("[\"DOID_9\", \"DOID_10\"]");
 
-    assertTrue(dataUseJson().contains("label ten, label nine"));
+    String sent = GsonUtil.getInstance().toJson(sentByElasticsearch().get(0).getDataUse());
+
+    assertTrue(sent.contains("label nine, label ten"));
+    assertEquals(sent, dataUseJson());
+  }
+
+  @Test
+  void matchesAStoredIdWithSurroundingWhitespaceOnBothPaths() throws Exception {
+    indexTerm(" doid_4 ", "test disease", "{\"id\": \"DOID_4\", \"label\": \"test disease\"}");
+    restrictToDiseases("[\"DOID_4\"]");
+
+    String sent = GsonUtil.getInstance().toJson(sentByElasticsearch().get(0).getDataUse());
+
+    assertTrue(sent.contains("test disease"));
+    assertEquals(sent, dataUseJson());
+  }
+
+  @Test
+  void buildsTheStudyTermOncePerStudy() {
+    Integer siblingId =
+        datasetDAO.insertDataset(
+            "sibling", user.getUserId(), null, "{\"generalUse\": true}", dacId);
+    datasetDAO.updateStudyId(siblingId, studyId);
+
+    List<DatasetTerm> built =
+        jdbi.withHandle(
+            h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId, siblingId)));
+
+    assertEquals(2, built.size());
+    assertSame(built.get(0).getStudy(), built.get(1).getStudy());
   }
 
   @Test
@@ -261,7 +290,8 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
           handle.execute("ALTER TABLE ontology_index RENAME TO ontology_index_moved");
           List<Integer> ids = List.of(datasetId);
           assertThrows(
-              UnableToExecuteStatementException.class, () -> builder.buildDocuments(handle, ids));
+              UnableToExecuteStatementException.class,
+              () -> DatasetDocumentBuilder.buildDocuments(handle, ids));
           handle.rollback();
         });
   }
@@ -275,7 +305,7 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
           UnableToExecuteStatementException failure =
               assertThrows(
                   UnableToExecuteStatementException.class,
-                  () -> builder.buildDocuments(handle, ids));
+                  () -> DatasetDocumentBuilder.buildDocuments(handle, ids));
           assertTrue(failure.getMessage().contains("dac_rule_settings"));
           handle.rollback();
         });

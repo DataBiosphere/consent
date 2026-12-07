@@ -27,6 +27,9 @@ public DarCollectionService(
 All Jdbi SQL object DAOs (interfaces in `org.broadinstitute.consent.http.db`) must be
 instantiated inside the service constructor via `jdbi.onDemand(XxxDAO.class)`. Never pass
 a raw DAO as a constructor parameter to a service.
+The exception is code that must read inside a caller's transaction, such as
+`DatasetDocumentBuilder.buildDocuments`: it takes the caller's `Handle` and uses
+`handle.attach(XxxDAO.class)`.
 
 The composite orchestration classes in `service/dao` are plain Java objects, NOT Jdbi SQL
 object interfaces. They are injected directly as constructor parameters and must NOT be

@@ -62,29 +62,21 @@ public class DatasetDocumentBuilder implements ConsentLogger {
 
   public DatasetDocumentBuilder(
       Jdbi jdbi, OntologyService ontologyService, AssetDataUse assetDataUse) {
-    this(
-        jdbi.onDemand(DacDAO.class),
-        jdbi.onDemand(DACAutomationRuleDAO.class),
-        jdbi.onDemand(UserDAO.class),
-        jdbi.onDemand(InstitutionDAO.class),
-        ontologyService::translateDataUseSummary,
-        assetDataUse);
+    this.dacDAO = jdbi.onDemand(DacDAO.class);
+    this.dacAutomationRuleDAO = jdbi.onDemand(DACAutomationRuleDAO.class);
+    this.userDAO = jdbi.onDemand(UserDAO.class);
+    this.institutionDAO = jdbi.onDemand(InstitutionDAO.class);
+    this.dataUseSummaries = ontologyService::translateDataUseSummary;
+    this.assetDataUse = assetDataUse;
   }
 
-  // Takes DAOs attached to the caller's handle: onDemand DAOs cannot join its transaction.
-  private DatasetDocumentBuilder(
-      DacDAO dacDAO,
-      DACAutomationRuleDAO dacAutomationRuleDAO,
-      UserDAO userDAO,
-      InstitutionDAO institutionDAO,
-      Function<DataUse, DataUseSummary> dataUseSummaries,
-      AssetDataUse assetDataUse) {
-    this.dacDAO = dacDAO;
-    this.dacAutomationRuleDAO = dacAutomationRuleDAO;
-    this.userDAO = userDAO;
-    this.institutionDAO = institutionDAO;
-    this.dataUseSummaries = dataUseSummaries;
-    this.assetDataUse = assetDataUse;
+  private DatasetDocumentBuilder(Handle handle, TranslationUtil strictTranslation) {
+    this.dacDAO = handle.attach(DacDAO.class);
+    this.dacAutomationRuleDAO = handle.attach(DACAutomationRuleDAO.class);
+    this.userDAO = handle.attach(UserDAO.class);
+    this.institutionDAO = handle.attach(InstitutionDAO.class);
+    this.dataUseSummaries = strictTranslation::translateSummary;
+    this.assetDataUse = new AssetDataUse(strictTranslation);
   }
 
   /**
@@ -92,19 +84,12 @@ public class DatasetDocumentBuilder implements ConsentLogger {
    * include its uncommitted changes. An id with no dataset gets no document. A failed read throws,
    * so the caller's transaction rolls back.
    */
-  public List<DatasetTerm> buildDocuments(Handle handle, Collection<Integer> datasetIds) {
+  public static List<DatasetTerm> buildDocuments(Handle handle, Collection<Integer> datasetIds) {
     if (datasetIds.isEmpty()) {
       return List.of();
     }
-    TranslationUtil strictTranslation = TranslationUtil.strictOn(handle);
     DatasetDocumentBuilder onHandle =
-        new DatasetDocumentBuilder(
-            handle.attach(DacDAO.class),
-            handle.attach(DACAutomationRuleDAO.class),
-            handle.attach(UserDAO.class),
-            handle.attach(InstitutionDAO.class),
-            strictTranslation::translateSummary,
-            new AssetDataUse(strictTranslation));
+        new DatasetDocumentBuilder(handle, TranslationUtil.strictOn(handle));
     List<Dataset> datasets = handle.attach(DatasetDAO.class).findDatasetsByIdList(datasetIds);
     StudyDAO studyDAO = handle.attach(StudyDAO.class);
     Map<Integer, Study> studies = new HashMap<>();
@@ -113,8 +98,13 @@ public class DatasetDocumentBuilder implements ConsentLogger {
         dataset.setStudy(studies.computeIfAbsent(dataset.getStudyId(), studyDAO::findStudyById));
       }
     }
+    Map<Integer, StudyTerm> studyTerms = new HashMap<>();
+    Function<Study, StudyTerm> studyTerm =
+        study -> studyTerms.computeIfAbsent(study.getStudyId(), id -> onHandle.toStudyTerm(study));
     Map<Integer, Set<DACAutomationRuleType>> rules = onHandle.enabledRulesByDacId();
-    return datasets.stream().map(dataset -> onHandle.toDatasetTerm(dataset, rules)).toList();
+    return datasets.stream()
+        .map(dataset -> onHandle.toDatasetTerm(dataset, rules, studyTerm))
+        .toList();
   }
 
   public StudyTerm toStudyTerm(Study study) {
@@ -258,6 +248,13 @@ public class DatasetDocumentBuilder implements ConsentLogger {
    */
   DatasetTerm toDatasetTerm(
       Dataset dataset, Map<Integer, Set<DACAutomationRuleType>> enabledRulesByDacId) {
+    return toDatasetTerm(dataset, enabledRulesByDacId, this::toStudyTerm);
+  }
+
+  private DatasetTerm toDatasetTerm(
+      Dataset dataset,
+      Map<Integer, Set<DACAutomationRuleType>> enabledRulesByDacId,
+      Function<Study, StudyTerm> studyTerm) {
     if (Objects.isNull(dataset)) {
       return null;
     }
@@ -282,7 +279,7 @@ public class DatasetDocumentBuilder implements ConsentLogger {
     term.setDatasetName(dataset.getName());
 
     if (Objects.nonNull(dataset.getStudy())) {
-      term.setStudy(toStudyTerm(dataset.getStudy()));
+      term.setStudy(studyTerm.apply(dataset.getStudy()));
     }
 
     Optional.ofNullable(dataset.getDacId())

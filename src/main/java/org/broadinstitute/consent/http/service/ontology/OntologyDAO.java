@@ -87,9 +87,9 @@ public interface OntologyDAO extends Transactional<OntologyDAO> {
   List<OntologyReconciliationResult> findReferencedTermsMissingFromIndex();
 
   /**
-   * The terms whose id or OBO id is one of the trimmed lower-case ids, in id order; leaves the
-   * handle open. The predicates match the normalized-id indexes, so a lookup in a write transaction
-   * scans no table.
+   * The terms whose id or OBO id is one of the trimmed lower-case ids, in the order of the ids;
+   * leaves the handle open. The predicates match the normalized-id indexes, so a lookup in a write
+   * transaction scans no table.
    */
   @SqlQuery(
       """
@@ -97,7 +97,10 @@ public interface OntologyDAO extends Transactional<OntologyDAO> {
       FROM ontology_index
       WHERE LOWER(TRIM(id)) = ANY (:ids)
          OR LOWER(TRIM(obo_id)) = ANY (:ids)
-      ORDER BY id
+      ORDER BY LEAST(
+                   array_position(CAST(:ids AS text[]), LOWER(TRIM(id))),
+                   array_position(CAST(:ids AS text[]), LOWER(TRIM(obo_id)))),
+               id
       """)
   List<String> findTermDocumentsByLowerCaseIds(@Bind("ids") String[] lowerCaseIds);
 
@@ -107,8 +110,12 @@ public interface OntologyDAO extends Transactional<OntologyDAO> {
         """
             SELECT json_document
             FROM ontology_index
-            WHERE LOWER(id) = ANY (:ids)
-               OR LOWER(obo_id) = ANY (:ids)
+            WHERE LOWER(TRIM(id)) = ANY (:ids)
+               OR LOWER(TRIM(obo_id)) = ANY (:ids)
+            ORDER BY LEAST(
+                         array_position(CAST(:ids AS text[]), LOWER(TRIM(id))),
+                         array_position(CAST(:ids AS text[]), LOWER(TRIM(obo_id)))),
+                     id
             """;
     String[] lowerIds =
         Arrays.stream(ids).map(String::toLowerCase).map(String::trim).toArray(String[]::new);
