@@ -5,10 +5,13 @@ import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 
-/** Dashboard totals over datasets that have a study, as the Elasticsearch counts give them. */
+/** Dashboard totals over datasets that have a study. */
 public interface DashboardSearchCountDAO {
 
-  /** Each study's assets come from one of its search documents, as the index aggregation reads. */
+  /**
+   * Counts the datasets, and the studies and assets of the datasets whose study is visible. Each
+   * study's assets come from one of its search documents, as the index aggregation reads.
+   */
   @RegisterConstructorMapper(DashboardSearchCounts.class)
   @SqlQuery(
       """
@@ -17,14 +20,18 @@ public interface DashboardSearchCountDAO {
           FROM dataset d
           WHERE d.dataset_id = ANY(CAST(:datasetIds AS int[]))
             AND d.study_id IS NOT NULL
+      ), study_datasets AS (
+          SELECT ds.dataset_id, ds.study_id
+          FROM datasets ds
+          WHERE ds.dataset_id = ANY(CAST(:studyDatasetIds AS int[]))
       ), study_assets AS (
           SELECT DISTINCT ON (ds.study_id) sd.document -> 'study' -> 'assets' AS assets
-          FROM datasets ds
+          FROM study_datasets ds
           JOIN dataset_search_document sd ON sd.dataset_id = ds.dataset_id
           ORDER BY ds.study_id, ds.dataset_id
       )
       SELECT
-          (SELECT COUNT(DISTINCT study_id) FROM datasets) AS studies,
+          (SELECT COUNT(DISTINCT study_id) FROM study_datasets) AS studies,
           (SELECT COUNT(*) FROM datasets) AS datasets,
           COALESCE(SUM(CASE WHEN jsonb_typeof(assets -> 'models') = 'array'
                             THEN jsonb_array_length(assets -> 'models') END), 0) AS models,
@@ -43,7 +50,9 @@ public interface DashboardSearchCountDAO {
               AS intellectual_properties
       FROM study_assets
       """)
-  DashboardSearchCounts countDatasets(@Bind("datasetIds") List<Integer> datasetIds);
+  DashboardSearchCounts countDatasets(
+      @Bind("datasetIds") List<Integer> datasetIds,
+      @Bind("studyDatasetIds") List<Integer> studyDatasetIds);
 
   @SqlQuery(
       """
