@@ -69,10 +69,10 @@ class PublicationCheckTest {
   void reportsADocumentIdThatIsNotADatasetIdApart() {
     PublicationCheck check =
         PublicationCheck.of(
-            new DocumentScan(List.of("abc", "-1", "99999999999", "01"), null),
+            new DocumentScan(List.of("abc", "-1", "9999999999", "01", ""), null),
             List.of(state(1, true, true)));
 
-    assertEquals(List.of("-1", "01", "99999999999", "abc"), check.otherDocumentIds());
+    assertEquals(List.of("", "-1", "01", "9999999999", "abc"), check.otherDocumentIds());
     assertEquals(
         Map.of(Disagreement.CONFIRMED_WITHOUT_DOCUMENT, List.of(1)), check.disagreements());
   }

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /** Elasticsearch document ids against the two index dates; ids only, never document content. */
 public record PublicationCheck(
@@ -17,6 +18,8 @@ public record PublicationCheck(
     long documents,
     Map<Disagreement, List<Integer>> disagreements,
     List<String> otherDocumentIds) {
+
+  private static final Pattern DATASET_ID = Pattern.compile("[1-9]\\d{0,9}");
 
   public enum Disagreement {
     /** {@code indexed_date} set, no document, not confirmed: Elasticsearch rejected the write. */
@@ -98,12 +101,11 @@ public record PublicationCheck(
 
   /** The dataset id that the bulk writer would give this document id, or null. */
   private static Integer datasetId(String id) {
-    if (id == null || id.isEmpty() || !id.chars().allMatch(Character::isDigit)) {
+    if (!DATASET_ID.matcher(id).matches()) {
       return null;
     }
     try {
-      Integer datasetId = Integer.valueOf(id);
-      return datasetId.toString().equals(id) ? datasetId : null;
+      return Integer.valueOf(id);
     } catch (NumberFormatException e) {
       return null;
     }
