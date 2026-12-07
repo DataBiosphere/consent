@@ -388,21 +388,38 @@ only.
 
 **To rotate the password:** the DUOS deployment restarts when its Kubernetes secret changes, and
 the cluster copies a new secret version at the refresh interval of the `ExternalSecret` (1 hour). A
-pod that starts with the new password before step 7 cannot log in. Thus do these steps without a
-pause, in a quiet period:
+pod that starts with the new password before step 7 cannot log in.
+
+**A rotation causes a short outage of the session operations.** PostgreSQL holds one password for
+a role. The connection pool of the BFF closes an idle connection after 10 seconds, and it uses the
+password from the start of the pod for each new connection. Thus, from step 3 below, the pods that
+run cannot open new connections. Sign-in, session reads and logout fail on a pod until the rollout
+of step 4 replaces it. The rollout replaces the pods in sequence, and each new pod needs
+1 minute or more to become ready, so the outage can continue for some minutes. While `bffEnabled`
+is `false` in an environment, its BFF does not connect to the database, and there is no outage.
+
+To make the outage short, do these steps without a pause, in a quiet period. Do step 4
+immediately after step 3. A rotation with no outage needs a second role with the same grants, and
+a change of the secret from one role to the other. This runbook does not give that procedure.
 
 1. Do steps 1 and 2.
 2. Add a version to the secret with `gcloud secrets versions add`, in the format of step 6. Do the
    check of step 6. Do not disable the old version yet.
-3. Do step 7. Open connections of the BFF stay valid.
+3. Do step 7. The outage starts here.
 4. Make the cluster copy the secret now. The deployment then restarts:
 
    ```shell
    kubectl -n <namespace> annotate externalsecret duos-env-secrets force-sync=$(date +%s) --overwrite
    ```
 
-5. Do step 8 and the checks of [Deployment](#deployment), then steps 10 and 11.
-6. Disable the old version of the secret.
+5. Make sure that the rollout is complete. The outage ends here:
+
+   ```shell
+   kubectl -n <namespace> rollout status deployment/<duos deployment> --timeout=540s
+   ```
+
+6. Do step 8 and the checks of [Deployment](#deployment), then steps 10 and 11.
+7. Disable the old version of the secret.
 
 **When the BFF needs a new table:** add the grant to step 5 and to the table in the
 [Summary](#summary), and run it in each environment before the BFF change deploys.
