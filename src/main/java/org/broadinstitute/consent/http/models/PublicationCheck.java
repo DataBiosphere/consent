@@ -33,11 +33,13 @@ public record PublicationCheck(
     /** Confirmed, but no {@code indexed_date} and no document: a confirmation the delete left. */
     CONFIRMED_WITHOUT_INDEXED_DATE,
     /** A document whose id is a number that names no dataset. */
-    DOCUMENT_WITHOUT_DATASET
+    DOCUMENT_WITHOUT_DATASET,
+    /** No date, no document and never removed: an admin decides whether to publish it. */
+    NEVER_PUBLISHED
   }
 
-  /** The two index dates of one dataset. */
-  public record IndexState(int datasetId, boolean indexed, boolean confirmed) {}
+  /** The two index dates of one dataset, and whether a removal was ever audited for it. */
+  public record IndexState(int datasetId, boolean indexed, boolean confirmed, boolean removed) {}
 
   /** The document ids that an Elasticsearch scan read, and why it stopped early, if it did. */
   public record DocumentScan(Collection<String> ids, String problem) {}
@@ -96,7 +98,10 @@ public record PublicationCheck(
     if (document) {
       return Disagreement.DOCUMENT_WITHOUT_INDEXED_DATE;
     }
-    return state.confirmed() ? Disagreement.CONFIRMED_WITHOUT_INDEXED_DATE : null;
+    if (state.confirmed()) {
+      return Disagreement.CONFIRMED_WITHOUT_INDEXED_DATE;
+    }
+    return state.removed() ? null : Disagreement.NEVER_PUBLISHED;
   }
 
   /** The dataset id that the bulk writer would give this document id, or null. */

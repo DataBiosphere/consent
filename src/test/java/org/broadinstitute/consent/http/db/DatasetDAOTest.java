@@ -1748,15 +1748,20 @@ class DatasetDAOTest extends DAOTestHelper {
     Dataset neither = insertDataset();
     Dataset indexed = insertDataset();
     Dataset confirmed = insertDataset();
+    Dataset removed = insertDataset();
     datasetDAO.updateDatasetsIndexedDate(Set.of(indexed.getDatasetId(), confirmed.getDatasetId()));
     datasetDAO.confirmDatasetsIndexed(Set.of(confirmed.getDatasetId()));
+    datasetDAO.insertDatasetAudit(
+        new DatasetAudit(
+            removed.getDatasetId(), null, "removed", removed.getCreateUserId(), "DEINDEXED"));
 
     assertThat(
         datasetDAO.findIndexStates(),
         hasItems(
-            new PublicationCheck.IndexState(neither.getDatasetId(), false, false),
-            new PublicationCheck.IndexState(indexed.getDatasetId(), true, false),
-            new PublicationCheck.IndexState(confirmed.getDatasetId(), true, true)));
+            new PublicationCheck.IndexState(neither.getDatasetId(), false, false, false),
+            new PublicationCheck.IndexState(indexed.getDatasetId(), true, false, false),
+            new PublicationCheck.IndexState(confirmed.getDatasetId(), true, true, false),
+            new PublicationCheck.IndexState(removed.getDatasetId(), false, false, true)));
   }
 
   private boolean isIndexConfirmed(int datasetId) {

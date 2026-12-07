@@ -745,14 +745,18 @@ public interface DatasetDAO extends Transactional<DatasetDAO> {
       """)
   void confirmDatasetsIndexed(@BindList("datasetIds") Set<Integer> datasetIds);
 
-  /** Whether each dataset has {@code indexed_date} and {@code index_confirmed_date}. */
+  /** Each dataset's two index dates, and whether a removal from the index was ever audited. */
   @RegisterConstructorMapper(PublicationCheck.IndexState.class)
   @SqlQuery(
       """
-      SELECT dataset_id,
-             indexed_date IS NOT NULL AS indexed,
-             index_confirmed_date IS NOT NULL AS confirmed
-      FROM dataset
+      SELECT d.dataset_id,
+             d.indexed_date IS NOT NULL AS indexed,
+             d.index_confirmed_date IS NOT NULL AS confirmed,
+             EXISTS (
+                 SELECT 1 FROM dataset_audit a
+                 WHERE a.dataset_id = d.dataset_id AND UPPER(a.change_action) = 'DEINDEXED'
+             ) AS removed
+      FROM dataset d
       """)
   List<PublicationCheck.IndexState> findIndexStates();
 

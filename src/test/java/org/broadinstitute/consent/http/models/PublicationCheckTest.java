@@ -16,7 +16,7 @@ class PublicationCheckTest {
   private static final DocumentScan EMPTY_SCAN = new DocumentScan(List.of(), null);
 
   private static IndexState state(int datasetId, boolean indexed, boolean confirmed) {
-    return new IndexState(datasetId, indexed, confirmed);
+    return new IndexState(datasetId, indexed, confirmed, false);
   }
 
   @Test
@@ -24,11 +24,20 @@ class PublicationCheckTest {
     PublicationCheck check =
         PublicationCheck.of(
             new DocumentScan(List.of("1", "1"), null),
-            List.of(state(1, true, true), state(2, false, false)));
+            List.of(state(1, true, true), new IndexState(2, false, false, true)));
 
     assertTrue(check.complete());
     assertEquals(Map.of(), check.disagreements());
     assertEquals(1, check.documents());
+  }
+
+  @Test
+  void listsADatasetWithNoDateOrDocumentUnlessAnAdminRemovedIt() {
+    PublicationCheck check =
+        PublicationCheck.of(
+            EMPTY_SCAN, List.of(state(1, false, false), new IndexState(2, false, false, true)));
+
+    assertEquals(Map.of(Disagreement.NEVER_PUBLISHED, List.of(1)), check.disagreements());
   }
 
   @Test
