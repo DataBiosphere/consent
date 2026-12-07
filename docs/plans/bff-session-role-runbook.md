@@ -13,7 +13,7 @@ new instance. Roles, grants and password hashes are part of the instance data.
 ## Summary
 
 The DUOS BFF (the Node server in duos-ui) keeps its sessions in the consent database. It signs in
-with the `consent` role, which owns all the tables. Thus the BFF connection can read all the consent
+with the `consent` role, which owns the consent tables. Thus the BFF connection can read the consent
 data, and it will have full rights on the search table.
 
 This runbook makes a role for the BFF only, `duos_bff`, with these privileges:
@@ -28,13 +28,20 @@ This runbook makes a role for the BFF only, `duos_bff`, with these privileges:
 The role has no access to the other tables. A new table gives it no access, because no default
 privileges name the role.
 
-Two facts are not obvious:
+Three facts are not obvious:
 
 - **`search_path`.** The BFF and the trigger functions use table names without a schema. For the
   `consent` role, the default `search_path` (`"$user", public`) finds the schema `consent`. For
-  `duos_bff` it does not, so the procedure sets `search_path` on the role.
+  `duos_bff` it does not, so the procedure sets `search_path` on the role. The path holds `consent`
+  and `pg_temp` only. A name on the path is trusted, so step 9 checks that the role cannot make
+  objects in `consent`.
 - **Make the role with SQL.** Do not add the user on the instance's **Users** page or with
   `gcloud sql users create`. That method can make the role a member of `cloudsqlsuperuser`.
+- **The grants are for full tables, not for columns.** The SQL of the BFF needs fewer columns:
+  `INSERT (sid, sess, expire)` and `UPDATE (sess, expire)` on `user_sessions`, and three inserted
+  and four updated columns on `user_session_audit`. Column grants are a possible later change. They
+  do not protect the audit rows, because the triggers need `UPDATE` on them with the rights of the
+  BFF.
 
 The password is set with `psql`'s `\password` command, as in
 [`consent-role-scram-password-plan.md`](consent-role-scram-password-plan.md). The `psql` client makes
@@ -45,24 +52,30 @@ The purge jobs of [`bff-session-purge-jobs-runbook.md`](bff-session-purge-jobs-r
 
 ## What You Need
 
-- `gcloud`, with permission to create Secret Manager secrets in the project
+- `gcloud`, with permission to create Secret Manager secrets and to read the logs in the project
+- `jq` and `openssl`
 - The tools of [`consent-role-scram-password-plan.md`](consent-role-scram-password-plan.md):
   `docker` for the Cloud SQL Auth Proxy, and `psql` with libpq 16 or later
+- `kubectl` and the VPN, for the checks in [Deployment](#deployment)
 - The password of the `consent` role, from the secret `consent-postgres-creds`
 
-This runbook uses placeholders: `<env>` (dev, staging or prod), `<project>` (GCP project) and
-`<instance>` (Cloud SQL instance of the consent database).
+This runbook uses placeholders: `<env>` (dev, staging or prod), `<project>` (GCP project),
+`<instance>` (Cloud SQL instance of the consent database) and `<namespace>` (Kubernetes namespace).
 
 The proxy is the method for all three environments. The SCRAM plan records a prod run through the
 proxy on 2026-10-14. The purge jobs runbook (2026-12-01) says that the network rules for prod block
-the proxy, but nobody confirmed that statement for this runbook. Record the result of step 1 in
+the proxy, but nobody confirmed that statement for this runbook. Record the result of step 2 in
 [Results](#results). If the proxy cannot connect, use [Without the Proxy](#without-the-proxy).
+
+Do not copy the output of a command into a ticket, a pull request or the Results table. Record the
+result and the date only.
 
 ## Procedure
 
-Do one environment at a time: dev, then staging, then prod. Dev already has steps 3 to 5. Before
-you start staging, do [Check the BFF operations](#check-the-bff-operations) on dev. If it finds an
-absent grant, add the grant to step 5 first.
+Do one environment at a time: dev, then staging, then prod. Dev already has steps 4 and 5 in an
+older form: see [Dev only](#dev-only-the-remaining-steps). Before you start staging, do
+[Check the BFF operations](#check-the-bff-operations) on dev. If it finds an absent grant, add the
+grant to step 5 first.
 
 1. **Start the proxy.** Do step 2 of the SCRAM plan. It gives you a proxy on `127.0.0.1:5434`.
 
@@ -74,9 +87,9 @@ absent grant, add the grant to step 5 first.
    psql -X "$CONN user=consent"
    ```
 
-   Do steps 3 to 5, 7 and 9 in this session.
+   A prompt of `psql` shows that the proxy connects. Do steps 3 to 5, 7 and 9 in this session.
 
-3. **Check the schema of the tables.** Expect two rows with `consent` in `schemaname` and in
+3. **Check the schema and the settings.** Expect two rows with `consent` in `schemaname` and in
    `tableowner`:
 
    ```sql
@@ -84,28 +97,38 @@ absent grant, add the grant to step 5 first.
     WHERE tablename IN ('user_sessions', 'user_session_audit');
    ```
 
-   If `schemaname` is different, use that schema name in step 5. If `tableowner` is not `consent`,
-   stop: find the owner before you continue.
+   If `schemaname` is different, use that schema name in steps 5 and 9 and in
+   [Rollback](#rollback). If `tableowner` is not `consent`, stop: find the owner before you continue.
 
-4. **Make the role, with no password.** A role with no password cannot log in, so the sequence is
-   safe.
+   Then run the two commands. Expect `scram-sha-256` and `none`:
+
+   ```sql
+   SHOW password_encryption;
+   SHOW log_statement;
+   ```
+
+   `psql` uses `password_encryption` when it makes the hash in step 7. If it is not `scram-sha-256`,
+   run `SET password_encryption = 'scram-sha-256';` in this session. If `log_statement` is not
+   `none`, the server log gets the statements of this runbook. They hold no password, but tell the
+   team.
+
+4. **Make the role, with no password.** A role with no password cannot log in with a password.
 
    ```sql
    CREATE ROLE duos_bff LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
    ```
 
-5. **Give the privileges.**
+5. **Give the privileges.** The table names have the schema from step 3.
 
    ```sql
    GRANT CONNECT ON DATABASE consent TO duos_bff;
    GRANT USAGE ON SCHEMA consent TO duos_bff;
-   ALTER ROLE duos_bff IN DATABASE consent SET search_path = consent, public;
-   GRANT SELECT, INSERT, UPDATE, DELETE ON user_sessions TO duos_bff;
-   GRANT SELECT, INSERT, UPDATE ON user_session_audit TO duos_bff;
+   ALTER ROLE duos_bff IN DATABASE consent SET search_path = consent, pg_temp;
+   GRANT SELECT, INSERT, UPDATE, DELETE ON consent.user_sessions TO duos_bff;
+   GRANT SELECT, INSERT, UPDATE ON consent.user_session_audit TO duos_bff;
    ```
 
-6. **Make the secret.** First look at the settings of the secret that exists, and use the same
-   replication policy and access for the new one:
+6. **Make the secret.** First look at the settings of the secret that exists:
 
    ```shell
    gcloud secrets describe consent-postgres-creds --project <project>
@@ -120,13 +143,26 @@ absent grant, add the grant to step 5 first.
      | gcloud secrets create duos-bff-postgres-creds --project <project> --data-file=-
    ```
 
-   If the secret already exists (for example after a restore of the instance), skip this command:
-   step 7 reads the password from the secret.
+   If `describe` showed a replication policy that is not automatic, add the same
+   `--replication-policy` and `--locations` flags to the command. If `get-iam-policy` showed
+   bindings, give the new secret the same bindings. No bindings mean that the access comes from the
+   project.
+
+   If the secret already exists (for example after a restore of the instance), do not make it
+   again.
+
+   Then check the content of the secret. This command shows no password. It must print `true`:
+
+   ```shell
+   gcloud --project <project> secrets versions access latest --secret=duos-bff-postgres-creds \
+     | jq -e '.username == "duos_bff" and (.password | type == "string" and length >= 32)'
+   ```
 
    Use a different password in each environment. The DUOS chart reads the keys `username` and
    `password` only. The instance name is not necessary: the chart has it in its values.
 
-7. **Set the password.** Copy the password from the secret to the clipboard, for example on macOS:
+7. **Set the password.** Do this only after the check of step 6 printed `true`. Copy the password
+   from the secret to the clipboard, for example on macOS:
    `gcloud --project <project> secrets versions access latest --secret=duos-bff-postgres-creds | jq -j .password | pbcopy`.
    In the session of terminal A, run the command below and paste the password at both prompts:
 
@@ -134,13 +170,13 @@ absent grant, add the grant to step 5 first.
    \password duos_bff
    ```
 
-8. **Check the login and the limits of the role.** In terminal B:
+8. **Check the login, the limits and the writes of the role.** In terminal B:
 
    ```shell
    export PGPASSWORD="$(gcloud --project <project> secrets versions access latest --secret=duos-bff-postgres-creds | jq -r .password)"
    CONN="host=127.0.0.1 port=5434 dbname=consent sslmode=disable"
-   psql -X "$CONN user=duos_bff require_auth=scram-sha-256" -tAc "SELECT current_user, count(*) FROM user_sessions"
-   psql -X "$CONN user=duos_bff" -tAc "SELECT count(*) FROM users"
+   psql -X -w "$CONN user=duos_bff require_auth=scram-sha-256" -tAc "SELECT current_user, count(*) FROM user_sessions"
+   psql -X -w "$CONN user=duos_bff" -tAc "SELECT count(*) FROM users"
    ```
 
    The first command must print `duos_bff` and a number. It shows that the password in the secret
@@ -151,70 +187,98 @@ absent grant, add the grant to step 5 first.
    with their triggers, and then removes its changes:
 
    ```shell
-   psql -X "$CONN user=duos_bff" <<'SQL'
+   psql -X -w -v ON_ERROR_STOP=1 "$CONN user=duos_bff" <<'SQL'
    BEGIN;
    INSERT INTO user_sessions (sid, sess, expire)
      VALUES ('runbook-check', '{"cookie":{}}', NOW() + interval '1 minute');
-   UPDATE user_sessions SET sess = '{"cookie":{},"idp":"google"}' WHERE sid = 'runbook-check';
+   UPDATE user_sessions
+      SET sess = '{"cookie":{},"__fastifySessionMetadata":{"generation":"runbook-check-2"}}'
+    WHERE sid = 'runbook-check';
    UPDATE user_session_audit SET end_reason = 'logout'
     WHERE sid_hash = encode(sha256('runbook-check'::bytea), 'hex') AND ended_at IS NULL;
    DELETE FROM user_sessions WHERE sid = 'runbook-check';
+   SELECT end_reason, ended_at IS NOT NULL AS ended FROM user_session_audit
+    WHERE sid_hash = encode(sha256('runbook-check'::bytea), 'hex') ORDER BY id;
    ROLLBACK;
    SQL
    ```
 
-   Expect `INSERT 0 1`, `UPDATE 1`, `UPDATE 1`, `DELETE 1` and `ROLLBACK`, with no error. An error
-   that names `user_session_audit` means that a grant of step 5 is absent.
+   Expect `INSERT 0 1`, `UPDATE 1`, `UPDATE 1`, `DELETE 1`, then two rows, then `ROLLBACK`. The two
+   rows must be `rotated | t` and `logout | t`. They show that the rotation trigger closed the first
+   audit row, and that the delete trigger closed the second one and kept the logout reason. An
+   error stops the command. An error that names `user_session_audit` means that a grant of step 5
+   is absent.
 
-9. **Check the effective grants.** In the session of terminal A, run the query. Expect two rows
-   only: `consent.user_sessions` and `consent.user_session_audit`.
+9. **Check the effective access.** In the session of terminal A, run the query. It finds each
+   table, view and foreign table on which the role has a table privilege or a column privilege.
+   Expect two rows only: `consent.user_sessions` and `consent.user_session_audit`.
 
    ```sql
    SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND c.relkind IN ('r','v','m','p')
-      AND has_table_privilege('duos_bff', c.oid, 'SELECT');
+    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND c.relkind IN ('r','v','m','p','f')
+      AND (has_table_privilege('duos_bff', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+           OR has_any_column_privilege('duos_bff', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'));
    ```
 
-   More rows mean that `PUBLIC` or a different grant gives too much access. Then run this query.
-   Expect `true`, `true`, `false`:
+   Each other row is a grant to `duos_bff` or to `PUBLIC`. Read each one. If it gives access to
+   consent data, stop. A view of an extension is not a problem: record its name.
+
+   Then check the attributes and the memberships of the role. Expect one row with `f` in each
+   column, and then no rows:
+
+   ```sql
+   SELECT rolsuper, rolcreaterole, rolcreatedb, rolinherit, rolreplication, rolbypassrls
+     FROM pg_roles WHERE rolname = 'duos_bff';
+   SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+    WHERE m.member = 'duos_bff'::regrole;
+   ```
+
+   Then check the schema. Expect `true`, `false`:
 
    ```sql
    SELECT has_schema_privilege('duos_bff', 'consent', 'USAGE') AS schema_usage,
-          has_table_privilege('duos_bff', 'consent.user_sessions', 'UPDATE') AS sessions_update,
-          pg_has_role('duos_bff', 'cloudsqlsuperuser', 'MEMBER') AS is_admin;
+          has_schema_privilege('duos_bff', 'consent', 'CREATE') AS create_in_consent;
    ```
 
-   Also record if the role can make objects. `false` is the best result for each column. `true`
-   comes from a grant to `PUBLIC` on the schema, which this runbook does not change:
+   If `create_in_consent` is `true`, stop. The role can then put an object in front of a table
+   name that the BFF trusts.
+
+   Last, look for functions that run with the rights of their owner. Each role can call them.
+   Expect no rows. If there are rows, read each function before you continue:
 
    ```sql
-   SELECT has_schema_privilege('duos_bff', 'consent', 'CREATE') AS create_in_consent,
-          has_schema_privilege('duos_bff', 'public', 'CREATE') AS create_in_public;
+   SELECT n.nspname, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema');
    ```
 
-10. **Check the logs.** The instances log no statements, so no log holds the SQL of this runbook.
-    This command must print no statement text. A `password authentication failed` line from a
-    wrong login is not a problem.
+10. **Check the logs.** `\password` sends only the hash, so no log can hold the password. This
+    command counts the log entries that hold a password statement for the role. Expect `0`. It
+    counts only, because an entry can hold the hash.
 
     ```shell
     gcloud logging read 'resource.type="cloudsql_database"
       AND resource.labels.database_id="<project>:<instance>"
-      AND textPayload:"duos_bff" AND textPayload:"PASSWORD"' \
-      --project <project> --freshness=3h --format='value(textPayload)'
+      AND textPayload:"duos_bff" AND textPayload:"PASSWORD '"'"'"' \
+      --project <project> --freshness=3h --format='value(insertId)' | wc -l
     ```
 
-11. **Clean up:** close the two sessions, `docker rm -f scram-proxy`, `unset PGPASSWORD`, and clear
-    the clipboard.
+    If the count is not `0`, the instance logs statements. Read the entries in the Logs Explorer,
+    and tell the team.
+
+11. **Clean up:** close the two sessions, `docker rm -f scram-proxy`, `unset PGPASSWORD` in the two
+    terminals, and clear the clipboard.
 
 ### Dev only: the remaining steps
 
-Dev got steps 3 to 5 on 2026-12-04, before this runbook existed. For dev, do steps 1, 2 and 6 to
-11. Step 7 sets the password of the role from the secret.
+Dev got an older form of steps 4 and 5 on 2026-12-04, before this runbook existed. For dev, do
+steps 1 to 3, then the statements below in the session of terminal A, then steps 6 to 11. Step 7
+sets the password of the role from the secret.
 
-The first statement set on dev also gave the role `USAGE` on the schema `public`. It gives no access
-to consent data. Remove it, so that dev agrees with the other environments:
+The older form put `public` on the `search_path`, and it gave the role `USAGE` on the schema
+`public`. These statements make dev agree with step 5:
 
 ```sql
+ALTER ROLE duos_bff IN DATABASE consent SET search_path = consent, pg_temp;
 REVOKE USAGE ON SCHEMA public FROM duos_bff;
 ```
 
@@ -223,29 +287,32 @@ REVOKE USAGE ON SCHEMA public FROM duos_bff;
 Use this method when the proxy cannot connect to the instance. Cloud SQL Studio replaces `psql`,
 and a local Postgres makes the hash.
 
-Nobody tried this method yet. Step 5 assumes that Cloud SQL Studio lets a role with these few
-privileges sign in. If it does not, the DUOS pod test in [Deployment](#deployment) is the login
-check.
+Nobody tried this method yet. Step 5 below assumes that Cloud SQL Studio lets a role with these
+few privileges sign in. Cloud SQL Studio cannot do the `require_auth` check. The DUOS pod test in
+[Deployment](#deployment) replaces it, because Node in FIPS mode can log in with SCRAM only.
 
 1. Do steps 3 to 5 and step 9 in Cloud SQL Studio, on the `consent` database as `consent`. Run each
    statement alone and read its message. Do step 6 on your laptop.
-2. Start a local Postgres of the same major version as the instance, and connect to it:
+2. Start a local Postgres of the same major version as the instance. It publishes no port, and its
+   superuser password is random:
 
    ```shell
-   docker run -d --name hash-pg -e POSTGRES_PASSWORD=local -p 127.0.0.1:5435:5432 postgres:<major version>
-   PGPASSWORD=local psql -X "host=127.0.0.1 port=5435 user=postgres"
+   docker run -d --name hash-pg -e POSTGRES_PASSWORD="$(openssl rand -hex 16)" postgres:<major version>
+   docker exec -it hash-pg psql -X -U postgres
    ```
 
+   If `psql` cannot connect, wait some seconds and run the second command again.
 3. In that local session, make the hash of the password from the secret. Paste the password at
    both prompts of `\password`:
 
    ```sql
+   SET password_encryption = 'scram-sha-256';
    CREATE ROLE duos_bff LOGIN;
    \password duos_bff
    SELECT rolpassword FROM pg_authid WHERE rolname = 'duos_bff';
    ```
 
-   The result starts with `SCRAM-SHA-256$`.
+   The result starts with `SCRAM-SHA-256$`. Treat it as a secret.
 4. In Cloud SQL Studio, set that hash on the role. The server stores a value in this format as it
    is. The statement holds the hash only.
 
@@ -254,9 +321,12 @@ check.
    ```
 
 5. Sign out of Cloud SQL Studio. Sign in again on the `consent` database as `duos_bff`, with the
-   password from the secret. Run the two `SELECT` statements and the transaction of step 8.
-   Expect the same results.
-6. Clean up: `docker rm -f hash-pg`, and clear the clipboard.
+   password from the secret. Run the two `SELECT` statements of step 8, each alone. Then run the
+   transaction of step 8, from `BEGIN` to `ROLLBACK`, as one execution. Cloud SQL Studio can use a
+   new session for each execution, so a part of the transaction alone can keep its rows. Expect
+   the same results as in step 8.
+6. Clean up: `docker rm -f -v hash-pg`, and clear the clipboard. The `-v` flag removes the data
+   volume, which holds the hash.
 
 ## Deployment
 
@@ -266,35 +336,47 @@ staging and prod together. Merge the change only after the role and the secret e
 environments.
 
 The cluster must also be able to read the new secret. After each environment deploys, check the
-`ExternalSecret` of DUOS. Its `READY` column must show `True`. An error there means that the secret
-store has no access to `duos-bff-postgres-creds`: give it the access that step 6 showed for
-`consent-postgres-creds`.
+`ExternalSecret` of DUOS, then the rollout:
 
 ```shell
-kubectl -n <namespace> get externalsecret
+kubectl -n <namespace> get externalsecret duos-env-secrets
+kubectl -n <namespace> rollout status deployment/<duos deployment> --timeout=540s
 ```
 
+The `READY` column must show `True`. If it does not, read the condition with `kubectl describe`.
+The cause can be an absent secret, an absent key, or no access of the secret store to
+`duos-bff-postgres-creds`.
+
 Then run the DUOS pod test from step 7 of the SCRAM plan. It must print `OK` with
-`current_user` = `duos_bff`.
+`current_user` = `duos_bff`. That test uses one pod. The deployment has three, so run it for each
+pod (`kubectl -n <namespace> get pods`, then `kubectl exec <pod>` in place of `deploy/…`).
 
 ### Check the BFF operations
 
 Do this one time, on dev, after the dev procedure and before the staging procedure. It does not
 need the deployment. The deployed environments have `bffEnabled` = `false`, so their sign-in
 routes are off. Run the BFF on your laptop against the dev database, as the header of
-`docker-compose.cloudsql.yaml` in duos-ui tells you. Set `DUOS_DB_USER` and `DUOS_DB_PASSWORD` in
-`.env.local` to the values of `duos-bff-postgres-creds`. Then:
+`docker-compose.cloudsql.yaml` in duos-ui tells you. Two settings are necessary:
+
+- `DUOS_DB_USER` and `DUOS_DB_PASSWORD` in `.env.local` hold the values of
+  `duos-bff-postgres-creds`.
+- `bffEnabled` is `true` in the local `public/config.json`. With `false`, the server does not make
+  the sign-in routes, and the test shows nothing.
+
+Then:
 
 1. Sign in. A failure here that names `user_session_audit` means that a grant of step 5 is absent.
 2. Use the application until the session rotates, or sign in a second time.
 3. Log out.
-4. As `consent`, read the newest audit rows. Expect the row of your session with
-   `end_reason` = `logout`. The value `expired` means that the logout update failed.
+4. As `consent`, read your newest audit rows. Expect the newest row with `end_reason` = `logout`.
+   The value `expired` in a row that ended at your logout means that the logout update failed.
 
    ```sql
-   SELECT user_email, idp, created_at, ended_at, end_reason FROM user_session_audit
-    ORDER BY id DESC LIMIT 5;
+   SELECT created_at, ended_at, end_reason FROM consent.user_session_audit
+    WHERE user_email = '<your email>' ORDER BY id DESC LIMIT 3;
    ```
+
+5. Put the `consent` values back into `.env.local`.
 
 ### Check the search table
 
@@ -305,47 +387,67 @@ record the result.
 ## Rollback
 
 Point `db_user` and `db_password` in terra-helmfile back at `consent-postgres-creds`, and deploy. The
-sessions stay valid, because the table does not change.
+sessions stay valid, because the table does not change. Run the DUOS pod test for each pod. It must
+print `OK` with `current_user` = `consent`.
 
-To remove the role, run as `consent` on the `consent` database:
+Remove the role only after that test. Run as `consent` on the `consent` database:
 
 ```sql
-REVOKE ALL ON user_sessions, user_session_audit FROM duos_bff;
+BEGIN;
+REVOKE ALL ON consent.user_sessions, consent.user_session_audit FROM duos_bff;
 REVOKE ALL ON SCHEMA consent, public FROM duos_bff;
 REVOKE ALL ON DATABASE consent FROM duos_bff;
 DROP ROLE duos_bff;
+COMMIT;
 ```
+
+If `DROP ROLE` fails, its message names the objects that still depend on the role. Run `ROLLBACK`,
+remove each dependency, and start again.
 
 Then delete the secret: `gcloud secrets delete duos-bff-postgres-creds --project <project>`.
 
 ## BEEs and Local Databases
 
-BEEs and local databases keep the `consent` credential. The postgres chart of a BEE makes one user
-only, and these databases hold no production data.
+BEEs and local databases keep the `consent` credential. The postgres chart of a BEE makes one login
+only.
 
 ## Maintenance
 
-**To rotate the password:** add a version to the secret with `gcloud secrets versions add`, then do
-steps 1, 2, 7, 8, 10 and 11. The cluster copies the new version at the refresh interval of the
-`ExternalSecret` (`externalSecrets.refreshInterval` in the DUOS chart). Wait for that copy, then
-restart the DUOS deployment. The BFF cannot make new connections between step 7 and the restart, so
-do the rotation in a quiet period.
+**To rotate the password:** the DUOS deployment restarts when its Kubernetes secret changes, and
+the cluster copies a new secret version at the refresh interval of the `ExternalSecret` (1 hour). A
+pod that starts with the new password before step 7 cannot log in. Thus do these steps without a
+pause, in a quiet period:
+
+1. Do steps 1 and 2.
+2. Add a version to the secret with `gcloud secrets versions add`, in the format of step 6. Do the
+   check of step 6. Do not disable the old version yet.
+3. Do step 7. Open connections of the BFF stay valid.
+4. Make the cluster copy the secret now. The deployment then restarts:
+
+   ```shell
+   kubectl -n <namespace> annotate externalsecret duos-env-secrets force-sync=$(date +%s) --overwrite
+   ```
+
+5. Do step 8 and the checks of [Deployment](#deployment), then steps 10 and 11.
+6. Disable the old version of the secret.
 
 **When the BFF needs a new table:** add the grant to step 5 and to the table in the
 [Summary](#summary), and run it in each environment before the BFF change deploys.
 
 ## Results
 
+Record the result and the date only, with no command output.
+
 | Check | Dev | Staging | Prod |
 | --- | --- | --- | --- |
-| 1. Proxy connects | | | |
-| 3. Schema of the tables | `consent` (2026-12-04) | | |
-| 4, 5. Role and privileges | Done (2026-12-04) | | |
-| 6. Secret | | | |
+| 2. Proxy connects | | | |
+| 3. Schema of the tables, and the settings | Schema `consent` (2026-12-04) | | |
+| 4, 5. Role and privileges | Older form (2026-12-04) | | |
+| 6. Secret, and its content check | | | |
 | 7. Password with `\password` | | | |
 | 8. Login, denied read of `users`, and the write transaction | | | |
-| 9. Effective grants, and `is_admin` = `false` | Passed (2026-12-04) | | |
+| 9. Effective access | | | |
 | 10. Logs | | | |
-| DUOS pod test after the deploy | | | |
+| `ExternalSecret`, and the DUOS pod test for each pod | | | |
 | BFF operations (dev only) | | Not applicable | Not applicable |
 | Denied read of the search table | | | |
