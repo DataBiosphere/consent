@@ -451,7 +451,7 @@ Record the result and the date only, with no command output.
 | 6. Secret, and its content check | Done (2026-12-07) | | |
 | 7. Password with `\password` | Done (2026-12-07) | | |
 | 8. Login, denied read of `users`, and the write transaction | Passed (2026-12-07) | | |
-| 9. Effective access | | | |
+| 9. Effective access | Passed (2026-12-07) | | |
 | 10. Logs | | | |
 | `ExternalSecret`, and the DUOS pod test for each pod | | | |
 | BFF operations (dev only) | | Not applicable | Not applicable |
