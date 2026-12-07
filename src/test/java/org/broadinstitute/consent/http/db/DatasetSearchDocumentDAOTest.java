@@ -56,6 +56,8 @@ class DatasetSearchDocumentDAOTest extends DAOTestHelper {
             h.createQuery(
                     """
                     SELECT document ->> 'name' AS name, array_to_string(data_types, ',') AS types,
+                           array_to_string(data_use_codes, ',') AS codes,
+                           array_to_string(data_use_modifier_codes, ',') AS modifiers,
                            update_date
                     FROM dataset_search_document WHERE dataset_id = :id
                     """)
@@ -70,8 +72,8 @@ class DatasetSearchDocumentDAOTest extends DAOTestHelper {
         datasetId,
         "{\"name\": \"%s\"}".formatted(name),
         "open",
-        List.of("gru"),
-        List.of(),
+        List.of("GRU"),
+        List.of("NMDS", "Pub"),
         dataTypes,
         null,
         10,
@@ -116,6 +118,8 @@ class DatasetSearchDocumentDAOTest extends DAOTestHelper {
           return null;
         });
     assertEquals("wgs,genomic", row(first).get("types"));
+    assertEquals("gru", row(first).get("codes"));
+    assertEquals("nmds,pub", row(first).get("modifiers"));
     Object created = row(first).get("update_date");
 
     inTransaction(
