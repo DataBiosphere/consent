@@ -416,6 +416,18 @@ public class DatasetResource extends Resource {
     }
   }
 
+  @GET
+  @Path("/index/publication-check")
+  @Produces(MediaType.APPLICATION_JSON)
+  @RolesAllowed(ADMIN)
+  public Response checkPublication(@Auth DuosUser duosUser) {
+    try {
+      return Response.ok(elasticSearchService.checkPublication()).build();
+    } catch (Exception e) {
+      return createExceptionResponse(e);
+    }
+  }
+
   @POST
   @Path("/index/{datasetId}")
   @RolesAllowed(ADMIN)
