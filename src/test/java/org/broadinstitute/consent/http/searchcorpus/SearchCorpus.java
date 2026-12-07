@@ -61,14 +61,14 @@ public record SearchCorpus(
   public record DacRow(String key, String name, Set<String> chairKeys, Set<String> memberKeys) {}
 
   /**
-   * @param publicVisibility true, false, or null for a study that never set it
+   * @param publicVisibility never null: {@code study.public_visibility} is {@code NOT NULL}
    * @param custodianEmails the data custodian emails, as a submitter typed them
    */
   public record StudyRow(
       String key,
       String name,
       String description,
-      Boolean publicVisibility,
+      boolean publicVisibility,
       String creatorKey,
       List<String> custodianEmails) {}
 

@@ -39,7 +39,6 @@ public final class SearchCorpusCore {
 
   public static final String STUDY_PUBLIC = "study-public";
   public static final String STUDY_PRIVATE = "study-private";
-  public static final String STUDY_VISIBILITY_UNSET = "study-visibility-unset";
   public static final String STUDY_WITHOUT_DATASETS = "study-without-datasets";
 
   /** A user with no role who created {@link #STUDY_PRIVATE}. */
@@ -131,13 +130,6 @@ public final class SearchCorpusCore {
                     "  corpus-%s@%s ".formatted(CUSTODIAN, SearchCorpus.EMAIL_DOMAIN),
                     "Corpus-%s@Corpus.INVALID".formatted(CUSTODIAN_IN_ANOTHER_CASE))),
             new StudyRow(
-                STUDY_VISIBILITY_UNSET,
-                "Corpus study without a visibility value",
-                "A study that never set its visibility.",
-                null,
-                admin,
-                List.of()),
-            new StudyRow(
                 STUDY_WITHOUT_DATASETS,
                 "Corpus study without datasets",
                 "A public study with no dataset.",
@@ -147,7 +139,7 @@ public final class SearchCorpusCore {
 
     List<DatasetRow> datasets = new ArrayList<>();
     // A published, approved, controlled dataset of each study in each DAC.
-    for (String study : List.of(STUDY_PUBLIC, STUDY_PRIVATE, STUDY_VISIBILITY_UNSET)) {
+    for (String study : List.of(STUDY_PUBLIC, STUDY_PRIVATE)) {
       for (String dac : List.of(DAC_A, DAC_B)) {
         add(datasets, study, dac, admin, CONTROLLED, true, Publication.PUBLISHED);
       }

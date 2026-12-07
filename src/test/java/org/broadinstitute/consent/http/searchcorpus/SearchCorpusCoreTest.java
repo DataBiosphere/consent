@@ -119,7 +119,14 @@ class SearchCorpusCoreTest {
     assertTrue(trimmed.contains(custodian.email()));
     assertFalse(trimmed.contains(otherCase.email()));
     assertTrue(trimmed.stream().anyMatch(e -> e.equalsIgnoreCase(otherCase.email())));
-    assertFalse(users.get(SearchCorpusCore.NO_INSTITUTION).hasInstitution());
+  }
+
+  @Test
+  void oneResearcherHasNoInstitution() {
+    List<UserRow> without = core.users().stream().filter(u -> !u.hasInstitution()).toList();
+
+    assertEquals(List.of(users.get(SearchCorpusCore.NO_INSTITUTION)), without);
+    assertEquals(Set.of(UserRoles.RESEARCHER), without.getFirst().roles());
   }
 
   @Test
@@ -129,7 +136,7 @@ class SearchCorpusCoreTest {
     Set<String> studiesWithDatasets =
         core.datasets().stream().map(DatasetRow::studyKey).collect(Collectors.toSet());
 
-    assertEquals(new HashSet<>(Arrays.asList(true, false, null)), visibilities);
+    assertEquals(Set.of(true, false), visibilities);
     assertFalse(studiesWithDatasets.contains(SearchCorpusCore.STUDY_WITHOUT_DATASETS));
     assertTrue(studiesWithDatasets.contains(null), "a dataset without a study");
   }
@@ -153,6 +160,10 @@ class SearchCorpusCoreTest {
     assertEquals(
         Set.of(SearchCorpusCore.MEMBER_OF_DAC_WITHOUT_DATASETS),
         dacs.get(SearchCorpusCore.DAC_WITHOUT_DATASETS).memberKeys());
+    assertFalse(
+        dacs.get(SearchCorpusCore.DAC_B)
+            .memberKeys()
+            .contains(SearchCorpusCore.MEMBER_OF_DAC_WITHOUT_DATASETS));
     // The approval rule needs published rows: a row in no index tests nothing.
     assertTrue(
         core.datasets().stream()
