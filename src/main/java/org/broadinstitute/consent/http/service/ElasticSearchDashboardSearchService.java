@@ -166,7 +166,7 @@ public class ElasticSearchDashboardSearchService implements DashboardSearchServi
   }
 
   @Override
-  public InstitutionLibrary getInstitutionLibraryCounts(Integer institutionId) {
+  public InstitutionLibrary getInstitutionLibraryCounts(User user) {
     String query =
         """
         {
@@ -176,7 +176,7 @@ public class ElasticSearchDashboardSearchService implements DashboardSearchServi
           "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}}
         }
         """
-            .formatted(institutionId);
+            .formatted(user.getInstitutionId());
     JsonObject response = search(query, "Unable to load institution library statistics");
     long datasets =
         response.getAsJsonObject("hits").getAsJsonObject("total").get(VALUE_FIELD).getAsLong();
