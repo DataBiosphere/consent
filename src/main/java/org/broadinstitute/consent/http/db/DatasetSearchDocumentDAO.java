@@ -47,7 +47,10 @@ public interface DatasetSearchDocumentDAO {
     }
   }
 
-  /** Share-locks the DACs in id order, so a rule toggle waits for the transaction. */
+  /**
+   * Share-locks the DACs in id order. A writer that locks a DAC row for update, as a rule toggle
+   * must, then waits for the transaction; inserts and deletes of the DAC's rules alone do not.
+   */
   @SqlQuery(
       """
       SELECT dac_id
