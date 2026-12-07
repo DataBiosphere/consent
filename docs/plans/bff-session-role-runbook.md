@@ -413,14 +413,14 @@ Record the result and the date only, with no command output.
 
 | Check | Dev | Staging | Prod |
 | --- | --- | --- | --- |
-| 2. Proxy connects | Passed (2026-12-07) | | Passed (2026-12-07) |
-| 3. Schema of the tables, and the settings | Schema `consent` (2026-12-04) | | |
-| 4, 5. Role and privileges | Done (2026-12-04), `search_path` corrected (2026-12-07) | | |
-| 6. Secret, and its content check | Done (2026-12-07) | | |
-| 7. Password with `\password` | Done (2026-12-07) | | |
-| 8. Login, denied read of `users`, and the write transaction | Passed (2026-12-07) | | |
-| 9. Effective access | Passed (2026-12-07) | | |
-| 10. Logs | Passed, count 0 (2026-12-07) | | |
+| 2. Proxy connects | Passed (2026-12-07) | Passed (2026-12-07) | Passed (2026-12-07) |
+| 3. Schema of the tables, and the settings | Schema `consent` (2026-12-04) | Schema `consent` (2026-12-07) | |
+| 4, 5. Role and privileges | Done (2026-12-04), `search_path` corrected (2026-12-07) | Done (2026-12-07) | |
+| 6. Secret, and its content check | Done (2026-12-07) | Done (2026-12-07) | |
+| 7. Password with `\password` | Done (2026-12-07) | Done (2026-12-07) | |
+| 8. Login, denied read of `users`, and the write transaction | Passed (2026-12-07) | Passed (2026-12-07) | |
+| 9. Effective access | Passed (2026-12-07) | Passed (2026-12-07) | |
+| 10. Logs | Passed, count 0 (2026-12-07) | Passed (2026-12-07) | |
 | `ExternalSecret`, and the DUOS pod test for each pod | | | |
 | BFF operations (dev only) | Passed, audit row shows `logout` (2026-12-07) | Not applicable | Not applicable |
 | Denied read of the search table | | | |
