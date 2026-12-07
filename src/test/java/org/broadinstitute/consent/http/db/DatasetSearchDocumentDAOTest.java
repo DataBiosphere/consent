@@ -3,13 +3,17 @@ package org.broadinstitute.consent.http.db;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDataset;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
+import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -142,5 +146,36 @@ class DatasetSearchDocumentDAOTest extends DAOTestHelper {
 
     assertEquals(
         List.of(dacId), inTransaction(dao -> dao.lockDacs(List.of(Integer.MAX_VALUE, dacId))));
+  }
+
+  /** Runs the lock in one transaction and asserts that the statement waits for it in another. */
+  private void assertBlocks(Consumer<DatasetSearchDocumentDAO> lock, String statement) {
+    try (Handle holder = jdbi.open();
+        Handle other = jdbi.open()) {
+      holder.begin();
+      lock.accept(holder.attach(DatasetSearchDocumentDAO.class));
+
+      other.begin();
+      other.execute("SET LOCAL lock_timeout = '100ms'");
+      assertThrows(UnableToExecuteStatementException.class, () -> other.execute(statement));
+      other.rollback();
+      holder.rollback();
+    }
+  }
+
+  @Test
+  void theDatasetLockMakesAnUpdateOfTheDatasetWait() {
+    assertBlocks(
+        dao -> dao.lockDatasets(List.of(first)),
+        "UPDATE dataset SET name = 'changed' WHERE dataset_id = %d".formatted(first));
+  }
+
+  @Test
+  void theDacShareLockMakesALockForAnUpdateOfTheDacWait() {
+    Integer dacId = dacDAO.createDac("dac " + UUID.randomUUID(), "description", userId);
+
+    assertBlocks(
+        dao -> dao.lockDacs(List.of(dacId)),
+        "SELECT 1 FROM dac WHERE dac_id = %d FOR NO KEY UPDATE".formatted(dacId));
   }
 }
