@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -263,6 +264,19 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
 
     assertTrue(sent.contains("test disease"));
     assertEquals(sent, dataUseJson());
+  }
+
+  @Test
+  void buildsADatasetWithoutAStudy() {
+    Integer noStudyId =
+        datasetDAO.insertDataset(
+            "no study", user.getUserId(), null, "{\"generalUse\": true}", dacId);
+
+    List<DatasetTerm> built =
+        jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(noStudyId)));
+
+    assertEquals(1, built.size());
+    assertNull(built.get(0).getStudy());
   }
 
   @Test
