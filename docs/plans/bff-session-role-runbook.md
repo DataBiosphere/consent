@@ -360,13 +360,27 @@ pod (`kubectl -n <namespace> get pods`, then `kubectl exec <pod>` in place of `d
 
 Do this one time, on dev, after the dev procedure and before the staging procedure. It does not
 need the deployment. The deployed environments have `bffEnabled` = `false`, so their sign-in
-routes are off. Run the BFF on your laptop against the dev database, as the header of
-`docker-compose.cloudsql.yaml` in duos-ui tells you. Two settings are necessary:
+routes are off. Run the BFF on your laptop against the dev database. `DEVNOTES.md` in duos-ui
+gives the full procedure, in "Method 1", step 3, row "Remote dev database". Two settings are
+necessary:
 
 - `DUOS_DB_USER` and `DUOS_DB_PASSWORD` in `.env.local` hold the values of
   `duos-bff-postgres-creds`.
 - `bffEnabled` is `true` in the local `public/config.json`. With `false`, the server does not make
   the sign-in routes, and the test shows nothing.
+
+Start the proxy and the BFF from the duos-ui directory. Do the one-time prerequisites of
+"Method 4" in `DEVNOTES.md` first. The proxy of the compose file uses host port 5432, so stop a
+local Consent stack that holds that port.
+
+```shell
+docker compose --env-file .env.local -f docker-compose.yaml -f docker-compose.cloudsql.yaml up -d cloudsql-proxy
+docker compose --env-file .env.local -f docker-compose.yaml -f docker-compose.cloudsql.yaml ps cloudsql-proxy
+pnpm run start:bff
+```
+
+The `ps` command must show `healthy` before you start the BFF. After the check, stop the proxy
+with the first command, with `stop cloudsql-proxy` in place of `up -d cloudsql-proxy`.
 
 Then:
 
