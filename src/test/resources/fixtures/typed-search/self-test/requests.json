@@ -52,5 +52,10 @@
   {"error": "unknown facet key: workspaceAccess", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "facets": [{"key": "workspaceAccess"}]}},
   {"error": "unknown sort key: access", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "sort": {"key": "access"}}},
   {"error": "unknown sort key: dataUse", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "sort": {"key": "dataUse"}}},
-  {"error": "unknown facet key: accessManagement", "request": {"view": "assets", "assetType": "models", "scope": {"library": null}, "facets": [{"key": "accessManagement"}]}}
+  {"error": "unknown facet key: accessManagement", "request": {"view": "assets", "assetType": "models", "scope": {"library": null}, "facets": [{"key": "accessManagement"}]}},
+  {"error": "unknown facet key: modelDataUse", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "facets": [{"key": "modelDataUse"}]}},
+  {"error": "unknown facet key: workspaceAccessManagement", "request": {"view": "assets", "assetType": "models", "scope": {"library": null}, "facets": [{"key": "workspaceAccessManagement"}]}},
+  {"error": "unknown facet key: modelDataUseModifiers", "request": {"view": "studies", "scope": {"library": null}, "facets": [{"key": "modelDataUseModifiers"}]}},
+  {"error": "filter workspaceDataUse has a field that is not permitted: gte", "request": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "filters": [{"key": "workspaceDataUse", "gte": "GRU"}]}},
+  {"error": "unknown filter key: modelDataUseModifier", "request": {"view": "assets", "assetType": "models", "scope": {"library": null}, "filters": [{"key": "modelDataUseModifier", "values": ["NPU"]}]}}
 ]

@@ -91,7 +91,10 @@ keys (`modelLicense` here) and keeps the other filters (registry section 5).
     { "key": "modelFormat", "size": 10000 },
     { "key": "modelLicense", "size": 10000 },
     { "key": "modelCloud", "size": 10000 },
-    { "key": "modelTags", "size": 10000 }
+    { "key": "modelTags", "size": 10000 },
+    { "key": "modelAccessManagement", "size": 10000 },
+    { "key": "modelDataUse", "size": 10000 },
+    { "key": "modelDataUseModifiers", "size": 10000 }
   ],
   "page": { "offset": 0, "limit": 0 }
 }
@@ -107,13 +110,21 @@ keys (`modelLicense` here) and keeps the other filters (registry section 5).
     "modelFormat": [ { "value": "ONNX", "count": 5 }, { "value": "PyTorch", "count": 4 } ],
     "modelLicense": [ { "value": "MIT", "count": 6 }, { "value": "Apache-2.0", "count": 3 } ],
     "modelCloud": [ { "value": "GCP", "count": 8 }, { "value": "AWS", "count": 2 } ],
-    "modelTags": [ { "value": "cardiology", "count": 7 } ]
+    "modelTags": [ { "value": "cardiology", "count": 7 } ],
+    "modelAccessManagement": [ { "value": "controlled", "count": 6 }, { "value": "open", "count": 2 } ],
+    "modelDataUse": [ { "value": "GRU", "count": 4 }, { "value": "HMB", "count": 2 } ],
+    "modelDataUseModifiers": [ { "value": "NPU", "count": 3 }, { "value": "COL", "count": 2 } ]
   }
 }
 ```
 
 A model with the clouds `["GCP", "AWS"]` counts one time in each of the two buckets. duos-ui shows
 the values and can now show the counts.
+
+- One of the 9 models has no `accessManagement`, so it is in no `modelAccessManagement` bucket.
+- A model has one primary code at most, so the `modelDataUse` counts add up to the 6 models with a
+  primary code: the 2 `open` models have none. A model with the secondary codes `NPU` and `COL`
+  counts one time in each of the two `modelDataUseModifiers` buckets (registry section 5).
 
 ### 1.3 Publications tab, a type with position keys
 
@@ -296,6 +307,89 @@ not apply to the model rows.
 The response has rows 10,001 to 10,100 and the full `total`. Today the tabs see the assets of 10,000
 studies at most.
 
+### 1.9 Row filters on access management and data use
+
+On the AI Models tab, the three row filters of DT-4689 apply to the same model (registry section
+4).
+
+```json
+{
+  "view": "assets",
+  "assetType": "models",
+  "scope": { "library": null },
+  "filters": [
+    { "key": "modelAccessManagement", "values": ["controlled", "external"] },
+    { "key": "modelDataUse", "values": ["GRU", "HMB"] },
+    { "key": "modelDataUseModifiers", "values": ["NPU"] }
+  ],
+  "page": { "offset": 0, "limit": 25 }
+}
+```
+
+```json
+{
+  "view": "assets",
+  "total": 2,
+  "page": { "offset": 0, "limit": 25 },
+  "results": [
+    {
+      "studyId": 7,
+      "studyName": "Heart Study",
+      "assetKey": "id:45",
+      "modelId": 45,
+      "duosIdentifier": "DUOS-M-000045",
+      "name": "Arrhythmia Classifier",
+      "accessManagement": "controlled",
+      "dataUse": {
+        "primary": [ { "code": "GRU", "description": "General research use" } ],
+        "secondary": [
+          { "code": "NPU", "description": "Not-for-profit use only" },
+          { "code": "COL", "description": "Collaboration required" }
+        ]
+      }
+    },
+    {
+      "studyId": 9,
+      "studyName": "Lung Study",
+      "assetKey": "id:52",
+      "modelId": 52,
+      "duosIdentifier": "DUOS-M-000052",
+      "name": "Nodule Detector",
+      "accessManagement": "external",
+      "dataUse": {
+        "primary": [ { "code": "HMB", "description": "Health/medical/biomedical research" } ],
+        "secondary": [ { "code": "NPU", "description": "Not-for-profit use only" } ]
+      }
+    }
+  ]
+}
+```
+
+- Each filter is "one of", with regard to case. A model has one primary code at most, and it must
+  be `GRU` or `HMB`. One of its secondary codes must be `NPU`.
+- An `open` model has no primary code, so `modelDataUse` does not keep it. A model without an
+  `accessManagement` is not a row of this result.
+- A `controlled` model with `GRU` and a second model of the same study with `NPU` do not make a
+  row: the three filters must match the same model.
+
+On the Workspaces tab, the workspace keys are row filters and a model key is a study filter:
+
+```json
+{
+  "view": "assets",
+  "assetType": "workspaces",
+  "scope": { "library": null },
+  "filters": [
+    { "key": "workspaceAccessManagement", "values": ["open"] },
+    { "key": "modelDataUse", "values": ["GRU"] }
+  ],
+  "page": { "offset": 0, "limit": 25 }
+}
+```
+
+The result has the `open` workspaces of each study that has one model with the primary code `GRU`.
+The `modelDataUse` filter does not read the workspace rows, which have no primary code here.
+
 ## 2. Errors
 
 Each error has the consent error body (contract section 9).
@@ -307,6 +401,7 @@ Each error has the consent error body (contract section 9).
 | `"view": "studies"` with `assetType` | 400 | `Field not accepted by view studies: assetType` |
 | `"scope": { "dacIds": [3] }` with the `assets` view | 400 | `Scope not accepted by view assets: dacIds` |
 | `facets: [ { "key": "publicationJournal" } ]` with `"assetType": "models"` | 400 | `Unknown facet key for models: publicationJournal` |
+| `facets: [ { "key": "modelDataUse" } ]` with `"assetType": "workspaces"` | 400 | `Unknown facet key for workspaces: modelDataUse` |
 | `sort: { "key": "cloud" }` with `"assetType": "models"` | 400 | `Unknown sort key for models: cloud` |
 | `{ "key": "biospecimenCollectionDate", "values": ["2020-01-01"] }` | 400 | `Filter needs a range: biospecimenCollectionDate` |
 | `{ "key": "fundingDate", "gte": "2024-01-01", "lte": "2020-01-01" }` | 400 | `Range gte is greater than lte: fundingDate` |
