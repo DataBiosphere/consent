@@ -1,0 +1,281 @@
+package org.broadinstitute.consent.http.service.dao;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
+import org.broadinstitute.consent.http.models.User;
+import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class DatasetPublicationTest extends DAOTestHelper {
+
+  private User user;
+  private Integer dacId;
+  private Integer datasetId;
+
+  /** An open dataset in a DAC, in a study with two data types, that is not published. */
+  @BeforeEach
+  void setUp() {
+    user = createUser();
+    dacId = dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    Integer studyId =
+        studyDAO.insertStudy(
+            "study " + UUID.randomUUID(),
+            "description",
+            "pi",
+            null,
+            List.of("Genomic", "Clinical"),
+            true,
+            user.getUserId(),
+            UUID.randomUUID());
+    datasetId =
+        datasetDAO.insertDataset(
+            "dataset " + UUID.randomUUID(),
+            user.getUserId(),
+            null,
+            "{\"generalUse\": true, \"population\": true}",
+            dacId);
+    datasetDAO.updateStudyId(datasetId, studyId);
+    executeSql(
+        """
+        INSERT INTO dataset_property (dataset_id, property_key, schema_property, property_value,
+            property_type, create_date)
+        VALUES (%d, 1, 'accessManagement', 'open', 'String', NOW())
+        """
+            .formatted(datasetId));
+  }
+
+  private List<Integer> publish(List<Integer> ids) {
+    return jdbi.inTransaction(h -> DatasetPublication.publish(h, user.getUserId(), ids));
+  }
+
+  private List<Integer> refresh(List<Integer> ids) {
+    return jdbi.inTransaction(h -> DatasetPublication.refresh(h, ids));
+  }
+
+  private List<Integer> remove(List<Integer> ids) {
+    return jdbi.inTransaction(h -> DatasetPublication.remove(h, user.getUserId(), ids));
+  }
+
+  private Map<String, Object> row() {
+    return jdbi.withHandle(
+        h ->
+            h.createQuery(
+                    """
+                    SELECT document::text AS document, access_management,
+                           array_to_string(data_use_codes, ',') AS data_use_codes,
+                           array_to_string(data_use_modifier_codes, ',') AS modifier_codes,
+                           array_to_string(data_types, ',') AS data_types, dac_id,
+                           so_approval_model, instant_approval, update_date
+                    FROM dataset_search_document WHERE dataset_id = :id
+                    """)
+                .bind("id", datasetId)
+                .mapToMap()
+                .findOne()
+                .orElse(null));
+  }
+
+  private Instant indexedDate() {
+    return jdbi.withHandle(
+        h ->
+            h.createQuery("SELECT indexed_date FROM dataset WHERE dataset_id = :id")
+                .bind("id", datasetId)
+                .mapTo(Instant.class)
+                .one());
+  }
+
+  private List<String> audits() {
+    return datasetDAO.findAuditsByDatasetId(datasetId).stream()
+        .map(a -> a.getAction())
+        .filter(a -> a.equals("INDEXED") || a.equals("DEINDEXED"))
+        .toList();
+  }
+
+  @Test
+  void publishSetsTheDateAndWritesTheRowAndOneAuditRow() {
+    assertEquals(List.of(datasetId), publish(List.of(datasetId)));
+
+    assertNotNull(indexedDate());
+    assertEquals(List.of("INDEXED"), audits());
+    Map<String, Object> row = row();
+    assertEquals("open", row.get("access_management"));
+    assertEquals("gru", row.get("data_use_codes"));
+    assertEquals("pop", row.get("modifier_codes"));
+    assertEquals("genomic,clinical", row.get("data_types"));
+    assertEquals(dacId.longValue(), row.get("dac_id"));
+    assertEquals("PRE_AUTHORIZED", row.get("so_approval_model"));
+    assertEquals(false, row.get("instant_approval"));
+    assertTrue(row.get("document").toString().contains("\"datasetId\": " + datasetId));
+  }
+
+  @Test
+  void aSecondPublishBuildsTheRowAgainWithoutASecondAuditRow() {
+    publish(List.of(datasetId));
+    Instant firstDate = indexedDate();
+    Object firstUpdate = row().get("update_date");
+    datasetDAO.updateDatasetName(datasetId, "renamed");
+
+    publish(List.of(datasetId));
+
+    assertEquals(firstDate, indexedDate());
+    assertEquals(List.of("INDEXED"), audits());
+    assertTrue(row().get("document").toString().contains("renamed"));
+    assertFalse(firstUpdate.equals(row().get("update_date")));
+  }
+
+  @Test
+  void refreshWritesNothingForADatasetThatIsNotPublished() {
+    assertEquals(List.of(), refresh(List.of(datasetId)));
+
+    assertNull(row());
+    assertNull(indexedDate());
+  }
+
+  @Test
+  void refreshBuildsThePublishedRowAgain() {
+    publish(List.of(datasetId));
+    datasetDAO.updateDatasetName(datasetId, "renamed");
+
+    assertEquals(List.of(datasetId), refresh(List.of(datasetId)));
+
+    assertTrue(row().get("document").toString().contains("renamed"));
+    assertEquals(List.of("INDEXED"), audits());
+  }
+
+  @Test
+  void removeDeletesTheRowClearsTheDateAndAuditsOnce() {
+    publish(List.of(datasetId));
+
+    assertEquals(List.of(datasetId), remove(List.of(datasetId)));
+    remove(List.of(datasetId));
+
+    assertNull(row());
+    assertNull(indexedDate());
+    assertEquals(List.of("INDEXED", "DEINDEXED"), audits());
+  }
+
+  @Test
+  void refreshAfterARemovalDoesNotPublishAgain() {
+    publish(List.of(datasetId));
+    remove(List.of(datasetId));
+
+    assertEquals(List.of(), refresh(List.of(datasetId)));
+
+    assertNull(row());
+    assertNull(indexedDate());
+  }
+
+  @Test
+  void theOperationsLeaveTheElasticsearchConfirmation() {
+    executeSql(
+        "UPDATE dataset SET index_confirmed_date = now() WHERE dataset_id = %d"
+            .formatted(datasetId));
+
+    publish(List.of(datasetId));
+    remove(List.of(datasetId));
+
+    assertNotNull(
+        jdbi.withHandle(
+            h ->
+                h.createQuery("SELECT index_confirmed_date FROM dataset WHERE dataset_id = :id")
+                    .bind("id", datasetId)
+                    .mapTo(Instant.class)
+                    .one()));
+  }
+
+  @Test
+  void aRolledBackPublishLeavesNothing() {
+    List<Integer> ids = List.of(datasetId);
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            jdbi.useTransaction(
+                h -> {
+                  DatasetPublication.publish(h, user.getUserId(), ids);
+                  throw new IllegalStateException("the data change failed");
+                }));
+
+    assertNull(row());
+    assertNull(indexedDate());
+    assertEquals(List.of(), audits());
+  }
+
+  @Test
+  void skipsAnIdWithNoDatasetAndAcceptsNoIds() {
+    assertEquals(List.of(datasetId), publish(List.of(datasetId, Integer.MAX_VALUE)));
+    assertEquals(List.of(), publish(List.of()));
+    assertEquals(List.of(), refresh(List.of()));
+    assertEquals(List.of(), remove(List.of(Integer.MAX_VALUE)));
+  }
+
+  @Test
+  void aSecondWriterWaitsForThePublishAndWritesNoSecondAuditRow() {
+    try (Handle first = jdbi.open();
+        Handle second = jdbi.open()) {
+      first.begin();
+      DatasetPublication.publish(first, user.getUserId(), List.of(datasetId));
+
+      second.begin();
+      second.execute("SET LOCAL lock_timeout = '100ms'");
+      List<Integer> ids = List.of(datasetId);
+      assertThrows(
+          UnableToExecuteStatementException.class,
+          () -> DatasetPublication.publish(second, user.getUserId(), ids));
+      second.rollback();
+
+      first.commit();
+      second.begin();
+      DatasetPublication.publish(second, user.getUserId(), ids);
+      second.commit();
+    }
+
+    assertEquals(List.of("INDEXED"), audits());
+  }
+
+  @Test
+  void aRefreshHoldsTheDatasetLockUntilItsTransactionEnds() {
+    publish(List.of(datasetId));
+    try (Handle refresher = jdbi.open();
+        Handle other = jdbi.open()) {
+      refresher.begin();
+      DatasetPublication.refresh(refresher, List.of(datasetId));
+
+      other.begin();
+      other.execute("SET LOCAL lock_timeout = '100ms'");
+      DatasetSearchDocumentDAO dao = other.attach(DatasetSearchDocumentDAO.class);
+      List<Integer> ids = List.of(datasetId);
+      assertThrows(UnableToExecuteStatementException.class, () -> dao.lockDatasets(ids));
+      other.rollback();
+      refresher.rollback();
+    }
+  }
+
+  @Test
+  void theDacShareLockMakesARuleChangeWait() {
+    try (Handle writer = jdbi.open();
+        Handle toggle = jdbi.open()) {
+      writer.begin();
+      DatasetPublication.lockDacs(writer, List.of(dacId));
+
+      toggle.begin();
+      toggle.execute("SET LOCAL lock_timeout = '100ms'");
+      assertThrows(
+          UnableToExecuteStatementException.class,
+          () -> toggle.execute("SELECT 1 FROM dac WHERE dac_id = ? FOR NO KEY UPDATE", dacId));
+      toggle.rollback();
+      writer.rollback();
+    }
+  }
+}
