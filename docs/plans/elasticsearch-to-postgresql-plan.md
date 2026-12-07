@@ -88,7 +88,7 @@ future requirements such as fine-grained access control.
 - There is one ES index, `dataset`. It holds one document for each published dataset, not for
   each dataset. A dataset is in the index after an index write, and it leaves the index after an
   admin delete (section 3.5).
-- `ElasticSearchService.toDatasetTerm` builds each document from PostgreSQL data.
+- `DatasetDocumentBuilder.toDatasetTerm` builds each document from PostgreSQL data.
 - ES holds no data of its own. PostgreSQL is the source for every field. But Java code computes
   some fields, so they are not a direct read of a column:
   - `soApprovalModel` and `instantApprovalEligible`, from the automation rules of the DAC.
@@ -291,8 +291,6 @@ The removal must include each of these:
   `scripts/templates/docker-compose.yaml`.
 - `ElasticSearchConfiguration`, which includes the unused `indexName` key.
 - The ES client dependency in `pom.xml`.
-- The static method `ElasticSearchService.buildMapFromPropertyValue`. `ConsentGroupFromDataset`
-  calls it, and that class has no other relation to ES. The method must move before the class goes.
 - The capability endpoints and their `elasticSearch*.yaml` OpenAPI files (section 3.2).
 
 ## 4. Two separate decisions
@@ -1166,8 +1164,7 @@ This list applies to each option.
 - `scripts/index-es.sh`, the `elastic` service in the compose template, and `ELASTIC_PASSWORD` in
   `render-configs.sh`.
 - The other dependencies in section 3.7: `scripts/seed-showcase-fixture.sh`, the
-  `-Ddw.elasticSearch.*` flags, the license endpoints, and the static method
-  `buildMapFromPropertyValue`, which must move before `ElasticSearchService` goes.
+  `-Ddw.elasticSearch.*` flags, and the license endpoints.
 - `DEVNOTES.md`, `docs/ONBOARDING.md`, and `docs/README.md`.
 - `dataset.index_confirmed_date`, if the write joins the transaction. `AssetLookupDAO` and
   `AssetLookupService` read this column. They must change to the PostgreSQL publication state
