@@ -25,7 +25,7 @@ import org.jdbi.v3.core.Handle;
  *
  * <p>Lock order, before the data change: the DACs of the datasets ({@link #lockDacs}), the study,
  * then the datasets by id. If PostgreSQL still ends a transaction for a deadlock, the whole change
- * fails and the caller answers 409 so the user can retry.
+ * fails, and {@code Resource} answers 409 for its SQL state so the user can retry.
  */
 public final class DatasetPublication {
 
