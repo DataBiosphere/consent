@@ -122,9 +122,10 @@ A model with the clouds `["GCP", "AWS"]` counts one time in each of the two buck
 the values and can now show the counts.
 
 - One of the 9 models has no `accessManagement`, so it is in no `modelAccessManagement` bucket.
-- A model has one primary code at most, so the `modelDataUse` counts add up to the 6 models with a
-  primary code: the 2 `open` models have none. A model with the secondary codes `NPU` and `COL`
-  counts one time in each of the two `modelDataUseModifiers` buckets (registry section 5).
+- Each model here has one primary code at most (registry section 4), so the `modelDataUse` counts
+  add up to the 6 models with a primary code: the 2 `open` models have none. A model with the
+  secondary codes `NPU` and `COL` counts one time in each of the two `modelDataUseModifiers`
+  buckets (registry section 5).
 
 ### 1.3 Publications tab, a type with position keys
 
@@ -365,10 +366,13 @@ On the AI Models tab, the three row filters of DT-4689 apply to the same model (
 }
 ```
 
-- Each filter is "one of", with regard to case. A model has one primary code at most, and it must
-  be `GRU` or `HMB`. One of its secondary codes must be `NPU`.
-- An `open` model has no primary code, so `modelDataUse` does not keep it. A model without an
-  `accessManagement` is not a row of this result.
+- Each filter is "one of", with regard to case. The primary code of the model must be `GRU` or
+  `HMB`, and one of its secondary codes must be `NPU`. A model has one primary code at most; the
+  exception is an entry from before the validation (registry section 4), which matches if one of
+  its primary codes is `GRU` or `HMB`.
+- The access filter leaves out an `open` model and a model without an `accessManagement`. Without
+  the access filter, `modelDataUse` alone also leaves out an `open` model, which has no primary
+  code.
 - A `controlled` model with `GRU` and a second model of the same study with `NPU` do not make a
   row: the three filters must match the same model.
 

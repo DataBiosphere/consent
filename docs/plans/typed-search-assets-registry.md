@@ -184,12 +184,13 @@ same in both uses, except for the keys with two fields (below).
   `libs/assetDataUse.ts`). The filter values are the stored access value (`controlled`, `open`, or
   `external`) and the codes of the summary (`GRU`, `NPU`). A row without an `accessManagement`
   matches no access value, and a row with empty lists matches no code.
-  - A row has at most one primary code: consent permits exactly one primary data use for a
-    `controlled` or `external` entry and none for an `open` entry (`DataUsePrimaryValidator`,
-    through `AssetDataUse.violations`). The field stays a list, as in the `datasets` view. An entry
-    that was stored before the validation existed can hold more than one, and then one of its
-    primary codes must be equal to a filter value. A row can have many secondary codes, and one of
-    them must be equal to a filter value.
+  - A row has at most one primary code. When an entry has a data use, consent permits exactly one
+    primary data use if the access value is `controlled`, `external`, or absent, and none if it is
+    `open` (`DataUsePrimaryValidator`, through `AssetDataUse.violations`). An entry can have no
+    data use, whatever its access value, and then its row has empty lists. The field stays a list,
+    as in the `datasets` view. An entry that was stored before the validation existed can hold more
+    than one primary data use, and then one of its primary codes must be equal to a filter value. A
+    row can have many secondary codes, and one of them must be equal to a filter value.
   - The match has regard to case, and a code matches as a whole: `RS` does not match `RS-PD`. This
     differs from the dataset keys `dataUse` and `dataUseModifiers`, which match without regard to
     case ([`typed-search-datasets-registry.md`](typed-search-datasets-registry.md) section 1).
@@ -232,9 +233,10 @@ again. The server uses only the match of the table, which changes these results:
   studies than today: `modelLicense` "MI" keeps a study with an "MIT" license, and
   `clinicalTrialStatus` "recruiting" does not keep a study whose trial has "Recruiting".
 - As a study filter, `modelAccessManagement` or `workspaceAccessManagement` reads the stored
-  access value today (`study.assets.models.accessManagement`), not the row. A stored value that is
-  not one of the three is absent from the row (section 2), so the server matches it with no filter
-  value. duos-ui offers only the three values.
+  access value today (`study.assets.models.accessManagement` or
+  `study.assets.workspaces.accessManagement`), not the row. A stored value that is not one of the
+  three is absent from the row (section 2), so the server matches it with no filter value. duos-ui
+  offers only the three values.
 
 ## 5. Facet keys
 
@@ -255,13 +257,15 @@ trimmed, and a blank value is in no bucket.
 
 - A facet key of another type, or a key of this type that the table does not name, gets a 400.
 - **Access management and data use (DT-4689).** duos-ui builds the option lists of these six keys
-  from the rows, so that no option matches nothing (`assetDataUseOptions`,
-  `useLibraryPageState.ts`). The buckets hold the stored access value and the codes; duos-ui keeps
-  the labels. A row without an `accessManagement` is in no access bucket, and a row with empty
-  lists is in no code bucket. A row with two secondary codes counts one time in each of the two
-  buckets of the modifier facet. A row has at most one primary code, so it counts in one bucket
-  of the data use facet at most; the one exception is the stored entry of section 4 with more than
-  one. The dataset keys `accessManagement`, `dataUse`, and
+  from the rows of the option corpus, so each option is a value of one row of that corpus
+  (`assetDataUseOptions`, `useLibraryPageState.ts`). The option request leaves out the filters on
+  all facet keys of the tab (below), so an option can match no row together with another row
+  filter: with `open` selected, `GRU` can still be an option. The buckets hold the stored access
+  value and the codes; duos-ui keeps the labels. A row without an `accessManagement` is in no
+  access bucket, and a row with empty lists is in no code bucket. A row with two secondary codes
+  counts one time in each of the two buckets of the modifier facet. A row has at most one primary
+  code, so it counts in one bucket of the data use facet at most; the one exception is the stored
+  entry of section 4 with more than one. The dataset keys `accessManagement`, `dataUse`, and
   `dataUseModifiers` are not facet keys of this view.
 - The other row filter keys keep their fixed option lists in duos-ui: `clinicalTrialStatus`,
   `clinicalTrialPhase`, `clinicalTrialInterventionType`, `biospecimenType`, and
