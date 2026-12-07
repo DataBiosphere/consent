@@ -2,7 +2,6 @@ package org.broadinstitute.consent.http.searchcorpus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -177,13 +176,19 @@ class SearchCorpusCoreTest {
         core.datasets().stream().map(DatasetRow::publication).collect(Collectors.toSet());
 
     assertEquals(Set.of(Publication.values()), used);
-    assertNotEquals(core.aliasesWithDocument(), core.aliasesWithIndexedDate());
-    assertNotEquals(core.aliasesWithIndexedDate(), core.aliasesWithIndexConfirmedDate());
-    // A failed delete leaves a confirmed date without indexed_date, so neither set holds the
-    // other. A confirmed dataset always has its document.
-    assertFalse(core.aliasesWithIndexedDate().containsAll(core.aliasesWithIndexConfirmedDate()));
-    assertFalse(core.aliasesWithIndexConfirmedDate().containsAll(core.aliasesWithIndexedDate()));
-    assertTrue(core.aliasesWithDocument().containsAll(core.aliasesWithIndexConfirmedDate()));
+    // deleteIndex logs a database error and goes on, so no set holds another: the core has each
+    // of the eight combinations of a document, indexed_date and index_confirmed_date.
+    Set<List<Boolean>> combinations =
+        core.datasets().stream()
+            .map(DatasetRow::alias)
+            .map(
+                alias ->
+                    List.of(
+                        core.aliasesWithDocument().contains(alias),
+                        core.aliasesWithIndexedDate().contains(alias),
+                        core.aliasesWithIndexConfirmedDate().contains(alias)))
+            .collect(Collectors.toSet());
+    assertEquals(8, combinations.size());
   }
 
   @Test

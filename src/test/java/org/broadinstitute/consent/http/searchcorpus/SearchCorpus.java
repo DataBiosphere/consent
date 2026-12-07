@@ -37,7 +37,18 @@ public record SearchCorpus(
      */
     CONFIRMED_WITHOUT_INDEXED_DATE(true, false, true),
     /** The write was before {@code index_confirmed_date} existed, or was not confirmed. */
-    INDEXED_UNCONFIRMED(true, true, false);
+    INDEXED_UNCONFIRMED(true, true, false),
+    /**
+     * A delete removed the document, but {@code deleteIndex} could not read the database time or
+     * clear {@code index_confirmed_date}: it logs the error and goes on.
+     */
+    CONFIRMED_WITHOUT_DOCUMENT(false, false, true),
+    /**
+     * A delete removed the document and left both dates: a reindex set {@code indexed_date} and
+     * confirmed after the delete cleared the date, or {@code deleteIndex} could clear neither date
+     * (it logs each database error and goes on).
+     */
+    DATES_WITHOUT_DOCUMENT(false, true, true);
 
     private final boolean document;
     private final boolean indexedDate;

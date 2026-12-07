@@ -161,7 +161,9 @@ public final class SearchCorpusCore {
             Publication.INDEXED_WITHOUT_DOCUMENT,
             Publication.DOCUMENT_WITHOUT_INDEXED_DATE,
             Publication.CONFIRMED_WITHOUT_INDEXED_DATE,
-            Publication.INDEXED_UNCONFIRMED)) {
+            Publication.INDEXED_UNCONFIRMED,
+            Publication.CONFIRMED_WITHOUT_DOCUMENT,
+            Publication.DATES_WITHOUT_DOCUMENT)) {
       add(datasets, STUDY_PUBLIC, DAC_A, admin, CONTROLLED, true, difference);
     }
     return new SearchCorpus(List.copyOf(users), dacs, studies, List.copyOf(datasets));
