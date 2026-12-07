@@ -22,6 +22,7 @@ import org.broadinstitute.consent.http.service.ontology.OntologyDAO;
 import org.broadinstitute.consent.http.service.ontology.OntologyTerm;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
+import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.Jdbi;
 
 public class TranslationUtil implements ConsentLogger {
@@ -139,11 +140,22 @@ public class TranslationUtil implements ConsentLogger {
               "POP", false, d -> BooleanUtils.isTrue(d.getPopulation()), (t, d) -> POP));
 
   private final OntologyDAO ontologyDAO;
+  private final boolean failOnLookupError;
   private final Gson gson = GsonUtil.getInstance();
 
   @Inject
   public TranslationUtil(Jdbi jdbi) {
-    this.ontologyDAO = jdbi.onDemand(OntologyDAO.class);
+    this(jdbi.onDemand(OntologyDAO.class), false);
+  }
+
+  private TranslationUtil(OntologyDAO ontologyDAO, boolean failOnLookupError) {
+    this.ontologyDAO = ontologyDAO;
+    this.failOnLookupError = failOnLookupError;
+  }
+
+  /** Reads terms on the handle, and throws rather than logs when a lookup fails. */
+  public static TranslationUtil strictOn(Handle handle) {
+    return new TranslationUtil(handle.attach(OntologyDAO.class), true);
   }
 
   /**
@@ -302,6 +314,18 @@ public class TranslationUtil implements ConsentLogger {
   }
 
   protected List<OntologyTerm> findTermsByIds(List<String> ids) {
+    if (failOnLookupError) {
+      String[] lowerCaseIds =
+          ids.stream()
+              .filter(Objects::nonNull)
+              .map(String::toLowerCase)
+              .map(String::trim)
+              .toArray(String[]::new);
+      return ontologyDAO.findTermDocumentsByLowerCaseIds(lowerCaseIds).stream()
+          .filter(Objects::nonNull)
+          .map(document -> gson.fromJson(document, OntologyTerm.class))
+          .toList();
+    }
     try {
       String[] idArray = ids.toArray(new String[0]);
       StreamingOutput output = ontologyDAO.findByTermIds(idArray);

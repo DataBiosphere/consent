@@ -7,19 +7,25 @@ import static org.broadinstitute.consent.http.models.dataset_registration_v1.bui
 import com.google.gson.JsonArray;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
 import org.broadinstitute.consent.http.db.DacDAO;
+import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.InstitutionDAO;
+import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
+import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
+import org.broadinstitute.consent.http.models.DataUse;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.Institution;
@@ -40,6 +46,7 @@ import org.broadinstitute.consent.http.rules.DACRuleAssignment;
 import org.broadinstitute.consent.http.rules.Rules;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
+import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.Jdbi;
 
 /** Builds the search document of a dataset from the database. */
@@ -49,7 +56,7 @@ public class DatasetDocumentBuilder implements ConsentLogger {
   private final DACAutomationRuleDAO dacAutomationRuleDAO;
   private final UserDAO userDAO;
   private final InstitutionDAO institutionDAO;
-  private final OntologyService ontologyService;
+  private final Function<DataUse, DataUseSummary> dataUseSummaries;
   private final StudyAssets studyAssets = new StudyAssets();
   private final AssetDataUse assetDataUse;
 
@@ -59,8 +66,45 @@ public class DatasetDocumentBuilder implements ConsentLogger {
     this.dacAutomationRuleDAO = jdbi.onDemand(DACAutomationRuleDAO.class);
     this.userDAO = jdbi.onDemand(UserDAO.class);
     this.institutionDAO = jdbi.onDemand(InstitutionDAO.class);
-    this.ontologyService = ontologyService;
+    this.dataUseSummaries = ontologyService::translateDataUseSummary;
     this.assetDataUse = assetDataUse;
+  }
+
+  private DatasetDocumentBuilder(Handle handle, TranslationUtil strictTranslation) {
+    this.dacDAO = handle.attach(DacDAO.class);
+    this.dacAutomationRuleDAO = handle.attach(DACAutomationRuleDAO.class);
+    this.userDAO = handle.attach(UserDAO.class);
+    this.institutionDAO = handle.attach(InstitutionDAO.class);
+    this.dataUseSummaries = strictTranslation::translateSummary;
+    this.assetDataUse = new AssetDataUse(strictTranslation);
+  }
+
+  /**
+   * The documents of the datasets, in dataset id order, read on the caller's handle so that they
+   * include its uncommitted changes. An id with no dataset gets no document. A failed read throws,
+   * so the caller's transaction rolls back.
+   */
+  public static List<DatasetTerm> buildDocuments(Handle handle, Collection<Integer> datasetIds) {
+    if (datasetIds.isEmpty()) {
+      return List.of();
+    }
+    DatasetDocumentBuilder onHandle =
+        new DatasetDocumentBuilder(handle, TranslationUtil.strictOn(handle));
+    List<Dataset> datasets = handle.attach(DatasetDAO.class).findDatasetsByIdList(datasetIds);
+    StudyDAO studyDAO = handle.attach(StudyDAO.class);
+    Map<Integer, Study> studies = new HashMap<>();
+    for (Dataset dataset : datasets) {
+      if (dataset.getStudyId() != null) {
+        dataset.setStudy(studies.computeIfAbsent(dataset.getStudyId(), studyDAO::findStudyById));
+      }
+    }
+    Map<Integer, StudyTerm> studyTerms = new HashMap<>();
+    Function<Study, StudyTerm> studyTerm =
+        study -> studyTerms.computeIfAbsent(study.getStudyId(), id -> onHandle.toStudyTerm(study));
+    Map<Integer, Set<DACAutomationRuleType>> rules = onHandle.enabledRulesByDacId();
+    return datasets.stream()
+        .map(dataset -> onHandle.toDatasetTerm(dataset, rules, studyTerm))
+        .toList();
   }
 
   public StudyTerm toStudyTerm(Study study) {
@@ -166,19 +210,21 @@ public class DatasetDocumentBuilder implements ConsentLogger {
    */
   Optional<Map<Integer, Set<DACAutomationRuleType>>> resolveEnabledRulesByDacId() {
     try {
-      List<DACRuleAssignment> assignments =
-          Objects.requireNonNullElse(dacAutomationRuleDAO.findEnabledRuleAssignments(), List.of());
-      return Optional.of(
-          assignments.stream()
-              .collect(
-                  Collectors.groupingBy(
-                      DACRuleAssignment::dacId,
-                      Collectors.mapping(
-                          DACRuleAssignment::ruleType, Collectors.toUnmodifiableSet()))));
+      return Optional.of(enabledRulesByDacId());
     } catch (Exception e) {
       logWarn("Unable to resolve enabled DAC automation rules", e);
       return Optional.empty();
     }
+  }
+
+  private Map<Integer, Set<DACAutomationRuleType>> enabledRulesByDacId() {
+    List<DACRuleAssignment> assignments =
+        Objects.requireNonNullElse(dacAutomationRuleDAO.findEnabledRuleAssignments(), List.of());
+    return assignments.stream()
+        .collect(
+            Collectors.groupingBy(
+                DACRuleAssignment::dacId,
+                Collectors.mapping(DACRuleAssignment::ruleType, Collectors.toUnmodifiableSet())));
   }
 
   /**
@@ -202,6 +248,13 @@ public class DatasetDocumentBuilder implements ConsentLogger {
    */
   DatasetTerm toDatasetTerm(
       Dataset dataset, Map<Integer, Set<DACAutomationRuleType>> enabledRulesByDacId) {
+    return toDatasetTerm(dataset, enabledRulesByDacId, this::toStudyTerm);
+  }
+
+  private DatasetTerm toDatasetTerm(
+      Dataset dataset,
+      Map<Integer, Set<DACAutomationRuleType>> enabledRulesByDacId,
+      Function<Study, StudyTerm> studyTerm) {
     if (Objects.isNull(dataset)) {
       return null;
     }
@@ -226,7 +279,7 @@ public class DatasetDocumentBuilder implements ConsentLogger {
     term.setDatasetName(dataset.getName());
 
     if (Objects.nonNull(dataset.getStudy())) {
-      term.setStudy(toStudyTerm(dataset.getStudy()));
+      term.setStudy(studyTerm.apply(dataset.getStudy()));
     }
 
     Optional.ofNullable(dataset.getDacId())
@@ -257,7 +310,7 @@ public class DatasetDocumentBuilder implements ConsentLogger {
     }
 
     if (Objects.nonNull(dataset.getDataUse())) {
-      DataUseSummary summary = ontologyService.translateDataUseSummary(dataset.getDataUse());
+      DataUseSummary summary = dataUseSummaries.apply(dataset.getDataUse());
       if (summary != null) {
         term.setDataUse(summary);
       } else {
