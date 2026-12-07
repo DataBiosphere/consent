@@ -445,12 +445,12 @@ Record the result and the date only, with no command output.
 
 | Check | Dev | Staging | Prod |
 | --- | --- | --- | --- |
-| 2. Proxy connects | | | Passed (2026-12-07) |
+| 2. Proxy connects | Passed (2026-12-07) | | Passed (2026-12-07) |
 | 3. Schema of the tables, and the settings | Schema `consent` (2026-12-04) | | |
 | 4, 5. Role and privileges | Done (2026-12-04), `search_path` corrected (2026-12-07) | | |
-| 6. Secret, and its content check | | | |
-| 7. Password with `\password` | | | |
-| 8. Login, denied read of `users`, and the write transaction | | | |
+| 6. Secret, and its content check | Done (2026-12-07) | | |
+| 7. Password with `\password` | Done (2026-12-07) | | |
+| 8. Login, denied read of `users`, and the write transaction | Passed (2026-12-07) | | |
 | 9. Effective access | | | |
 | 10. Logs | | | |
 | `ExternalSecret`, and the DUOS pod test for each pod | | | |
