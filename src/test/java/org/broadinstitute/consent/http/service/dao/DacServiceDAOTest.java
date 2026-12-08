@@ -15,8 +15,14 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDataset;
 import org.broadinstitute.consent.http.enumeration.AuditActions;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.DaaAudit;
@@ -31,6 +37,7 @@ import org.broadinstitute.consent.http.models.LibraryCard;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.rules.DACAutomationRule;
 import org.broadinstitute.consent.http.rules.RuleState;
+import org.jdbi.v3.core.Handle;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -252,6 +259,72 @@ class DacServiceDAOTest extends DAOTestHelper {
                     .mapTo(Timestamp.class)
                     .one());
     assertNull(dacApprovalDateAfter, "dac_approval_date should be null after DAC deletion");
+  }
+
+  /**
+   * A search row write share-locks the DAC, then locks its datasets. The delete must wait on the
+   * DAC before it touches those datasets, or the two deadlock.
+   */
+  @Test
+  void testDeleteDac_waitsOnTheDacBeforeLockingItsDatasets() throws Exception {
+    User admin = createUser();
+    Integer dacId =
+        dacDAO.createDac(
+            "dac name: " + randomAlphabetic(10),
+            "dac description: " + randomAlphabetic(10),
+            "dac email: " + randomAlphabetic(10),
+            admin.getUserId());
+    Integer datasetId =
+        datasetDAO.insertDataset(
+            "dataset name: " + randomAlphabetic(10),
+            admin.getUserId(),
+            "obj-" + randomAlphabetic(10),
+            new DataUseBuilder().setGeneralUse(true).build().toString(),
+            dacId);
+    Dac dac = dacDAO.findById(dacId);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try (Handle writer = jdbi.open()) {
+      writer.begin();
+      DatasetSearchDocumentDAO searchDAO = writer.attach(DatasetSearchDocumentDAO.class);
+      searchDAO.lockDacs(List.of(dacId));
+      Future<?> delete =
+          executor.submit(() -> serviceDAO.deleteDacAndRemoveDaaAssociation(admin, dac));
+      awaitALockWait();
+
+      // Shorter than deadlock_timeout, so a delete that holds the dataset fails here, not there.
+      writer.execute("SET LOCAL lock_timeout = '500ms'");
+      assertEquals(
+          List.of(datasetId),
+          searchDAO.lockDatasets(List.of(datasetId)).stream()
+              .map(LockedDataset::datasetId)
+              .toList());
+      writer.commit();
+      delete.get(10, TimeUnit.SECONDS);
+    } finally {
+      executor.shutdownNow();
+    }
+    assertNull(datasetDAO.findDatasetById(datasetId).getDacId());
+  }
+
+  private void awaitALockWait() throws InterruptedException {
+    for (int attempt = 0; attempt < 100; attempt++) {
+      int waiting =
+          jdbi.withHandle(
+              handle ->
+                  handle
+                      .createQuery(
+                          """
+                          SELECT count(*) FROM pg_stat_activity
+                          WHERE datname = current_database() AND wait_event_type = 'Lock'
+                          """)
+                      .mapTo(Integer.class)
+                      .one());
+      if (waiting > 0) {
+        return;
+      }
+      Thread.sleep(50);
+    }
+    fail("the delete never waited on a lock");
   }
 
   // Fixture record and builder shared by the three focused externalization tests below.

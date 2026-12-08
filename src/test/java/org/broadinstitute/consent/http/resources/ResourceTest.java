@@ -55,6 +55,23 @@ class ResourceTest {
   }
 
   @Test
+  void testUnableToExecuteExceptionDeadlockIsAConflict() {
+    PSQLState psqlState = mock(PSQLState.class);
+    when(psqlState.getState()).thenReturn("40P01");
+    PSQLException psqlException = new PSQLException("deadlock detected", psqlState);
+    StatementContext ctx = mock(StatementContext.class);
+    StatementExceptions exceptions = mock(StatementExceptions.class);
+    when(ctx.getConfig(StatementExceptions.class)).thenReturn(exceptions);
+    UnableToExecuteStatementException exception =
+        new UnableToExecuteStatementException("Failed to execute statement", psqlException, ctx);
+
+    var result = Resource.unableToExecuteExceptionHandler(exception);
+    var entity = (Error) result.getEntity();
+    assertThat(result.getStatus(), is(409));
+    assertThat(entity.message(), is("Another change held the same data. Try again."));
+  }
+
+  @Test
   void testUnableToExecuteExceptionInvalidByteSequence() {
     PSQLState psqlState = mock(PSQLState.class);
     // PSQLState is missing the enum constant 22021 for invalid byte sequence but returns it so we
