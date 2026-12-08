@@ -24,6 +24,7 @@ import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.DatasetStudySummary;
 import org.broadinstitute.consent.http.models.Dictionary;
 import org.broadinstitute.consent.http.models.FileStorageObject;
+import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.ShowcaseDatasetSummary;
 import org.broadinstitute.consent.http.models.ShowcaseStatsResponse;
 import org.broadinstitute.consent.http.models.Study;
@@ -743,6 +744,21 @@ public interface DatasetDAO extends Transactional<DatasetDAO> {
       WHERE dataset_id IN (<datasetIds>) AND indexed_date IS NOT NULL
       """)
   void confirmDatasetsIndexed(@BindList("datasetIds") Set<Integer> datasetIds);
+
+  /** Each dataset's two index dates, and whether a removal from the index was ever audited. */
+  @RegisterConstructorMapper(PublicationCheck.IndexState.class)
+  @SqlQuery(
+      """
+      SELECT d.dataset_id,
+             d.indexed_date IS NOT NULL AS indexed,
+             d.index_confirmed_date IS NOT NULL AS confirmed,
+             EXISTS (
+                 SELECT 1 FROM dataset_audit a
+                 WHERE a.dataset_id = d.dataset_id AND UPPER(a.change_action) = 'DEINDEXED'
+             ) AS removed
+      FROM dataset d
+      """)
+  List<PublicationCheck.IndexState> findIndexStates();
 
   /** The database clock, so confirmations from different pods compare on one clock. */
   @SqlQuery("SELECT clock_timestamp()")
