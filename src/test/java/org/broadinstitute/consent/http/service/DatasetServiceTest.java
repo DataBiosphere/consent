@@ -683,13 +683,29 @@ class DatasetServiceTest extends AbstractTestHelper {
     Dac dac = new Dac();
     dac.setName("DAC NAME");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, true, 1)).thenReturn(List.of(1));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
     assertTrue(returnedDataset.getDacApproval());
+    verify(elasticSearchService).indexDatasets(List.of(1));
 
     // send approved email
     verify(emailService, times(1)).sendMessage(any(DatasetApprovedMessage.class), any());
+  }
+
+  @Test
+  void testApproveDatasetSendsNothingToElasticsearchForAnUnpublishedDataset() throws Exception {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    User user = new User();
+    user.setUserId(1);
+    when(datasetServiceDAO.updateDatasetApproval(1, true, 1)).thenReturn(List.of());
+    when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
+
+    datasetService.approveDataset(dataset, user, true);
+
+    verify(elasticSearchService, never()).indexDatasets(any());
   }
 
   @Test
@@ -723,6 +739,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
     assertFalse(returnedDataset.getDacApproval());
+    verify(datasetServiceDAO).updateDatasetApproval(1, false, 1);
 
     // send denied email, naming the dataset in the body and referencing it by identifier.
     // Asserted against literals rather than dataset.getName()/getDatasetIdentifier() so the

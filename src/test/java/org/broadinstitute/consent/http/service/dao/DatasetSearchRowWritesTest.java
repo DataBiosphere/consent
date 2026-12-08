@@ -157,6 +157,25 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
   }
 
   @Test
+  void anApprovalRefreshesThePublishedRow() {
+    publish();
+
+    serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId());
+
+    assertTrue(datasetDAO.findDatasetById(datasetId).getDacApproval());
+    assertTrue(document().contains("\"dacApproval\": true"));
+  }
+
+  @Test
+  void anApprovalOfAnUnpublishedDatasetDoesNotPublishIt() {
+    assertEquals(List.of(), serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId()));
+
+    assertTrue(datasetDAO.findDatasetById(datasetId).getDacApproval());
+    assertNull(document());
+    assertFalse(published());
+  }
+
+  @Test
   void aChangeToAnUnpublishedDatasetWritesNoRow() {
     patch(serviceDAO, "patched");
 
@@ -206,6 +225,18 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
         () ->
             serviceDAO.updateDatasetDataUse(
                 user, datasetDAO.findDatasetById(datasetId), dataUse, "Health and medical use"));
+  }
+
+  @Test
+  void anApprovalWhileTheWritesAreOffStillGoesToElasticsearch() {
+    assertEquals(
+        List.of(datasetId),
+        new DatasetServiceDAO(jdbi).updateDatasetApproval(datasetId, true, user.getUserId()));
+  }
+
+  @Test
+  void aFailedRowWriteRollsBackAnApproval() {
+    assertRollsBack(() -> serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId()));
   }
 
   @Test

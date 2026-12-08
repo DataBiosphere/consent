@@ -796,6 +796,22 @@ public class DatasetServiceDAO implements ConsentLogger {
         });
   }
 
+  /**
+   * Sets the DAC approval and refreshes the search row in one transaction.
+   *
+   * @return the ids to send to Elasticsearch: only a published dataset while the search row writes
+   *     are on, so an approval cannot publish a removed dataset there either
+   */
+  public List<Integer> updateDatasetApproval(Integer datasetId, Boolean approval, Integer userId) {
+    return jdbi.inTransaction(
+        handle -> {
+          List<Integer> datasetIds = List.of(datasetId);
+          lockForSearchRows(handle, datasetIds);
+          datasetDAO.updateDatasetApproval(approval, userId, datasetId);
+          return searchRowWrites ? DatasetPublication.refresh(handle, datasetIds) : datasetIds;
+        });
+  }
+
   private void lockForSearchRows(Handle handle, List<Integer> datasetIds) {
     if (searchRowWrites) {
       DatasetPublication.lockForWrite(handle, datasetIds);

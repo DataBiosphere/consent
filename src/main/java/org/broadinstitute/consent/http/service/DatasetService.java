@@ -781,9 +781,12 @@ public class DatasetService implements ConsentLogger {
     // If it has, simply returned the dataset in the argument (which was already queried for in the
     // resource)
     if (currentApprovalState == null || !currentApprovalState) {
-      datasetDAO.updateDatasetApproval(approval, user.getUserId(), datasetId);
+      List<Integer> indexIds =
+          datasetServiceDAO.updateDatasetApproval(datasetId, approval, user.getUserId());
       try {
-        elasticSearchService.indexDatasets(List.of(datasetId));
+        if (!indexIds.isEmpty()) {
+          elasticSearchService.indexDatasets(indexIds);
+        }
       } catch (IOException ioException) {
         logWarn(
             "Error updating entry in ElasticSearch for dataset Id: %d".formatted(datasetId),
