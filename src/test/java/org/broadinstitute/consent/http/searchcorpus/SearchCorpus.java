@@ -1,5 +1,7 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -108,7 +110,13 @@ public record SearchCorpus(
   public record UserRow(
       String key, String email, String displayName, Set<UserRoles> roles, boolean hasInstitution) {}
 
-  public record DacRow(String key, String name, Set<String> chairKeys, Set<String> memberKeys) {}
+  public record DacRow(String key, String name, Set<String> chairKeys, Set<String> memberKeys) {
+    /** Read-only copies that keep their order, so a cached corpus cannot change between tests. */
+    public DacRow {
+      chairKeys = Collections.unmodifiableSet(new LinkedHashSet<>(chairKeys));
+      memberKeys = Collections.unmodifiableSet(new LinkedHashSet<>(memberKeys));
+    }
+  }
 
   /**
    * @param publicVisibility never null: {@code study.public_visibility} is {@code NOT NULL}

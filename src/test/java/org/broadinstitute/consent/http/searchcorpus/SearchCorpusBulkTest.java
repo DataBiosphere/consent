@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
@@ -97,6 +98,33 @@ class SearchCorpusBulkTest {
     assertThrows(IllegalArgumentException.class, () -> new Parameters(10, 5, 3, 5));
     // A negative size would overflow the capacity check.
     assertThrows(IllegalArgumentException.class, () -> new Parameters(1, 1, 2, Integer.MIN_VALUE));
+    // The last alias would pass Integer.MAX_VALUE.
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new Parameters(1, Integer.MAX_VALUE, 2, Integer.MAX_VALUE));
+  }
+
+  /**
+   * The datasets of each publication value, the core included, in the order of {@link
+   * Publication#values()}, so a change to how the bulk spreads them shows in the diff.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "SMALL, 199 12 1 1 2 1 1 1",
+    "LARGE, 9325 616 14 11 12 16 13 11",
+    "EXTRA_LARGE, 46529 3130 75 60 53 53 62 56"
+  })
+  void eachPresetHasItsPublications(Preset preset, String counts) {
+    SearchCorpus corpus = SearchCorpusBulk.corpus(preset);
+
+    assertEquals(
+        counts,
+        Arrays.stream(Publication.values())
+            .map(
+                p ->
+                    String.valueOf(
+                        corpus.datasets().stream().filter(d -> d.publication() == p).count()))
+            .collect(Collectors.joining(" ")));
   }
 
   /** The dataset counts of the DACs or studies, the largest first. */

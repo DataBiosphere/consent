@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,7 +40,12 @@ public final class SearchCorpusBulk {
           || dacs < 2
           || largestDac < 1
           || largestDac > datasets) {
-        throw new IllegalArgumentException("each study needs a dataset, and the DACs two or more");
+        throw new IllegalArgumentException(
+            "need studies >= 1, datasets >= studies, dacs >= 2 and 1 <= largestDac <= datasets");
+      }
+      // The aliases count up from FIRST_ALIAS and must stay an int.
+      if (datasets > Integer.MAX_VALUE - FIRST_ALIAS + 1) {
+        throw new IllegalArgumentException("too many datasets for an int alias");
       }
       if ((long) (dacs - 1) * (largestDac - 1) < datasets - largestDac) {
         throw new IllegalArgumentException("the other DACs cannot stay below the largest");
@@ -100,7 +106,8 @@ public final class SearchCorpusBulk {
    *       for each DAC a chair and two members with that role only.
    *   <li>Studies: four in five public; three in ten name a submitter as data custodian.
    *   <li>Datasets: each study has one, and the others go to studies at random, more to the first
-   *       ones, so a few studies are large. One in fifty has no study.
+   *       ones, so a few studies are large. One in fifty of those others has no study, so fewer
+   *       than one in fifty of all.
    *   <li>DACs: each dataset has one. The first has {@link Parameters#largestDac()}; the others
    *       share the rest, more to the first ones, so DAC sizes are skewed.
    *   <li>Access: 80% controlled, 15% open, 5% external. Of the controlled, 85% approved, 10%
@@ -191,13 +198,17 @@ public final class SearchCorpusBulk {
         List.copyOf(users), List.copyOf(dacs), List.copyOf(studies), List.copyOf(datasets));
   }
 
+  /** The differences of the publication check: each value but the two consistent ones. */
+  private static final List<Publication> DIFFERENCES =
+      Arrays.stream(Publication.values())
+          .filter(p -> p != Publication.PUBLISHED && p != Publication.UNPUBLISHED)
+          .toList();
+
   private static Publication publication(Random random) {
     int draw = random.nextInt(100);
-    // The constants after the first two are the differences.
-    Publication[] all = Publication.values();
     return draw < 90
         ? Publication.PUBLISHED
-        : draw < 99 ? Publication.UNPUBLISHED : all[2 + random.nextInt(all.length - 2)];
+        : draw < 99 ? Publication.UNPUBLISHED : DIFFERENCES.get(random.nextInt(DIFFERENCES.size()));
   }
 
   /** A number below n, more often a small one: the square of a uniform draw leans to zero. */
