@@ -31,7 +31,8 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
 
   private static final SearchCorpus CORPUS = SearchCorpusCore.build();
 
-  private int lastDictionaryKey;
+  // Null until the setup reads it: a failed setup must not let the teardown empty the dictionary.
+  private Integer lastDictionaryKey;
 
   /** The truncate before each DAO test keeps the dictionary, so remove the key a load adds. */
   @BeforeEach
@@ -43,7 +44,9 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
   @AfterEach
   void removeAddedDictionaryKeys() {
     executeSql("TRUNCATE dataset_property");
-    executeSql("DELETE FROM dictionary WHERE key_id > " + lastDictionaryKey);
+    if (lastDictionaryKey != null) {
+      executeSql("DELETE FROM dictionary WHERE key_id > " + lastDictionaryKey);
+    }
   }
 
   private static LoadedCorpus load(SearchCorpus corpus) {
@@ -302,7 +305,7 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
             LEFT JOIN dataset_property p ON p.dataset_id = d.dataset_id
               AND p.schema_property = 'accessManagement' AND p.property_type = 'string'
               AND p.property_key =
-                (SELECT key_id FROM dictionary WHERE LOWER(key) = 'access management')
+                (SELECT MIN(key_id) FROM dictionary WHERE LOWER(key) = 'access management')
             """);
     assertEquals(CORPUS.datasets().size(), datasets.size());
     for (DatasetRow dataset : CORPUS.datasets()) {
@@ -361,7 +364,8 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
                         """
                         SELECT bool_and(indexed_date = :indexed)::text || '|'
                             || bool_and(index_confirmed_date = :confirmed)::text || '|'
-                            || bool_and(create_date = :date AND update_date = :date
+                            || bool_and(create_date IS NOT DISTINCT FROM :date
+                              AND update_date IS NOT DISTINCT FROM :date
                               AND dac_approval_date IS NOT DISTINCT FROM
                                 CASE WHEN dac_approval IS NULL THEN NULL ELSE create_date END)::text
                         FROM dataset

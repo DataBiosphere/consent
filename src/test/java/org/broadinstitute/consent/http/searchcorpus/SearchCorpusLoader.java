@@ -1,5 +1,6 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
@@ -188,7 +189,7 @@ public final class SearchCorpusLoader {
               List.of(),
               study.publicVisibility(),
               require(userIds, study.creatorKey(), "user"),
-              UUID.nameUUIDFromBytes(study.key().getBytes()));
+              UUID.nameUUIDFromBytes(study.key().getBytes(StandardCharsets.UTF_8)));
       put(studyIds, study.key(), id, "study");
       // Registration stores the list as typed, spaces included, as one JSON property.
       if (!study.custodianEmails().isEmpty()) {
