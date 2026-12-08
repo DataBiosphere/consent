@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.models.StudyAssets;
 
 /**
  * Synthetic data for the search parity tests (DT-4509; design section 9.4 of
@@ -15,7 +16,11 @@ import org.broadinstitute.consent.http.models.Dataset;
  * <p>A dataset keeps its alias, so its identifier ({@code DUOS-900001}) is the same in each run.
  */
 public record SearchCorpus(
-    List<UserRow> users, List<DacRow> dacs, List<StudyRow> studies, List<DatasetRow> datasets) {
+    List<UserRow> users,
+    List<DacRow> dacs,
+    List<StudyRow> studies,
+    List<DatasetRow> datasets,
+    List<AssetRow> assets) {
 
   /** The email domain of each corpus user. No message can reach a {@code .invalid} address. */
   public static final String EMAIL_DOMAIN = "corpus.invalid";
@@ -104,6 +109,83 @@ public record SearchCorpus(
       return Dataset.parseAliasToIdentifier(alias);
     }
   }
+
+  /**
+   * The eight asset lists of a study registration ({@link StudyAssets#PROMOTED_KEYS}), one for each
+   * asset tab. The constant name in lower case is the {@code assetType} of the typed search
+   * (docs/plans/typed-search-assets-registry.md section 1).
+   */
+  public enum AssetKind {
+    MODELS(StudyAssets.MODELS, "study_model", "format", "license", "cloud", "tags"),
+    WORKSPACES(StudyAssets.WORKSPACES, "study_workspace", "tools", "platform", "cloud"),
+    BIOSPECIMENS(
+        StudyAssets.BIOSPECIMENS,
+        "study_biospecimen",
+        "specimenType",
+        "postMortemInterval.unit",
+        "postMortemInterval.value",
+        "dateOfCollection",
+        "optionalDataUse"),
+    CLINICAL_TRIALS(
+        StudyAssets.CLINICAL_TRIALS,
+        null,
+        "status",
+        "phase",
+        "interventionType",
+        "registry",
+        "startDate",
+        "endDate"),
+    PUBLICATIONS(StudyAssets.PUBLICATIONS, null, "journal", "access", "publishedDate"),
+    PRESENTATIONS(StudyAssets.PRESENTATIONS, null, "event", "format", "access", "date"),
+    INTELLECTUAL_PROPERTIES(
+        StudyAssets.INTELLECTUAL_PROPERTIES, null, "type", "status", "filingDate"),
+    FUNDING_RESOURCES(StudyAssets.FUNDING, null, "funderName", "startDate", "endDate");
+
+    private final String propertyKey;
+    private final String table;
+    private final List<String> filteredFields;
+
+    AssetKind(String propertyKey, String table, String... filteredFields) {
+      this.propertyKey = propertyKey;
+      this.table = table;
+      this.filteredFields = List.of(filteredFields);
+    }
+
+    /** The {@code study_property.key} of the list. */
+    public String propertyKey() {
+      return propertyKey;
+    }
+
+    /**
+     * The table that StudyAssetRecordSync fills from the entries of the list, or null for a list
+     * that lives only in its property.
+     */
+    public String table() {
+      return table;
+    }
+
+    /**
+     * The entry fields that a row filter key reads (registry section 4), a nested field by its
+     * dotted path. {@code startDate} and {@code endDate} are the two fields of one date key.
+     */
+    public List<String> filteredFields() {
+      return filteredFields;
+    }
+  }
+
+  /**
+   * One entry of an asset list of a study. A loader stores the entries of one study and kind, in
+   * the order of this list, as a JSON array in the {@code study_property} row whose key is {@link
+   * AssetKind#propertyKey()} (type {@code json}). For a kind with a table, StudyAssetRecordSync
+   * then makes a row of each entry: an entry field goes to the column of the same name in snake
+   * case ({@code postMortemInterval.value} to {@code post_mortem_interval_value}), and the sync
+   * writes the row id back into the entry. The order matters: the assets view keys an entry of a
+   * kind without a table by its position ({@code pos:<n>}).
+   *
+   * @param entry the JSON object of the entry, with the field names of the asset schemas. A field
+   *     without a value is absent. It holds no record id: the sync gives those out.
+   */
+  public record AssetRow(String key, String studyKey, AssetKind kind, String entry) {}
 
   /** The aliases of the datasets with a document in Elasticsearch. */
   public Set<Integer> aliasesWithDocument() {

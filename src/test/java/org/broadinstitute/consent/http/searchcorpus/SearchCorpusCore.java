@@ -1,5 +1,7 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
@@ -7,6 +9,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
@@ -166,7 +170,150 @@ public final class SearchCorpusCore {
             Publication.DATES_WITHOUT_DOCUMENT)) {
       add(datasets, STUDY_PUBLIC, DAC_A, admin, CONTROLLED, true, difference);
     }
-    return new SearchCorpus(List.copyOf(users), dacs, studies, List.copyOf(datasets));
+    return new SearchCorpus(
+        List.copyOf(users), dacs, studies, List.copyOf(datasets), List.copyOf(assets()));
+  }
+
+  /**
+   * The assets. The public study has three or more entries of each kind: two that give each
+   * filtered field (AssetKind#filteredFields) a different value, so a filter keeps one and drops
+   * the other, and a third without any filtered field. The asset rules read the study and its
+   * datasets, so the public study, with datasets in each scope, carries the cases.
+   */
+  private static List<AssetRow> assets() {
+    List<AssetRow> assets = new ArrayList<>();
+    // The description holds the text that a search box splits: an identifier, an email address and
+    // a URL. "MIT" is the license that modelLicense "MI" finds only on the server (registry section
+    // 4). The second model stores cloud as a lone string, as older registrations do.
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.MODELS,
+        """
+        [{"name": "Corpus model A", "format": "ONNX", "license": "MIT", "cloud": ["GCP", "AWS"],
+          "tags": ["genomics", "imaging"], "url": "https://corpus.invalid/models/a",
+          "description": "Uses DUOS-%06d. Ask models@corpus.invalid, https://corpus.invalid/m?id=1",
+          "maintainer": {"name": "Corpus Maintainer", "email": "maintainer@corpus.invalid"},
+          "accessManagement": "controlled"},
+         {"name": "Corpus model B", "format": "PyTorch", "license": "Apache-2.0",
+          "cloud": "Azure", "tags": ["Imaging"], "accessManagement": "open"},
+         {"name": "Corpus model without filtered fields"}]
+        """
+            .formatted(FIRST_ALIAS));
+    // The second workspace stores tools as a lone string, as older registrations do.
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.WORKSPACES,
+        """
+        [{"name": "Corpus workspace A", "platform": "Terra", "tools": ["Jupyter", "RStudio"],
+          "cloud": ["GCP"], "url": "https://corpus.invalid/workspaces/a"},
+         {"name": "Corpus workspace B", "platform": "AnVIL", "tools": "Galaxy",
+          "cloud": ["AWS", "Azure"]},
+         {"name": "Corpus workspace without filtered fields"}]
+        """);
+    // The third has no postMortemInterval and no dateOfCollection. The browser fills both today, so
+    // it passes some interval and date filters there and none on the server (registry section 4).
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.BIOSPECIMENS,
+        """
+        [{"sampleId": "CORPUS-S-1", "donorId": "CORPUS-D-1", "specimenType": "BLOOD",
+          "postMortemInterval": {"value": 6, "unit": "HOURS"}, "dateOfCollection": "2021-03-15",
+          "optionalDataUse": "General research use"},
+         {"sampleId": "CORPUS-S-2", "donorId": "CORPUS-D-2", "specimenType": "TISSUE",
+          "postMortemInterval": {"value": 2, "unit": "DAYS"}, "dateOfCollection": "2023-11-02",
+          "optionalDataUse": "Disease-specific research"},
+         {"sampleId": "CORPUS-S-3"}]
+        """);
+    // The fourth trial's "recruiting" is outside the schema enum and in lower case:
+    // clinicalTrialStatus "Recruiting" does not keep it on the server (registry section 4).
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.CLINICAL_TRIALS,
+        """
+        [{"title": "Corpus trial A", "registry": "ClinicalTrials.gov", "identifier": "NCT90000001",
+          "status": "Recruiting", "phase": "Phase 2", "interventionType": "Drug",
+          "startDate": "2020-01-01", "endDate": "2022-12-31", "sponsor": "Corpus Sponsor"},
+         {"title": "Corpus trial B", "registry": "ISRCTN", "identifier": "ISRCTN90000002",
+          "status": "Completed", "phase": "Phase 3", "interventionType": "Behavioral",
+          "startDate": "2023-06-01", "endDate": "2025-06-30"},
+         {"title": "Corpus trial without filtered fields"},
+         {"title": "Corpus trial in lower case", "status": "recruiting"}]
+        """);
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.PUBLICATIONS,
+        """
+        [{"title": "Corpus publication A", "journal": "Corpus Journal of Genomics",
+          "access": "Open", "publishedDate": "2021-05-10", "doi": "10.5555/corpus.1",
+          "pubmedId": "90000001", "authors": [{"name": "Corpus Author", "orcId": "0000-0000"}]},
+         {"title": "Corpus publication B", "journal": "Corpus Reviews", "access": "Restricted",
+          "publishedDate": "2024-02-29"},
+         {"title": "Corpus publication without filtered fields"}]
+        """);
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.PRESENTATIONS,
+        """
+        [{"title": "Corpus presentation A", "event": "Corpus Annual Meeting", "format": "Poster",
+          "access": "Open", "date": "2022-09-12",
+          "presenter": {"name": "Corpus Presenter", "email": "presenter@corpus.invalid"}},
+         {"title": "Corpus presentation B", "event": "Corpus Workshop", "format": "Talk",
+          "access": "Restricted", "date": "2024-04-01"},
+         {"title": "Corpus presentation without filtered fields"}]
+        """);
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.INTELLECTUAL_PROPERTIES,
+        """
+        [{"title": "Corpus patent", "type": "Patent", "status": "Granted",
+          "filingDate": "2019-07-01", "patentNumber": "CORPUS-P-1"},
+         {"title": "Corpus copyright", "type": "Copyright", "status": "Pending",
+          "filingDate": "2024-01-15"},
+         {"title": "Corpus property without filtered fields"}]
+        """);
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.FUNDING_RESOURCES,
+        """
+        [{"funderName": "Corpus Foundation", "grantNumber": "CORPUS-G-1",
+          "startDate": "2020-01-01", "endDate": "2023-12-31"},
+         {"funderName": "Corpus Institute", "startDate": "2024-01-01", "endDate": "2026-12-31"},
+         {"projectTitle": "Corpus project without filtered fields"}]
+        """);
+    // The study rules hide the assets of the private study too: one kind with a table and one
+    // without. Their values equal some of the public study, so a filter that matches them must
+    // still leave them out for a user who cannot see the study.
+    add(
+        assets,
+        STUDY_PRIVATE,
+        AssetKind.MODELS,
+        """
+        [{"name": "Corpus private model", "format": "ONNX", "license": "MIT", "cloud": ["GCP"]}]
+        """);
+    add(
+        assets,
+        STUDY_PRIVATE,
+        AssetKind.PUBLICATIONS,
+        """
+        [{"title": "Corpus private publication", "journal": "Corpus Reviews", "access": "Open"}]
+        """);
+    // An asset row needs a dataset of its study in the scope, so no request returns this one.
+    add(
+        assets,
+        STUDY_WITHOUT_DATASETS,
+        AssetKind.FUNDING_RESOURCES,
+        """
+        [{"funderName": "Corpus Foundation", "startDate": "2021-01-01"}]
+        """);
+    return assets;
   }
 
   /** The key of the core user with exactly these roles of {@link #ROLES}. */
@@ -182,6 +329,15 @@ public final class SearchCorpusCore {
   private static UserRow user(String key, Set<UserRoles> roles, boolean hasInstitution) {
     String email = "corpus-%s@%s".formatted(key, SearchCorpus.EMAIL_DOMAIN);
     return new UserRow(key, email, "Corpus " + key, Set.copyOf(roles), hasInstitution);
+  }
+
+  /** Adds each entry of a JSON array, in its order, with the key study-kind-position. */
+  private static void add(List<AssetRow> assets, String studyKey, AssetKind kind, String json) {
+    List<JsonElement> entries = JsonParser.parseString(json).getAsJsonArray().asList();
+    for (int position = 0; position < entries.size(); position++) {
+      String key = "%s-%s-%d".formatted(studyKey, kind.name().toLowerCase(Locale.ROOT), position);
+      assets.add(new AssetRow(key, studyKey, kind, entries.get(position).toString()));
+    }
   }
 
   private static void add(

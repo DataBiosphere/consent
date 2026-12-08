@@ -4,15 +4,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.StudyAssets;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
@@ -20,7 +29,10 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
 import org.junit.jupiter.api.Test;
 
-/** The core holds each case of design section 9.4 that slice 1 covers, and is the same each run. */
+/**
+ * The core holds each case of design section 9.4 that slices 1 to 3 cover, and is the same each
+ * run.
+ */
 class SearchCorpusCoreTest {
 
   private final SearchCorpus core = SearchCorpusCore.build();
@@ -41,6 +53,7 @@ class SearchCorpusCoreTest {
     assertEquals(core.users().size(), distinct(core.users(), UserRow::email));
     assertEquals(core.datasets().size(), distinct(core.datasets(), DatasetRow::alias));
     assertEquals(core.datasets().size(), distinct(core.datasets(), DatasetRow::name));
+    assertEquals(core.assets().size(), distinct(core.assets(), AssetRow::key));
   }
 
   @Test
@@ -51,6 +64,7 @@ class SearchCorpusCoreTest {
       assertTrue(dataset.dacKey() == null || dacs.containsKey(dataset.dacKey()));
     }
     core.studies().forEach(s -> assertTrue(users.containsKey(s.creatorKey()), s.key()));
+    core.assets().forEach(a -> assertTrue(studies.containsKey(a.studyKey()), a.key()));
     for (DacRow dac : core.dacs()) {
       assertTrue(users.keySet().containsAll(dac.chairKeys()), dac.key());
       assertTrue(users.keySet().containsAll(dac.memberKeys()), dac.key());
@@ -198,6 +212,102 @@ class SearchCorpusCoreTest {
     assertTrue(description.contains(core.datasets().getFirst().identifier()), description);
     assertTrue(description.contains("help@corpus.invalid"), description);
     assertTrue(description.contains("https://corpus.invalid/"), description);
+  }
+
+  @Test
+  void thePublicStudyHasEachAssetKind() {
+    Set<AssetKind> kinds =
+        assetsOf(SearchCorpusCore.STUDY_PUBLIC).map(AssetRow::kind).collect(Collectors.toSet());
+
+    assertEquals(EnumSet.allOf(AssetKind.class), kinds);
+    assertEquals(
+        Set.copyOf(StudyAssets.PROMOTED_KEYS),
+        Arrays.stream(AssetKind.values()).map(AssetKind::propertyKey).collect(Collectors.toSet()));
+  }
+
+  /**
+   * Two assets of each kind on the public study hold different values of each filtered field, so a
+   * filter keeps one asset and drops another, and one asset of the kind there lacks it, so a range
+   * keeps no row without a value.
+   */
+  @Test
+  void eachFilteredFieldHasTwoValuesAndAnAbsence() {
+    for (AssetKind kind : AssetKind.values()) {
+      List<JsonObject> entries =
+          assetsOf(SearchCorpusCore.STUDY_PUBLIC)
+              .filter(a -> a.kind() == kind)
+              .map(a -> JsonParser.parseString(a.entry()).getAsJsonObject())
+              .toList();
+      for (String field : kind.filteredFields()) {
+        // Without regard to case, so that two values differ for a "contains" key too. Each asset's
+        // values stay one set: two values in one asset's list cannot tell two assets apart.
+        List<Set<String>> values =
+            entries.stream()
+                .map(
+                    e ->
+                        values(e, field).stream()
+                            .map(v -> v.toLowerCase(Locale.ROOT))
+                            .collect(Collectors.toSet()))
+                .toList();
+        long distinct = values.stream().filter(v -> !v.isEmpty()).distinct().count();
+
+        assertTrue(distinct >= 2, kind + " " + field);
+        assertTrue(values.stream().anyMatch(Set::isEmpty), kind + " " + field);
+      }
+    }
+  }
+
+  @Test
+  void theOtherStudiesHaveAssets() {
+    Set<AssetKind> privateKinds =
+        assetsOf(SearchCorpusCore.STUDY_PRIVATE).map(AssetRow::kind).collect(Collectors.toSet());
+
+    assertEquals(Set.of(AssetKind.MODELS, AssetKind.PUBLICATIONS), privateKinds);
+    assertTrue(privateKinds.stream().anyMatch(k -> k.table() != null), "a kind with a table");
+    assertTrue(privateKinds.stream().anyMatch(k -> k.table() == null), "a kind without");
+    assertEquals(1, assetsOf(SearchCorpusCore.STUDY_WITHOUT_DATASETS).count());
+  }
+
+  /** The sync gives out the record ids, so an entry with one would claim a row of no study. */
+  @Test
+  void noEntryHasARecordId() {
+    for (AssetRow asset : core.assets()) {
+      JsonObject entry = JsonParser.parseString(asset.entry()).getAsJsonObject();
+      for (String id : List.of("modelId", "workspaceId", "biospecimenId")) {
+        assertFalse(entry.has(id), asset.key());
+      }
+    }
+  }
+
+  @Test
+  void anAssetDescriptionHoldsAnIdentifierAnEmailAndAUrl() {
+    String description =
+        JsonParser.parseString(core.assets().getFirst().entry())
+            .getAsJsonObject()
+            .get("description")
+            .getAsString();
+
+    assertTrue(description.contains(core.datasets().getFirst().identifier()), description);
+    assertTrue(description.contains("models@corpus.invalid"), description);
+    assertTrue(description.contains("https://corpus.invalid/"), description);
+  }
+
+  private Stream<AssetRow> assetsOf(String studyKey) {
+    return core.assets().stream().filter(a -> a.studyKey().equals(studyKey));
+  }
+
+  /** The text values of a field, by its dotted path: a list gives each element. */
+  private static Set<String> values(JsonObject entry, String path) {
+    JsonElement value = entry;
+    for (String name : path.split("\\.")) {
+      value = value != null && value.isJsonObject() ? value.getAsJsonObject().get(name) : null;
+    }
+    if (value == null || value.isJsonNull()) {
+      return Set.of();
+    }
+    List<JsonElement> elements =
+        value.isJsonArray() ? value.getAsJsonArray().asList() : List.of(value);
+    return elements.stream().map(JsonElement::getAsString).collect(Collectors.toSet());
   }
 
   private Set<String> dacKeys(Function<DacRow, Set<String>> keys) {
