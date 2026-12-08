@@ -455,7 +455,7 @@ Record the result and the date only, with no command output.
 | 7. Password with `\password` | Done (2026-12-07) | Done (2026-12-07) | Done (2026-12-07) |
 | 8. Login, denied read of `users`, and the write transaction | Passed (2026-12-07) | Passed (2026-12-07) | Passed (2026-12-07) |
 | 9. Effective access | Passed (2026-12-07) | Passed (2026-12-07) | Passed (2026-12-07) |
-| 9. `create_in_public` is `false` (check added 2026-12-08) | | | |
+| 9. `create_in_public` is `false` (check added 2026-12-08) | Passed after the `REVOKE` (2026-12-08) | | |
 | 10. Logs | Passed, count 0 (2026-12-07) | Passed, count 0 (2026-12-07) | Passed, count 0 (2026-12-07) |
 | `ExternalSecret`, and the DUOS pod test for each pod | | | |
 | BFF operations (dev only) | Passed, audit row shows `logout` (2026-12-07) | Not applicable | Not applicable |
