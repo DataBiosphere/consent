@@ -86,6 +86,8 @@ public final class SearchCorpusLoader {
     // batch; Chairperson and Member rows come only from the DACs below, each with its dac_id.
     Map<String, Integer> userIds = new HashMap<>();
     for (UserRow user : corpus.users()) {
+      // Check the key before the insert: a repeated row fails first on the unique users.email.
+      requireNew(userIds, user.key(), "user");
       Integer id = userDAO.insertUser(user.email(), user.displayName(), null);
       put(userIds, user.key(), id, "user");
       List<UserRole> roles =
@@ -138,7 +140,12 @@ public final class SearchCorpusLoader {
   }
 
   private static <K> void put(Map<K, Integer> ids, K key, Integer id, String kind) {
-    if (ids.putIfAbsent(key, id) != null) {
+    requireNew(ids, key, kind);
+    ids.put(key, id);
+  }
+
+  private static <K> void requireNew(Map<K, Integer> ids, K key, String kind) {
+    if (ids.containsKey(key)) {
       throw new IllegalArgumentException("Duplicate %s key: %s".formatted(kind, key));
     }
   }

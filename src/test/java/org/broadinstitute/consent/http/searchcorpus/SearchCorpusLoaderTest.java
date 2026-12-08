@@ -162,6 +162,19 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     assertEquals(0, count("users"));
   }
 
+  /** A repeated user row has a repeated email too: the key check must come before the insert. */
+  @Test
+  void rejectsARepeatedUserRow() {
+    List<UserRow> users = new ArrayList<>(CORPUS.users());
+    UserRow first = users.getFirst();
+    users.add(first);
+    SearchCorpus corpus =
+        new SearchCorpus(users, CORPUS.dacs(), CORPUS.studies(), CORPUS.datasets());
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> load(corpus));
+    assertEquals("Duplicate user key: " + first.key(), e.getMessage());
+    assertEquals(0, count("users"));
+  }
+
   @Test
   void rejectsADacRoleThatNoDacGivesOrADacThatNamesAUserWithoutTheRole() {
     String researcher = SearchCorpusCore.roleUserKey(Set.of(UserRoles.RESEARCHER));
