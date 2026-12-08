@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -116,8 +117,9 @@ public final class SearchCorpusCore {
             new StudyRow(
                 STUDY_PUBLIC,
                 "Corpus public study",
-                "Follows DUOS-%06d. Contact help@%s or see https://corpus.invalid/study?id=1."
-                    .formatted(FIRST_ALIAS, SearchCorpus.EMAIL_DOMAIN),
+                "Follows %s. Contact help@%s or see https://corpus.invalid/study?id=1."
+                    .formatted(
+                        Dataset.parseAliasToIdentifier(FIRST_ALIAS), SearchCorpus.EMAIL_DOMAIN),
                 true,
                 admin,
                 List.of()),
@@ -192,14 +194,14 @@ public final class SearchCorpusCore {
         """
         [{"name": "Corpus model A", "format": "ONNX", "license": "MIT", "cloud": ["GCP", "AWS"],
           "tags": ["genomics", "imaging"], "url": "https://corpus.invalid/models/a",
-          "description": "Uses DUOS-%06d. Ask models@corpus.invalid, https://corpus.invalid/m?id=1",
+          "description": "Uses %s. Ask models@corpus.invalid, https://corpus.invalid/m?id=1",
           "maintainer": {"name": "Corpus Maintainer", "email": "maintainer@corpus.invalid"},
           "accessManagement": "controlled"},
          {"name": "Corpus model B", "format": "PyTorch", "license": "Apache-2.0",
           "cloud": "Azure", "tags": ["Imaging"], "accessManagement": "open"},
          {"name": "Corpus model without filtered fields"}]
         """
-            .formatted(FIRST_ALIAS));
+            .formatted(Dataset.parseAliasToIdentifier(FIRST_ALIAS)));
     // The second workspace stores tools as a lone string, as older registrations do.
     add(
         assets,
@@ -227,8 +229,9 @@ public final class SearchCorpusCore {
           "optionalDataUse": "Disease-specific research"},
          {"sampleId": "CORPUS-S-3"}]
         """);
-    // The fourth trial's "recruiting" is outside the schema enum and in lower case:
-    // clinicalTrialStatus "Recruiting" does not keep it on the server (registry section 4).
+    // The fourth trial's "suspended" is outside the schema enum and in lower case, and no other
+    // trial of the study is suspended: only a filter that ignores case keeps the study for
+    // clinicalTrialStatus "Suspended" (registry section 4).
     add(
         assets,
         STUDY_PUBLIC,
@@ -241,7 +244,7 @@ public final class SearchCorpusCore {
           "status": "Completed", "phase": "Phase 3", "interventionType": "Behavioral",
           "startDate": "2023-06-01", "endDate": "2025-06-30"},
          {"title": "Corpus trial without filtered fields"},
-         {"title": "Corpus trial in lower case", "status": "recruiting"}]
+         {"title": "Corpus trial in lower case", "status": "suspended"}]
         """);
     add(
         assets,

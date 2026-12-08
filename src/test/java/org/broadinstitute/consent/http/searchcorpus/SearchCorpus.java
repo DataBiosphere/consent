@@ -22,6 +22,12 @@ public record SearchCorpus(
     List<DatasetRow> datasets,
     List<AssetRow> assets) {
 
+  /** A corpus without study assets, for tests that load no assets. */
+  public SearchCorpus(
+      List<UserRow> users, List<DacRow> dacs, List<StudyRow> studies, List<DatasetRow> datasets) {
+    this(users, dacs, studies, datasets, List.of());
+  }
+
   /** The email domain of each corpus user. No message can reach a {@code .invalid} address. */
   public static final String EMAIL_DOMAIN = "corpus.invalid";
 
