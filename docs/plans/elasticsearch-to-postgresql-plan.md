@@ -68,10 +68,10 @@ future requirements such as fine-grained access control.
 
 | Constraint | Detail |
 | --- | --- |
-| Date | Renewal is in February 2027. The exact date is not known. This plan uses 1 February 2027, the earliest possible date. The work must be complete one sprint before. |
+| Date | The production ES contract is a prepaid balance. It expires on 25 February 2027 at 23:59:59 UTC. The Elastic Cloud console showed this date on 2026-12-08 ([DT-4506](https://broadworkbench.atlassian.net/browse/DT-4506)). Earlier versions of this plan used 1 February 2027, because the exact date was not known. The dev and staging organization is pay-as-you-go. It has no renewal and sets no date. The work must be complete one sprint before the expiry. |
 | Time | The current sprint ends 2026-11-25. If sprints are two weeks, four sprints end before the target: they end on 9 December, 23 December, 6 January, and 20 January. The holidays remove about one. Thus about three work sprints remain. The sprint length is an assumption. |
 | People | Four people on the team can do duos-ui work. All four can work on this migration. |
-| Cost | ES has a recurring yearly fee. The team expects the fee to increase. |
+| Cost | ES has a recurring yearly fee. The team expects the fee to increase. Production is a yearly prepaid purchase, paid by purchase order. Dev and staging are billed each month for usage. |
 | Compliance | A compliance requirement applies to the hosting of each data store, and it is a cause of the ES cost. The PostgreSQL databases already satisfy it. A replacement must not add a new system that needs a compliance approval. |
 | Data size | About 6,000 datasets in dev and in production. The team expects more than 10,000 in the next two quarters. The count will only increase. |
 | Approval | Product must approve server-owned visibility rules (section 7.4). |
@@ -1207,8 +1207,9 @@ The team chose **option 3 with storage B**. The decision was recorded on 2026-11
 - Storage B keeps the personal data fields of section 3.1a in the stored document, as ES does today.
 - Storage C (views) is not part of this migration, mainly because of time: the work must be done by
   the end of January 2027 to meet the ES renewal goal. Section 9.1a sets the target for the
-  milestone (no ES reads or writes) at 20 January 2027, one sprint before the 1 February renewal.
-  A view can replace the search document table and its writes later.
+  milestone (no ES reads or writes) at 20 January 2027. That target was one sprint before
+  1 February, the renewal date that this plan used then. The contract expires on 25 February 2027
+  (section 2). A view can replace the search document table and its writes later.
 - Questions 10 and 11 in section 11 apply only to storage C, so this migration does not need their
   answers. The other open questions stay open.
 
@@ -1261,7 +1262,10 @@ measured this.** That is phases 1 to 6 and steps 1 to 8 of the switch. The clust
 step 9. The removal of code, tests, documents, and configuration in step 10 can follow after the
 date.
 
-- The target for the milestone is 20 January 2027, one sprint before 1 February.
+- The target for the milestone is 20 January 2027. The team set it as one sprint before
+  1 February, when the exact date was not known. The contract expires on 25 February 2027, so the
+  target is now about five weeks before the expiry.
+  [DT-4506](https://broadworkbench.atlassian.net/browse/DT-4506) decides if the target moves.
 - The milestone is about 5 to 7 person-weeks by the draft sizes.
 - About three work sprints remain, which is about 6 weeks.
 - One person cannot do it by the target.
@@ -1307,21 +1311,22 @@ A sequence that puts no completion in the holiday sprint, if each item starts on
 Conclusions:
 
 - **This sequence does not meet the target of 20 January.** The earliest date for the milestone is
-  about 3 February. That date is two weeks after the target, and it is after 1 February, the
-  renewal date that this plan uses.
+  about 3 February. That date is two weeks after the target. It is about three weeks before
+  25 February, the date on which the prepaid balance expires.
 - The last sprint must hold two waits: one release cycle and the zero-traffic period. If the sum
   of the two is more than two weeks, the milestone moves again.
 - The holiday sprint is the only spare time. A late approval, or transaction work in phase 1 that
   is larger than its size (section 9.1), uses it.
-- The exact renewal date is now important (question 1 in section 11). If the renewal is late in
-  February, the milestone fits before the renewal, but not with one sprint of margin.
+- The exact date is now known (question 1 in section 11). The milestone fits before the expiry
+  with one sprint of margin, and about one week more. A delay of more than about one week uses the
+  margin. A delay of more than about three weeks passes the expiry.
 - The team can make the sequence shorter in three ways. Each has a cost:
   - Do step 6 in less than one release cycle, or make the zero-traffic period short. Each gives
     less evidence before the clusters stop.
   - Complete phase 5 and phase 6 in the holiday sprint. This needs people who work in that sprint.
   - Use the fallback in section 9.3.
-- Thus the team must plan now for a short renewal or for the fallback in section 9.3. Ask about a
-  short renewal now (question 7 in section 11).
+- The spare time is small. Thus the team must still plan for a short renewal or for the fallback
+  in section 9.3. Ask about a short renewal now (question 7 in section 11).
 
 These numbers are estimates. The team has not checked the sizes or the two waits.
 
@@ -1487,7 +1492,7 @@ not public through a raw query today can lose those results.
 
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
-| The date | A late finish causes a renewal for one more year. The sequence in section 9.1a ends about 3 February, after the target. | Start phases 1 and 2 now. Get the exact renewal date. Ask if a short renewal is possible. |
+| The date | The prepaid balance for production expires on 25 February 2027. The effect of the expiry on the clusters and on the cost is not known (question 7 in section 11). A late finish possibly needs a new purchase. The sequence in section 9.1a ends about 3 February, after the target and about three weeks before the expiry. | Start phases 1 and 2 now. Ask what occurs at the expiry. Ask if a short renewal is possible. |
 | Search box parity | Users find different results | The team accepts small differences that are documented. The parity test finds them. `pg_trgm` for identifiers. |
 | Database load | Tab counts run on each filter change. The database connection limit is fixed. | The data is small (about 6,000 to 10,000 rows), so each query is short. Measure in the deployed environment and with generated data of the same quantity. Combine the counts and the page into one request. |
 | Stale documents | Same as today under storage B | Accept for now. Move fields to live joins or to a standard view later (section 4.1). |
@@ -1498,8 +1503,17 @@ not public through a raw query today can lose those results.
 
 ## 11. Open questions
 
-1. ~~What is the exact renewal date?~~ **Answered:** not known. February is the only guide. This
-   plan uses 1 February 2027. A person who knows the contract can still confirm the date.
+1. ~~What is the exact renewal date?~~ **Answered** (2026-12-08,
+   [DT-4506](https://broadworkbench.atlassian.net/browse/DT-4506)): the Elastic Cloud console
+   shows these facts.
+   - Production has a prepaid balance, paid by purchase order. The term started on
+     26 February 2026 and expires on 25 February 2027 at 23:59:59 UTC.
+   - The console shows no credits for a later term. Thus an automatic renewal is not probable, but
+     this is not confirmed.
+   - Dev and staging are in a different organization. It is pay-as-you-go, billed each month to a
+     credit card. It has no renewal. The team believes that the charge stops when it deletes the
+     deployments. This is not confirmed.
+   - This document does not record the amounts or the order number. They are in the Jira ticket.
 2. ~~What is the yearly ES cost?~~ **Answered:** the team knows the fee and expects an
    increase. This document does not record the amount. See section 1.3.
 3. ~~How many datasets are in production?~~ **Answered:** about 6,000 in dev and in production, and
@@ -1517,7 +1531,14 @@ not public through a raw query today can lose those results.
    - Do the pages that have no rule today (Study page, Dataset page, DAC pages, DAR review, Signing
      Official dashboard) get the same rule as the Data Library?
    - Is the approved rule (`dacApproval`) a display filter only, as OPEN-4 proposes?
-7. Is a short ES renewal, of months and not a year, possible as a fallback?
+7. Is a short ES renewal, of months and not a year, possible as a fallback? The console cannot
+   answer this question. The person who holds the purchase order must ask Elastic. Related parts:
+   - What occurs to the production clusters when the prepaid balance expires on 25 February 2027?
+     Do not assume that they continue to operate.
+   - Production usage is much less than the prepaid balance. Can a fallback purchase be smaller?
+   - Does the order renew automatically? Is there a date by which the team must give notice of no
+     renewal? If there is, the deadline is that date, not 25 February. The order form is the
+     authority.
 8. ~~Are small differences in search box results acceptable if the team documents them?~~
    **Answered:** yes.
 9. ~~Do the admin index endpoints keep their paths?~~ **Answered:** admins use the single-dataset
