@@ -442,7 +442,7 @@ public final class SearchCorpusCore {
   private static void add(List<AssetRow> assets, String studyKey, AssetKind kind, String json) {
     List<JsonElement> entries = JsonParser.parseString(json).getAsJsonArray().asList();
     for (int position = 0; position < entries.size(); position++) {
-      String key = "%s-%s-%d".formatted(studyKey, kind.name().toLowerCase(Locale.ROOT), position);
+      String key = studyKey + "-" + kind.name().toLowerCase(Locale.ROOT) + "-" + position;
       assets.add(new AssetRow(key, studyKey, kind, entries.get(position).toString()));
     }
   }

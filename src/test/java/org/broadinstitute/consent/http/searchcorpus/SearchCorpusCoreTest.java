@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -31,26 +32,56 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpusBulk.Preset;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 
 /**
  * The core holds each case of design section 9.4 that slices 1 to 3 cover, and a data access
- * request in each state of its lifecycle (slice 6), and is the same each run.
+ * request in each state of its lifecycle (slice 6), and is the same each run. Each test runs on the
+ * core alone (the null preset) and on the corpus of each preset, so the bulk keeps each rule and
+ * takes no case away from the core.
  */
+@ParameterizedClass(name = "{0}")
+@NullSource
+@EnumSource(Preset.class)
 class SearchCorpusCoreTest {
 
-  private final SearchCorpus core = SearchCorpusCore.build();
-  private final Map<String, UserRow> users = byKey(core.users(), UserRow::key);
-  private final Map<String, StudyRow> studies = byKey(core.studies(), StudyRow::key);
-  private final Map<String, DacRow> dacs = byKey(core.dacs(), DacRow::key);
-  private final Map<Integer, DatasetRow> datasets = byKey(core.datasets(), DatasetRow::alias);
-  private final Map<String, DarRow> dars = byKey(core.dars(), DarRow::key);
+  /** Each preset's corpus, generated once for the whole class. */
+  private static final Map<Preset, SearchCorpus> CORPORA = new ConcurrentHashMap<>();
+
+  private final Preset preset;
+
+  /** The corpus under test: the core, and the bulk of the preset if there is one. */
+  private final SearchCorpus core;
+
+  private final Map<String, UserRow> users;
+  private final Map<String, StudyRow> studies;
+  private final Map<String, DacRow> dacs;
+  private final Map<Integer, DatasetRow> datasets;
+  private final Map<String, DarRow> dars;
+
+  SearchCorpusCoreTest(Preset preset) {
+    this.preset = preset;
+    core = preset == null ? build(null) : CORPORA.computeIfAbsent(preset, p -> build(p));
+    users = byKey(core.users(), UserRow::key);
+    studies = byKey(core.studies(), StudyRow::key);
+    dacs = byKey(core.dacs(), DacRow::key);
+    datasets = byKey(core.datasets(), DatasetRow::alias);
+    dars = byKey(core.dars(), DarRow::key);
+  }
+
+  private static SearchCorpus build(Preset preset) {
+    return preset == null ? SearchCorpusCore.build() : SearchCorpusBulk.corpus(preset);
+  }
 
   @Test
   void twoBuildsAreEqual() {
-    assertEquals(core, SearchCorpusCore.build());
+    assertEquals(core, build(preset));
   }
 
   @Test
@@ -61,6 +92,8 @@ class SearchCorpusCoreTest {
     assertEquals(core.users().size(), distinct(core.users(), UserRow::email));
     assertEquals(core.datasets().size(), distinct(core.datasets(), DatasetRow::alias));
     assertEquals(core.datasets().size(), distinct(core.datasets(), DatasetRow::name));
+    // The study table keeps names unique.
+    assertEquals(core.studies().size(), distinct(core.studies(), StudyRow::name));
     assertEquals(core.assets().size(), distinct(core.assets(), AssetRow::key));
     assertEquals(core.dars().size(), dars.size());
   }
@@ -210,15 +243,18 @@ class SearchCorpusCoreTest {
     assertEquals(Set.of(Publication.values()), used);
     // deleteIndex logs a database error and goes on, so no set holds another: the core has each
     // of the eight combinations of a document, indexed_date and index_confirmed_date.
+    Set<Integer> withDocument = core.aliasesWithDocument();
+    Set<Integer> withIndexedDate = core.aliasesWithIndexedDate();
+    Set<Integer> withConfirmedDate = core.aliasesWithIndexConfirmedDate();
     Set<List<Boolean>> combinations =
         core.datasets().stream()
             .map(DatasetRow::alias)
             .map(
                 alias ->
                     List.of(
-                        core.aliasesWithDocument().contains(alias),
-                        core.aliasesWithIndexedDate().contains(alias),
-                        core.aliasesWithIndexConfirmedDate().contains(alias)))
+                        withDocument.contains(alias),
+                        withIndexedDate.contains(alias),
+                        withConfirmedDate.contains(alias)))
             .collect(Collectors.toSet());
     assertEquals(8, combinations.size());
   }

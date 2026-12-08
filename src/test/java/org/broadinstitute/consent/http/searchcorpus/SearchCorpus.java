@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.StudyAssets;
@@ -38,6 +39,21 @@ public record SearchCorpus(
   public SearchCorpus(
       List<UserRow> users, List<DacRow> dacs, List<StudyRow> studies, List<DatasetRow> datasets) {
     this(users, dacs, studies, datasets, List.of(), List.of());
+  }
+
+  /** This corpus, then another: each list holds the rows of this one, then those of the other. */
+  public SearchCorpus plus(SearchCorpus other) {
+    return new SearchCorpus(
+        concat(users, other.users),
+        concat(dacs, other.dacs),
+        concat(studies, other.studies),
+        concat(datasets, other.datasets),
+        concat(assets, other.assets),
+        concat(dars, other.dars));
+  }
+
+  private static <T> List<T> concat(List<T> first, List<T> second) {
+    return Stream.concat(first.stream(), second.stream()).toList();
   }
 
   /** The email domain of each corpus user. No message can reach a {@code .invalid} address. */
