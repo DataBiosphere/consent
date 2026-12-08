@@ -78,6 +78,7 @@ public class ElasticSearchService implements ConsentLogger {
   private static final int MAX_RESULT_WINDOW = 10000;
   private static final int SCAN_PAGE_SIZE = 1000;
   private static final String SCAN_KEEP_ALIVE = "1m";
+  private static final String TIMED_OUT = "timed_out";
 
   private static final String BULK_HEADER =
       """
@@ -250,7 +251,7 @@ public class ElasticSearchService implements ConsentLogger {
   private static boolean deletedCleanly(JsonObject body) {
     return count(body, "deleted") > 0
         && count(body, "version_conflicts") == 0
-        && !(body.get("timed_out") instanceof JsonPrimitive timedOut
+        && !(body.get(TIMED_OUT) instanceof JsonPrimitive timedOut
             && timedOut.isBoolean()
             && timedOut.getAsBoolean())
         && (!body.has("failures")
@@ -357,7 +358,7 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   private static String pageProblem(JsonObject page) {
-    if (page.has("timed_out") && page.get("timed_out").getAsBoolean()) {
+    if (page.has(TIMED_OUT) && page.get(TIMED_OUT).getAsBoolean()) {
       return "An Elasticsearch request timed out";
     }
     JsonObject shards = page.getAsJsonObject("_shards");

@@ -1885,8 +1885,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     ArgumentCaptor<Request> requests = ArgumentCaptor.forClass(Request.class);
     verify(esClient, times(4)).performRequest(requests.capture());
     List<String> bodies = new ArrayList<>();
-    for (Request request : requests.getAllValues()) {
-      bodies.add(EntityUtils.toString(request.getEntity()));
+    for (Request sent : requests.getAllValues()) {
+      bodies.add(EntityUtils.toString(sent.getEntity()));
     }
     assertTrue(bodies.get(0).contains("\"_source\": false"));
     assertTrue(bodies.get(1).contains("\"a\""));
