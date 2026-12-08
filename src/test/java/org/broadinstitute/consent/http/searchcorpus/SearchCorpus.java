@@ -5,6 +5,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.StudyAssets;
 
@@ -122,8 +123,21 @@ public record SearchCorpus(
    * (docs/plans/typed-search-assets-registry.md section 1).
    */
   public enum AssetKind {
-    MODELS(StudyAssets.MODELS, "study_model", "format", "license", "cloud", "tags"),
-    WORKSPACES(StudyAssets.WORKSPACES, "study_workspace", "tools", "platform", "cloud"),
+    MODELS(
+        StudyAssets.MODELS,
+        "study_model",
+        "format",
+        "license",
+        "cloud",
+        "tags",
+        AssetDataUse.ACCESS_MANAGEMENT),
+    WORKSPACES(
+        StudyAssets.WORKSPACES,
+        "study_workspace",
+        "tools",
+        "platform",
+        "cloud",
+        AssetDataUse.ACCESS_MANAGEMENT),
     BIOSPECIMENS(
         StudyAssets.BIOSPECIMENS,
         "study_biospecimen",
@@ -172,10 +186,21 @@ public record SearchCorpus(
 
     /**
      * The entry fields that a row filter key reads (registry section 4), a nested field by its
-     * dotted path. {@code startDate} and {@code endDate} are the two fields of one date key.
+     * dotted path. {@code startDate} and {@code endDate} are the two fields of one date key. The
+     * data use keys are not here: they read codes that the server derives from the entry's {@code
+     * dataUse} (see {@link #hasDataUse()}).
      */
     public List<String> filteredFields() {
       return filteredFields;
+    }
+
+    /**
+     * Whether an entry of the list has a {@code dataUse}, whose summary codes the keys {@code
+     * <type>DataUse} ({@code dataUse.primary[].code}) and {@code <type>DataUseModifiers} ({@code
+     * dataUse.secondary[].code}) read (registry section 4, DT-4689; {@link AssetDataUse}).
+     */
+    public boolean hasDataUse() {
+      return this == MODELS || this == WORKSPACES;
     }
   }
 
