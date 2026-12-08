@@ -394,7 +394,8 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
             "Unknown user key: no-such-creator",
             withStudy(new StudyRow("s", "x", "x", true, "no-such-creator", List.of())),
             "Duplicate study key: " + study.key(),
-            withStudy(new StudyRow(study.key(), "x", "x", true, creator, List.of())));
+            // The repeated row keeps its name, so the key check must come before the insert.
+            withStudy(study));
     broken.forEach(
         (message, corpus) -> {
           IllegalArgumentException e =

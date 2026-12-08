@@ -177,6 +177,8 @@ public final class SearchCorpusLoader {
 
     Map<String, Integer> studyIds = new HashMap<>();
     for (StudyRow study : corpus.studies()) {
+      // As for users: a repeated row fails first on the unique study.name.
+      requireNew(studyIds, study.key(), "study");
       Integer id =
           studyDAO.insertStudy(
               study.name(),
