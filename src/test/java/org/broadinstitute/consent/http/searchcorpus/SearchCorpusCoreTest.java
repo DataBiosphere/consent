@@ -346,11 +346,12 @@ class SearchCorpusCoreTest {
     assertTrue(description.contains("https://corpus.invalid/"), description);
   }
 
+  /** The core has one original DAR in each state; the bulk adds its own (SearchCorpusBulkTest). */
   @Test
   void eachDarStateHasOneOriginalDar() {
     Map<String, DarState> states = core.darStates();
 
-    assertEquals(DarState.values().length, states.size());
+    assertEquals(DarState.values().length, states.keySet().stream().filter(k -> isCore(k)).count());
     for (DarState state : DarState.values()) {
       assertEquals(state, states.get(SearchCorpusCore.darKey(state)), state.name());
     }
@@ -359,18 +360,19 @@ class SearchCorpusCoreTest {
   /**
    * Each researcher of a DAR has only the Researcher role, so no role lets them see each study and
    * the visibility check of a DAR applies to them. Each has an institution, which a library card
-   * needs.
+   * needs. Each core DAR has a researcher of its own; a bulk researcher may have several DARs.
    */
   @Test
   void eachDarHasItsOwnResearcher() {
-    Set<String> researchers =
+    Set<String> coreResearchers =
         core.dars().stream()
-            .filter(d -> d.parentKey() == null)
+            .filter(d -> d.parentKey() == null && isCore(d.key()))
             .map(DarRow::researcherKey)
             .collect(Collectors.toSet());
 
-    assertEquals(core.darStates().size(), researchers.size());
-    for (String key : researchers) {
+    assertEquals(DarState.values().length, coreResearchers.size());
+    assertTrue(coreResearchers.stream().allMatch(k -> isCore(k)));
+    for (String key : core.dars().stream().map(DarRow::researcherKey).toList()) {
       assertEquals(Set.of(UserRoles.RESEARCHER), users.get(key).roles(), key);
       assertTrue(users.get(key).hasInstitution(), key);
     }
@@ -378,7 +380,9 @@ class SearchCorpusCoreTest {
 
   /**
    * A researcher may name only a dataset that they can see and that its DAC approved: a controlled,
-   * approved dataset of a public study or of none. It is published, so a search finds it.
+   * approved dataset of a public study or of none. It is published, so a search finds it. A bulk
+   * DAR submitted before its study was hidden may name a dataset of a private study: the app checks
+   * visibility only when a DAR is submitted.
    */
   @Test
   void eachDarNamesRequestableDatasets() {
@@ -388,8 +392,11 @@ class SearchCorpusCoreTest {
         assertEquals("controlled", dataset.accessManagement(), dar.key());
         assertEquals(Boolean.TRUE, dataset.dacApproval(), dar.key());
         assertEquals(Publication.PUBLISHED, dataset.publication(), dar.key());
+        boolean hiddenLater = !isCore(dar.key()) && dar.submittedDaysAgo() != null;
         assertTrue(
-            dataset.studyKey() == null || studies.get(dataset.studyKey()).publicVisibility(),
+            dataset.studyKey() == null
+                || studies.get(dataset.studyKey()).publicVisibility()
+                || hiddenLater,
             dar.key());
       }
     }
@@ -442,31 +449,39 @@ class SearchCorpusCoreTest {
   }
 
   /**
-   * The closeout is a submitted progress report on the approved DAR of its researcher, with no
+   * A closeout is a submitted progress report on the approved DAR of its researcher, with no
    * election, newer than its parent and inside the parent's term, so it ends the access before the
    * term does (DarMetricsDAO.EXPIRATIONS). It names each dataset of the collection
    * (DataAccessRequestService replaces the selection with findDatasetIdsByCollectionId). Its
-   * signing official shares the researcher's institution.
+   * signing official shares the researcher's institution. A collection has one closeout at most
+   * (DataAccessRequestService rejects a second), and the core has one.
    */
   @Test
   void theCloseoutClosesAnApprovedDarInsideItsTerm() {
     List<DarRow> closeouts = core.dars().stream().filter(d -> d.parentKey() != null).toList();
 
-    assertEquals(List.of(dars.get(SearchCorpusCore.CLOSEOUT)), closeouts);
-    DarRow closeout = closeouts.getFirst();
-    DarRow parent = dars.get(closeout.parentKey());
-    assertEquals(SearchCorpusCore.darKey(DarState.CLOSED_OUT), parent.key());
-    assertEquals(parent.researcherKey(), closeout.researcherKey());
-    assertEquals(parent.datasetAliases(), closeout.datasetAliases());
-    assertEquals(Boolean.TRUE, parent.approved());
-    assertNotNull(closeout.submittedDaysAgo());
-    assertTrue(closeout.submittedDaysAgo() < parent.submittedDaysAgo());
-    assertTrue(parent.submittedDaysAgo() - closeout.submittedDaysAgo() < SearchCorpus.TERM_DAYS);
-    assertFalse(closeout.canceled());
-    assertNull(closeout.approved());
-    UserRow official = users.get(closeout.signingOfficialKey());
-    assertTrue(official.roles().contains(UserRoles.SIGNINGOFFICIAL));
-    assertTrue(official.hasInstitution());
+    assertEquals(
+        List.of(dars.get(SearchCorpusCore.CLOSEOUT)),
+        closeouts.stream().filter(c -> isCore(c.key())).toList());
+    assertEquals(
+        SearchCorpusCore.darKey(DarState.CLOSED_OUT),
+        dars.get(SearchCorpusCore.CLOSEOUT).parentKey());
+    assertEquals(closeouts.size(), closeouts.stream().map(DarRow::parentKey).distinct().count());
+    for (DarRow closeout : closeouts) {
+      DarRow parent = dars.get(closeout.parentKey());
+      assertNull(parent.parentKey(), closeout.key());
+      assertEquals(parent.researcherKey(), closeout.researcherKey());
+      assertEquals(parent.datasetAliases(), closeout.datasetAliases());
+      assertEquals(Boolean.TRUE, parent.approved());
+      assertNotNull(closeout.submittedDaysAgo());
+      assertTrue(closeout.submittedDaysAgo() < parent.submittedDaysAgo(), closeout.key());
+      assertTrue(parent.submittedDaysAgo() - closeout.submittedDaysAgo() < SearchCorpus.TERM_DAYS);
+      assertFalse(closeout.canceled());
+      assertNull(closeout.approved());
+      UserRow official = users.get(closeout.signingOfficialKey());
+      assertTrue(official.roles().contains(UserRoles.SIGNINGOFFICIAL), closeout.key());
+      assertTrue(official.hasInstitution());
+    }
   }
 
   /**
@@ -511,6 +526,11 @@ class SearchCorpusCoreTest {
             List.of(parent, inTerm));
 
     assertEquals(Map.of(parent.key(), state), corpus.darStates());
+  }
+
+  /** A core row: no bulk key starts like it. */
+  private static boolean isCore(String key) {
+    return !key.startsWith(SearchCorpusBulk.KEY_PREFIX);
   }
 
   private Stream<AssetRow> assetsOf(String studyKey) {

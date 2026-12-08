@@ -7,10 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarState;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
@@ -38,9 +43,9 @@ class SearchCorpusBulkTest {
           """
           # preset,   users, DACs, studies, public, datasets, controlled, published, largest DAC,
           #           second-largest DAC, largest study (datasets)
-          SMALL,        109,   13,      23,     16,      218,        170,       199,    80,   41,  45
-          LARGE,        427,   53,    2003,   1600,    10018,       7942,      9325,  2000, 1116, 176
-          EXTRA_LARGE, 1377,  103,   10003,   8002,    50018,      40050,     46529, 10000, 3920, 392
+          SMALL,        120,   13,      23,     16,      218,        170,       199,    80,   41,  45
+          LARGE,       1428,   53,    2003,   1600,    10018,       7942,      9325,  2000, 1116, 176
+          EXTRA_LARGE, 6378,  103,   10003,   8002,    50018,      40050,     46529, 10000, 3920, 392
           """)
   void eachPresetHasItsSummary(ArgumentsAccessor row) {
     SearchCorpus corpus = SearchCorpusBulk.corpus(row.get(0, Preset.class));
@@ -65,6 +70,29 @@ class SearchCorpusBulkTest {
             sizes(corpus, DatasetRow::studyKey).get(0)));
   }
 
+  /**
+   * The original DARs of the whole corpus of each preset in each state, the core included: the core
+   * has one of each. Pinned as the summary above is.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      textBlock =
+          """
+          # preset,   draft, submitted, approved, denied, canceled, closed out, expired
+          SMALL,          4,        11,       18,      3,        4,          5,       2
+          LARGE,        429,       555,     1653,    356,      226,        404,     384
+          EXTRA_LARGE, 1959,      3018,     7988,   1969,     1045,       1978,    2050
+          """)
+  void eachPresetHasItsDarStates(ArgumentsAccessor row) {
+    Map<DarState, Long> states =
+        SearchCorpusBulk.corpus(row.get(0, Preset.class)).darStates().values().stream()
+            .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+
+    assertEquals(
+        IntStream.range(1, row.size()).mapToObj(row::getLong).toList(),
+        Arrays.stream(DarState.values()).map(s -> states.getOrDefault(s, 0L)).toList());
+  }
+
   /** The largest DAC has its size, and no other DAC ties it, so one DAC is the widest scope. */
   @ParameterizedTest
   @EnumSource(Preset.class)
@@ -83,12 +111,73 @@ class SearchCorpusBulkTest {
 
     assertTrue(core.stream().allMatch(d -> d.alias() < SearchCorpusBulk.FIRST_ALIAS));
     assertTrue(bulk.datasets().stream().allMatch(d -> d.alias() >= SearchCorpusBulk.FIRST_ALIAS));
+    assertTrue(
+        bulk.dars().stream()
+            .flatMap(d -> d.datasetAliases().stream())
+            .allMatch(a -> a >= SearchCorpusBulk.FIRST_ALIAS));
     Stream.of(
             bulk.users().stream().map(SearchCorpus.UserRow::key),
             bulk.dacs().stream().map(SearchCorpus.DacRow::key),
-            bulk.studies().stream().map(StudyRow::key))
+            bulk.studies().stream().map(StudyRow::key),
+            bulk.dars().stream().map(DarRow::key),
+            bulk.dars().stream().map(DarRow::researcherKey),
+            bulk.dars().stream().map(DarRow::parentKey).filter(Objects::nonNull),
+            bulk.dars().stream().map(DarRow::signingOfficialKey).filter(Objects::nonNull))
         .flatMap(Function.identity())
         .forEach(key -> assertTrue(key.startsWith(SearchCorpusBulk.KEY_PREFIX), key));
+  }
+
+  /**
+   * Adding DARs changes no other bulk row: the generator draws them last and appends their users,
+   * so the bulk of slice 7, without DARs, is the start of each list.
+   */
+  @ParameterizedTest
+  @EnumSource(Preset.class)
+  void darsChangeNoOtherRow(Preset preset) {
+    Parameters with = preset.parameters();
+    SearchCorpus bulk = SearchCorpusBulk.generate(with);
+    SearchCorpus without =
+        SearchCorpusBulk.generate(
+            new Parameters(with.studies(), with.datasets(), with.dacs(), with.largestDac()));
+
+    assertTrue(without.dars().isEmpty());
+    assertEquals(without.users(), bulk.users().subList(0, without.users().size()));
+    assertEquals(
+        List.of(without.dacs(), without.studies(), without.datasets()),
+        List.of(bulk.dacs(), bulk.studies(), bulk.datasets()));
+    assertEquals(
+        bulk.dars().stream().filter(d -> d.parentKey() == null).count(), (long) with.dars());
+  }
+
+  /**
+   * The bulk has the cases that the core leaves to it: an approved DAR on a dataset of a study
+   * hidden after the submission (the DAR grant of the typed search), and a DAR closed out inside
+   * its term though submitted longer ago than the term, which is CLOSED_OUT, not EXPIRED.
+   */
+  @ParameterizedTest
+  @EnumSource(Preset.class)
+  void theBulkHasHiddenAndOldClosedOutDars(Preset preset) {
+    SearchCorpus bulk = SearchCorpusBulk.generate(preset.parameters());
+    Map<String, DarState> states = bulk.darStates();
+    Map<Integer, String> studyOf =
+        bulk.datasets().stream()
+            .filter(d -> d.studyKey() != null)
+            .collect(Collectors.toMap(DatasetRow::alias, DatasetRow::studyKey));
+    Set<String> hidden =
+        bulk.studies().stream()
+            .filter(s -> !s.publicVisibility())
+            .map(StudyRow::key)
+            .collect(Collectors.toSet());
+
+    assertTrue(
+        bulk.dars().stream()
+            .filter(d -> states.get(d.key()) == DarState.APPROVED)
+            .anyMatch(
+                d -> d.datasetAliases().stream().anyMatch(a -> hidden.contains(studyOf.get(a)))));
+    assertTrue(
+        bulk.dars().stream()
+            .filter(d -> states.get(d.key()) == DarState.CLOSED_OUT)
+            .anyMatch(d -> d.submittedDaysAgo() >= SearchCorpus.TERM_DAYS));
   }
 
   /** The other DACs must fit below the largest, else the generator could not stop. */
@@ -102,6 +191,7 @@ class SearchCorpusBulkTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new Parameters(1, Integer.MAX_VALUE, 2, Integer.MAX_VALUE));
+    assertThrows(IllegalArgumentException.class, () -> new Parameters(10, 100, 3, 50, -1));
   }
 
   /**
