@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -25,11 +26,16 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
-import org.broadinstitute.consent.http.models.PublicationCheck;
+import org.broadinstitute.consent.http.matching.TranslationUtil;
+import org.broadinstitute.consent.http.models.AssetDataUse;
+import org.broadinstitute.consent.http.models.DataUse;
 import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
 import org.broadinstitute.consent.http.models.PublicationCheck.DocumentScan;
 import org.broadinstitute.consent.http.models.PublicationCheck.IndexState;
+import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.StudyAssets;
+import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
+import org.broadinstitute.consent.http.models.ontology.DataUseTerm;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -40,6 +46,8 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpusBulk.Preset;
+import org.broadinstitute.consent.http.util.gson.GsonUtil;
+import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -350,6 +358,60 @@ class SearchCorpusCoreTest {
 
         assertTrue(distinct >= 2, kind + " " + field);
         assertTrue(values.stream().anyMatch(Set::isEmpty), kind + " " + field);
+      }
+    }
+  }
+
+  /**
+   * The data use keys read the codes of the summary that the server derives from {@code dataUse}
+   * (registry section 4, DT-4689): two assets of each kind with a data use on the public study have
+   * different primary codes and different secondary codes, and one asset there has none.
+   */
+  @Test
+  void eachDataUseKeyHasTwoValuesAndAnAbsence() {
+    TranslationUtil translator = new TranslationUtil(mock(Jdbi.class));
+    for (AssetKind kind : AssetKind.values()) {
+      if (!kind.hasDataUse()) {
+        continue;
+      }
+      List<DataUseSummary> summaries =
+          assetsOf(SearchCorpusCore.STUDY_PUBLIC)
+              .filter(a -> a.kind() == kind)
+              .map(a -> JsonParser.parseString(a.entry()).getAsJsonObject().get("dataUse"))
+              .map(d -> d == null ? null : GsonUtil.getInstance().fromJson(d, DataUse.class))
+              .map(translator::translateSummary)
+              .toList();
+      for (Function<DataUseSummary, List<DataUseTerm>> terms :
+          List.<Function<DataUseSummary, List<DataUseTerm>>>of(
+              DataUseSummary::getPrimary, DataUseSummary::getSecondary)) {
+        List<Set<String>> codes =
+            summaries.stream()
+                .map(s -> terms.apply(s) == null ? List.<DataUseTerm>of() : terms.apply(s))
+                .map(t -> t.stream().map(DataUseTerm::getCode).collect(Collectors.toSet()))
+                .toList();
+
+        assertTrue(codes.stream().filter(c -> !c.isEmpty()).distinct().count() >= 2, kind.name());
+        assertTrue(codes.stream().anyMatch(Set::isEmpty), kind.name());
+      }
+    }
+  }
+
+  /** Consent would accept each entry with a data use, so a loaded corpus holds valid assets. */
+  @Test
+  void eachAccessManagementAndDataUseIsValid() {
+    for (AssetKind kind : AssetKind.values()) {
+      if (!kind.hasDataUse()) {
+        continue;
+      }
+      for (String study : core.studies().stream().map(StudyRow::key).toList()) {
+        List<Object> entries =
+            assetsOf(study)
+                .filter(a -> a.kind() == kind)
+                .<Object>map(a -> GsonUtil.getInstance().fromJson(a.entry(), Map.class))
+                .toList();
+
+        assertEquals(
+            List.of(), AssetDataUse.violations(kind.propertyKey(), entries, List.of()), study);
       }
     }
   }
