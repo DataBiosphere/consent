@@ -113,8 +113,9 @@ public final class SearchCorpusBulk {
    *   <li>Access: 80% controlled, 15% open, 5% external. Of the controlled, 85% approved, 10%
    *       undecided, 5% denied.
    *   <li>Publication: registration publishes a dataset before its DAC decides, so each dataset
-   *       that is not approved is published. Of the approved, 90% are published, 9% unpublished and
-   *       1% in a difference of the publication check.
+   *       that is not approved is published. Of the approved, 90% are published, 9% unpublished
+   *       (the publication check reports them as never published, for an admin to decide) and 1% in
+   *       a state where the index and the two dates disagree.
    * </ul>
    */
   public static SearchCorpus generate(Parameters parameters) {
@@ -198,7 +199,11 @@ public final class SearchCorpusBulk {
         List.copyOf(users), List.copyOf(dacs), List.copyOf(studies), List.copyOf(datasets));
   }
 
-  /** The differences of the publication check: each value but the two consistent ones. */
+  /**
+   * The states where the Elasticsearch index and the two dates disagree: each value but {@code
+   * PUBLISHED}, which the publication check accepts, and {@code UNPUBLISHED}, which it reports as
+   * never published.
+   */
   private static final List<Publication> DIFFERENCES =
       Arrays.stream(Publication.values())
           .filter(p -> p != Publication.PUBLISHED && p != Publication.UNPUBLISHED)
