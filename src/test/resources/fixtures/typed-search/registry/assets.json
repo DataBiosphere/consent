@@ -25,8 +25,24 @@
         "dataUse"
       ],
       "sorts": [ "name", "studyName", "duosIdentifier", "format", "license", "maintainerName", "accessManagement" ],
-      "filters": { "modelFormat": "text", "modelLicense": "text", "modelCloud": "text", "modelTags": "text" },
-      "facets": [ "modelFormat", "modelLicense", "modelCloud", "modelTags" ]
+      "filters": {
+        "modelFormat": "text",
+        "modelLicense": "text",
+        "modelCloud": "text",
+        "modelTags": "text",
+        "modelAccessManagement": "text",
+        "modelDataUse": "text",
+        "modelDataUseModifiers": "text"
+      },
+      "facets": [
+        "modelFormat",
+        "modelLicense",
+        "modelCloud",
+        "modelTags",
+        "modelAccessManagement",
+        "modelDataUse",
+        "modelDataUseModifiers"
+      ]
     },
     "workspaces": {
       "assetKey": "id",
@@ -48,9 +64,19 @@
       "filters": {
         "workspaceTools": "text",
         "workspacePlatform": "text",
-        "workspaceCloud": "text"
+        "workspaceCloud": "text",
+        "workspaceAccessManagement": "text",
+        "workspaceDataUse": "text",
+        "workspaceDataUseModifiers": "text"
       },
-      "facets": [ "workspaceTools", "workspacePlatform", "workspaceCloud" ]
+      "facets": [
+        "workspaceTools",
+        "workspacePlatform",
+        "workspaceCloud",
+        "workspaceAccessManagement",
+        "workspaceDataUse",
+        "workspaceDataUseModifiers"
+      ]
     },
     "biospecimens": {
       "assetKey": "id",
