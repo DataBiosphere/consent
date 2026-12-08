@@ -9,6 +9,7 @@ import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDataset;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
 import org.broadinstitute.consent.http.enumeration.AuditActions;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.DatasetAudit;
 import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
@@ -35,6 +36,25 @@ public final class DatasetPublication {
   public static void lockDacs(Handle handle, Collection<Integer> dacIds) {
     if (!dacIds.isEmpty()) {
       handle.attach(DatasetSearchDocumentDAO.class).lockDacs(sorted(dacIds));
+    }
+  }
+
+  /**
+   * Takes the locks of a write to the datasets, before its data change: the DACs of the datasets,
+   * then the datasets. A DAC that changed between its read and the dataset lock fails the write
+   * with a conflict, since its share lock was not taken.
+   */
+  public static void lockForWrite(Handle handle, Collection<Integer> datasetIds) {
+    List<Integer> ids = sorted(datasetIds);
+    if (ids.isEmpty()) {
+      return;
+    }
+    DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
+    List<Integer> dacIds = dao.findDacIds(ids);
+    lockDacs(handle, dacIds);
+    dao.lockDatasets(ids);
+    if (!dacIds.equals(dao.findDacIds(ids))) {
+      throw new ConsentConflictException("The DAC of a dataset changed during the update");
     }
   }
 

@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.service.dao;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,13 +10,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.jdbi.v3.core.Handle;
@@ -304,5 +310,85 @@ class DatasetPublicationTest extends DAOTestHelper {
     assertNull(row.dataUseModifierCodes());
     assertNull(row.dataTypes());
     assertNull(row.soApprovalModel());
+  }
+
+  @Test
+  void lockForWriteShareLocksThePropertyDacAndLocksTheDataset() {
+    Integer propertyDacId =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    executeSql(
+        """
+        INSERT INTO dataset_property (dataset_id, property_key, schema_property, property_value,
+            property_type, create_date)
+        VALUES (%d, 1, 'dataAccessCommitteeId', '%d', 'Number', NOW())
+        """
+            .formatted(datasetId, propertyDacId));
+    try (Handle writer = jdbi.open();
+        Handle other = jdbi.open()) {
+      writer.begin();
+      DatasetPublication.lockForWrite(writer, List.of(datasetId));
+
+      other.begin();
+      other.execute("SET LOCAL lock_timeout = '100ms'");
+      assertThrows(
+          UnableToExecuteStatementException.class,
+          () ->
+              other.execute("SELECT 1 FROM dac WHERE dac_id = ? FOR NO KEY UPDATE", propertyDacId));
+      other.rollback();
+      other.begin();
+      other.execute("SET LOCAL lock_timeout = '100ms'");
+      DatasetSearchDocumentDAO dao = other.attach(DatasetSearchDocumentDAO.class);
+      List<Integer> ids = List.of(datasetId);
+      assertThrows(UnableToExecuteStatementException.class, () -> dao.lockDatasets(ids));
+      other.rollback();
+      writer.rollback();
+    }
+  }
+
+  @Test
+  void lockForWriteFailsWhenTheDacChangesBeforeTheDatasetLock() {
+    Integer newDacId =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    List<Integer> ids = List.of(datasetId);
+    CompletableFuture<Void> write;
+    try (Handle mover = jdbi.open()) {
+      mover.begin();
+      mover.execute("UPDATE dataset SET dac_id = ? WHERE dataset_id = ?", newDacId, datasetId);
+      write =
+          CompletableFuture.runAsync(
+              () -> jdbi.useTransaction(h -> DatasetPublication.lockForWrite(h, ids)));
+      awaitAWaitingLock();
+      mover.commit();
+    }
+
+    ExecutionException e =
+        assertThrows(ExecutionException.class, () -> write.get(10, TimeUnit.SECONDS));
+    assertInstanceOf(ConsentConflictException.class, e.getCause());
+  }
+
+  @Test
+  void lockForWriteTouchesNothingWithoutDatasets() {
+    Handle handle = mock(Handle.class);
+
+    DatasetPublication.lockForWrite(handle, List.of());
+
+    verifyNoInteractions(handle);
+  }
+
+  private void awaitAWaitingLock() {
+    Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+    while (Instant.now().isBefore(deadline)) {
+      boolean waiting =
+          jdbi.withHandle(
+              h ->
+                  h.createQuery(
+                          "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) FROM pg_sleep(0.02)")
+                      .mapTo(Boolean.class)
+                      .one());
+      if (waiting) {
+        return;
+      }
+    }
+    throw new AssertionError("The write never waited for the dataset lock");
   }
 }
