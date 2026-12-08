@@ -122,10 +122,11 @@ A model with the clouds `["GCP", "AWS"]` counts one time in each of the two buck
 the values and can now show the counts.
 
 - One of the 9 models has no `accessManagement`, so it is in no `modelAccessManagement` bucket.
+  It has no data use either, so it is in no `modelDataUse` or `modelDataUseModifiers` bucket.
 - Each model here has one primary code at most (registry section 4), so the `modelDataUse` counts
-  add up to the 6 models with a primary code: the 2 `open` models have none. A model with the
-  secondary codes `NPU` and `COL` counts one time in each of the two `modelDataUseModifiers`
-  buckets (registry section 5).
+  add up to 6: each of the 6 `controlled` models has one primary code, and the 2 `open` models and
+  the model without an `accessManagement` have none. A model with the secondary codes `NPU` and
+  `COL` counts one time in each of the two `modelDataUseModifiers` buckets (registry section 5).
 
 ### 1.3 Publications tab, a type with position keys
 
