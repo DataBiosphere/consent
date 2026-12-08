@@ -32,6 +32,8 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The core holds each case of design section 9.4 that slices 1 to 3 cover, and a data access
@@ -372,8 +374,9 @@ class SearchCorpusCoreTest {
 
   /**
    * A draft and a canceled DAR have no elections, and only a chair casts the final vote of an
-   * election, so each dataset of a decided DAR has a DAC with a chair. Only the expired DAR is
-   * older than the term.
+   * election, so each dataset of a decided DAR has a DAC with a chair. An expired DAR is an
+   * approval past its term, and an approval past its term is expired unless a closeout filed inside
+   * the term closed it first.
    */
   @Test
   void theDarFieldsAgreeWithTheirState() {
@@ -391,7 +394,13 @@ class SearchCorpusCoreTest {
       }
       boolean pastTerm =
           dar.submittedDaysAgo() != null && dar.submittedDaysAgo() >= SearchCorpus.TERM_DAYS;
-      assertEquals(state == DarState.EXPIRED, pastTerm, dar.key());
+      boolean approved = Boolean.TRUE.equals(dar.approved());
+      if (state == DarState.EXPIRED) {
+        assertTrue(approved && pastTerm, dar.key());
+      }
+      if (dar.parentKey() == null && approved && pastTerm) {
+        assertTrue(state == DarState.EXPIRED || state == DarState.CLOSED_OUT, dar.key());
+      }
       assertEquals(dar.parentKey() != null, dar.signingOfficialKey() != null, dar.key());
     }
   }
@@ -424,18 +433,35 @@ class SearchCorpusCoreTest {
     assertTrue(official.hasInstitution());
   }
 
-  /** The app compares no dates of a closeout and its parent, so a same-day closeout counts. */
-  @Test
-  void aCloseoutOnItsParentsDayClosesIt() {
-    DarRow parent = dars.get(SearchCorpusCore.darKey(DarState.CLOSED_OUT));
+  /**
+   * The state of a DAR with a closeout: closed out when the closeout comes inside the term, on the
+   * parent's own day too (the app does not require a closeout to be newer than its DAR), even on an
+   * approval now past its term. A closeout filed when the term ends or later leaves the DAR expired
+   * (DarMetricsDAO.EXPIRATIONS: closeout_date < term_end). The approval queries drop a collection
+   * on any submitted closeout either way.
+   */
+  @ParameterizedTest
+  @CsvSource({"60, 60, CLOSED_OUT", "400, 100, CLOSED_OUT", "500, 100, EXPIRED", "365, 0, EXPIRED"})
+  void aCloseoutInsideTheTermClosesTheDar(int parentDaysAgo, int closeoutDaysAgo, DarState state) {
+    DarRow closedOut = dars.get(SearchCorpusCore.darKey(DarState.CLOSED_OUT));
+    DarRow parent =
+        new DarRow(
+            closedOut.key(),
+            closedOut.researcherKey(),
+            null,
+            closedOut.datasetAliases(),
+            parentDaysAgo,
+            false,
+            true,
+            null);
     DarRow closeout = dars.get(SearchCorpusCore.CLOSEOUT);
-    DarRow sameDay =
+    DarRow inTerm =
         new DarRow(
             closeout.key(),
             closeout.researcherKey(),
             parent.key(),
             closeout.datasetAliases(),
-            parent.submittedDaysAgo(),
+            closeoutDaysAgo,
             false,
             null,
             closeout.signingOfficialKey());
@@ -446,9 +472,9 @@ class SearchCorpusCoreTest {
             core.studies(),
             core.datasets(),
             core.assets(),
-            List.of(parent, sameDay));
+            List.of(parent, inTerm));
 
-    assertEquals(Map.of(parent.key(), DarState.CLOSED_OUT), corpus.darStates());
+    assertEquals(Map.of(parent.key(), state), corpus.darStates());
   }
 
   private Stream<AssetRow> assetsOf(String studyKey) {
