@@ -1,0 +1,48 @@
+{
+  "requests": {
+    "counts-library": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-admin": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-branded-search-and-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"terms": {"data.tags.keyword": ["dbGaP_dac_name: NHGRI"]}}, {"terms": {"study.data.tags.keyword": ["Platform: AnVIL", "NHGRI"]}}]}}, {"term": {"study.publicVisibility": true}}, {"multi_match": {"query": "cardiac", "type": "phrase_prefix", "fields": ["datasetName", "dataLocation", "study.description", "study.studyName", "study.species", "study.piName", "study.dataCustodianEmail", "study.dataTypes", "dataUse.primary.code", "dataUse.secondary.code", "dac.dacName", "datasetIdentifier", "study.data.tags", "study.phenotype", "study.assets.models.name", "study.assets.models.format", "study.assets.models.license", "study.assets.models.cloud", "study.assets.models.tags", "study.assets.models.description", "study.assets.models.url", "study.assets.models.trainedOnDatasets", "study.assets.models.maintainer.name", "study.assets.models.maintainer.email", "study.assets.models.duosIdentifier", "study.assets.workspaces.name", "study.assets.workspaces.platform", "study.assets.workspaces.description", "study.assets.workspaces.tools", "study.assets.workspaces.cloud", "study.assets.workspaces.tags", "study.assets.workspaces.url", "study.assets.workspaces.duosIdentifier", "study.assets.clinicalTrials.title", "study.assets.clinicalTrials.sponsor", "study.assets.clinicalTrials.identifier", "study.assets.clinicalTrials.registry", "study.assets.clinicalTrials.tags", "study.assets.clinicalTrials.interventionType", "study.assets.clinicalTrials.phase", "study.assets.clinicalTrials.status", "study.assets.biospecimens.sampleId", "study.assets.biospecimens.specimenType", "study.assets.biospecimens.donorId", "study.assets.biospecimens.duosIdentifier", "study.assets.publications.title", "study.assets.publications.journal", "study.assets.publications.doi", "study.assets.publications.pubmedId", "study.assets.publications.authors.name", "study.assets.publications.tags", "study.assets.presentations.title", "study.assets.presentations.event", "study.assets.presentations.location", "study.assets.presentations.authors", "study.assets.presentations.presenter.name", "study.assets.presentations.format", "study.assets.presentations.tags", "study.assets.intellectualProperties.title", "study.assets.intellectualProperties.type", "study.assets.intellectualProperties.assignee", "study.assets.intellectualProperties.patentNumber", "study.assets.intellectualProperties.status", "study.assets.intellectualProperties.contact", "study.assets.intellectualProperties.tags", "study.assets.funding.fundingId", "study.assets.funding.funderName", "study.assets.funding.funderProgram", "study.assets.funding.grantNumber", "study.assets.funding.projectTitle", "study.assets.funding.url", "study.assets.funding.tags"]}}], "filter": [{"bool": {"should": [{"match": {"study.dataTypes": "WGS"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.models.license": "mit"}}]}}, {"bool": {"must": [{"range": {"study.assets.clinicalTrials.startDate": {"gte": "2020-01-01"}}}, {"range": {"study.assets.clinicalTrials.endDate": {"lte": "2024-12-31"}}}]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    }
+  },
+  "pairs": [
+    {
+      "id": "library",
+      "caller": "Tab counts",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library",
+      "typed": {"view": "counts", "scope": {"library": null}},
+      "compare": ["totals"],
+      "changes": [{"source": "docs/plans/typed-search-counts.md#2-response", "expect": "studies is an exact count, not the ES cardinality estimate; asset totals have no 10,000 study limit", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}]
+    },
+    {
+      "id": "library-admin",
+      "caller": "Tab counts",
+      "user": {"roles": ["ADMIN"]},
+      "es": "counts-library-admin",
+      "typed": {"view": "counts", "scope": {"library": null}},
+      "compare": ["totals"],
+      "changes": [{"source": "docs/plans/typed-search-counts.md#2-response", "expect": "studies is an exact count, not the ES cardinality estimate; asset totals have no 10,000 study limit", "status": "proposed"}]
+    },
+    {
+      "id": "branded-search-and-filters",
+      "caller": "Tab counts",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-branded-search-and-filters",
+      "typed": {"view": "counts", "scope": {"library": "nhgri"}, "search": "cardiac", "filters": [{"key": "dataType", "values": ["WGS"]}, {"key": "modelLicense", "values": ["mit"]}, {"key": "clinicalTrialDates", "gte": "2020-01-01", "lte": "2024-12-31"}]},
+      "compare": ["totals"],
+      "changes": [{"source": "docs/plans/typed-search-counts.md#2-response", "expect": "studies is an exact count, not the ES cardinality estimate; asset totals have no 10,000 study limit", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed"}]
+    }
+  ]
+}

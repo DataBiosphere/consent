@@ -1,0 +1,52 @@
+{
+  "requests": {
+    "study-page-grid": {
+      "endpoint": "v2",
+      "source": "hooks/useStudyDetailsData.ts buildStudyDatasetsQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"match": {"study.studyId": "7"}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "total_participants": {"sum": {"field": "participantCount"}}}}
+    },
+    "study-page-all-datasets": {
+      "endpoint": "v2",
+      "source": "hooks/useStudyDetailsData.ts buildStudyDatasetsQuery",
+      "body": {"from": 0, "size": 10000, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"match": {"study.studyId": "7"}}]}}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "total_participants": {"sum": {"field": "participantCount"}}}}
+    }
+  },
+  "pairs": [
+    {
+      "id": "grid",
+      "caller": "Study page grid",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "study-page-grid",
+      "typed": {"view": "datasets", "scope": {"studyId": 7}, "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#12-the-study-page", "expect": "404 for a study that is not public, unless a grant applies; ES returns its rows", "status": "decided"}]
+    },
+    {
+      "id": "header",
+      "caller": "Study page grid",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "study-page-grid",
+      "typed": {"view": "studies", "scope": {"studyId": 7}, "page": {"offset": 0, "limit": 1}},
+      "compare": ["ids"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#12-the-study-page", "expect": "404 for a study that is not public, unless a grant applies; ES returns its rows", "status": "decided"}]
+    },
+    {
+      "id": "selectable-datasets",
+      "caller": "Study page, all datasets",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "study-page-all-datasets",
+      "typed": {"view": "datasets", "scope": {"studyId": 7}, "projection": "selection", "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#12-the-study-page", "expect": "404 for a study that is not public, unless a grant applies; ES returns its rows", "status": "decided"}]
+    },
+    {
+      "id": "dac-ids",
+      "caller": "Study page, all datasets",
+      "user": {"roles": ["CHAIRPERSON"], "chairDacIds": [3, 8], "userId": 31, "dacIds": [3, 8]},
+      "es": "study-page-all-datasets",
+      "typed": {"view": "datasets", "scope": {"studyId": 7}, "projection": "selection", "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#12-the-study-page", "expect": "404 for a study that is not public, unless a grant applies; ES returns its rows", "status": "decided"}]
+    }
+  ]
+}

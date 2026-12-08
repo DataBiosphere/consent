@@ -1,0 +1,146 @@
+{
+  "requests": {
+    "library-studies-no-sort": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 12, "sources": [{"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-sort-study-name": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 12, "sources": [{"study_name": {"terms": {"field": "study.studyName.keyword", "order": "asc"}}}, {"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-sort-total-participants": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match": {"study.dataTypes": "WGS"}}]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"terms": {"field": "study.studyId", "size": 12, "shard_size": 10000, "order": {"total_participants": "desc"}}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-sort-dataset-count-admin": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"terms": {"field": "study.studyId", "size": 12, "shard_size": 10000, "order": {"dataset_count": "asc"}}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-sort-phenotype": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 12, "sources": [{"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-sort-species": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 12, "sources": [{"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-sort-piname": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 12, "sources": [{"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-search-email": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}, {"multi_match": {"query": "pi@example.org", "type": "phrase_prefix", "fields": ["datasetName", "dataLocation", "study.description", "study.studyName", "study.species", "study.piName", "study.dataCustodianEmail", "study.dataTypes", "dataUse.primary.code", "dataUse.secondary.code", "dac.dacName", "datasetIdentifier", "study.data.tags", "study.phenotype", "study.assets.models.name", "study.assets.models.format", "study.assets.models.license", "study.assets.models.cloud", "study.assets.models.tags", "study.assets.models.description", "study.assets.models.url", "study.assets.models.trainedOnDatasets", "study.assets.models.maintainer.name", "study.assets.models.maintainer.email", "study.assets.models.duosIdentifier", "study.assets.workspaces.name", "study.assets.workspaces.platform", "study.assets.workspaces.description", "study.assets.workspaces.tools", "study.assets.workspaces.cloud", "study.assets.workspaces.tags", "study.assets.workspaces.url", "study.assets.workspaces.duosIdentifier", "study.assets.clinicalTrials.title", "study.assets.clinicalTrials.sponsor", "study.assets.clinicalTrials.identifier", "study.assets.clinicalTrials.registry", "study.assets.clinicalTrials.tags", "study.assets.clinicalTrials.interventionType", "study.assets.clinicalTrials.phase", "study.assets.clinicalTrials.status", "study.assets.biospecimens.sampleId", "study.assets.biospecimens.specimenType", "study.assets.biospecimens.donorId", "study.assets.biospecimens.duosIdentifier", "study.assets.publications.title", "study.assets.publications.journal", "study.assets.publications.doi", "study.assets.publications.pubmedId", "study.assets.publications.authors.name", "study.assets.publications.tags", "study.assets.presentations.title", "study.assets.presentations.event", "study.assets.presentations.location", "study.assets.presentations.authors", "study.assets.presentations.presenter.name", "study.assets.presentations.format", "study.assets.presentations.tags", "study.assets.intellectualProperties.title", "study.assets.intellectualProperties.type", "study.assets.intellectualProperties.assignee", "study.assets.intellectualProperties.patentNumber", "study.assets.intellectualProperties.status", "study.assets.intellectualProperties.contact", "study.assets.intellectualProperties.tags", "study.assets.funding.fundingId", "study.assets.funding.funderName", "study.assets.funding.funderProgram", "study.assets.funding.grantNumber", "study.assets.funding.projectTitle", "study.assets.funding.url", "study.assets.funding.tags"]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 12, "sources": [{"study_name": {"terms": {"field": "study.studyName.keyword", "order": "asc"}}}, {"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-search-url": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}, {"multi_match": {"query": "https://example.org/study", "type": "phrase_prefix", "fields": ["datasetName", "dataLocation", "study.description", "study.studyName", "study.species", "study.piName", "study.dataCustodianEmail", "study.dataTypes", "dataUse.primary.code", "dataUse.secondary.code", "dac.dacName", "datasetIdentifier", "study.data.tags", "study.phenotype", "study.assets.models.name", "study.assets.models.format", "study.assets.models.license", "study.assets.models.cloud", "study.assets.models.tags", "study.assets.models.description", "study.assets.models.url", "study.assets.models.trainedOnDatasets", "study.assets.models.maintainer.name", "study.assets.models.maintainer.email", "study.assets.models.duosIdentifier", "study.assets.workspaces.name", "study.assets.workspaces.platform", "study.assets.workspaces.description", "study.assets.workspaces.tools", "study.assets.workspaces.cloud", "study.assets.workspaces.tags", "study.assets.workspaces.url", "study.assets.workspaces.duosIdentifier", "study.assets.clinicalTrials.title", "study.assets.clinicalTrials.sponsor", "study.assets.clinicalTrials.identifier", "study.assets.clinicalTrials.registry", "study.assets.clinicalTrials.tags", "study.assets.clinicalTrials.interventionType", "study.assets.clinicalTrials.phase", "study.assets.clinicalTrials.status", "study.assets.biospecimens.sampleId", "study.assets.biospecimens.specimenType", "study.assets.biospecimens.donorId", "study.assets.biospecimens.duosIdentifier", "study.assets.publications.title", "study.assets.publications.journal", "study.assets.publications.doi", "study.assets.publications.pubmedId", "study.assets.publications.authors.name", "study.assets.publications.tags", "study.assets.presentations.title", "study.assets.presentations.event", "study.assets.presentations.location", "study.assets.presentations.authors", "study.assets.presentations.presenter.name", "study.assets.presentations.format", "study.assets.presentations.tags", "study.assets.intellectualProperties.title", "study.assets.intellectualProperties.type", "study.assets.intellectualProperties.assignee", "study.assets.intellectualProperties.patentNumber", "study.assets.intellectualProperties.status", "study.assets.intellectualProperties.contact", "study.assets.intellectualProperties.tags", "study.assets.funding.fundingId", "study.assets.funding.funderName", "study.assets.funding.funderProgram", "study.assets.funding.grantNumber", "study.assets.funding.projectTitle", "study.assets.funding.url", "study.assets.funding.tags"]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 12, "sources": [{"study_name": {"terms": {"field": "study.studyName.keyword", "order": "asc"}}}, {"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-studies-two-model-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match_phrase": {"study.assets.models.format": "onnx"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.models.license": "mit"}}]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 12, "sources": [{"study_name": {"terms": {"field": "study.studyName.keyword", "order": "asc"}}}, {"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    }
+  },
+  "pairs": [
+    {
+      "id": "no-sort",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-no-sort",
+      "typed": {"view": "studies", "scope": {"library": null}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "sort-study-name",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-sort-study-name",
+      "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "studyName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "sort-total-participants",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-sort-total-participants",
+      "typed": {"view": "studies", "scope": {"library": null}, "filters": [{"key": "dataType", "values": ["WGS"]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "totalParticipants", "order": "desc"}, "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "sort-dataset-count-admin",
+      "caller": "Studies tab",
+      "user": {"roles": ["ADMIN"]},
+      "es": "library-studies-sort-dataset-count-admin",
+      "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "datasetCount", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "sort-phenotype",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-sort-phenotype",
+      "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "phenotype", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by phenotype; ES ignores this sort and returns the default order", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "sort-species",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-sort-species",
+      "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "species", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by species; ES ignores this sort and returns the default order", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "sort-piname",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-sort-piname",
+      "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "piName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by piName; ES ignores this sort and returns the default order", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "search-email",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-search-email",
+      "typed": {"view": "studies", "scope": {"library": null}, "search": "pi@example.org", "sort": {"key": "studyName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "search-url",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-search-url",
+      "typed": {"view": "studies", "scope": {"library": null}, "search": "https://example.org/study", "sort": {"key": "studyName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "two-model-filters",
+      "caller": "Studies tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-studies-two-model-filters",
+      "typed": {"view": "studies", "scope": {"library": null}, "filters": [{"key": "modelFormat", "values": ["onnx"]}, {"key": "modelLicense", "values": ["mit"]}], "sort": {"key": "studyName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 12}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    }
+  ]
+}
