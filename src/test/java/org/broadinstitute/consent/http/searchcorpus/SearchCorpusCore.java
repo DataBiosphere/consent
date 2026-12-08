@@ -13,6 +13,8 @@ import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarState;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
@@ -66,6 +68,18 @@ public final class SearchCorpusCore {
 
   public static final String NO_INSTITUTION = "researcher-without-institution";
 
+  /**
+   * The signing official of the closeout. Each user with an institution shares one, so this user is
+   * at the institution of each researcher of a DAR.
+   */
+  public static final String SIGNING_OFFICIAL = roleUserKey(Set.of(UserRoles.SIGNINGOFFICIAL));
+
+  /** The closeout of the {@link DarState#CLOSED_OUT} DAR. */
+  public static final String CLOSEOUT = "dar-closeout";
+
+  /** The submission age of the DARs whose age decides nothing. */
+  private static final int RECENT_DAYS = 30;
+
   private static final String CONTROLLED = "controlled";
 
   private SearchCorpusCore() {}
@@ -98,6 +112,9 @@ public final class SearchCorpusCore {
     }
     users.add(user(MEMBER_OF_DAC_WITHOUT_DATASETS, Set.of(UserRoles.MEMBER), true));
     users.add(user(NO_INSTITUTION, Set.of(UserRoles.RESEARCHER), false));
+    for (DarState state : DarState.values()) {
+      users.add(user(researcherKey(state), Set.of(UserRoles.RESEARCHER), true));
+    }
 
     List<DacRow> dacs =
         List.of(
@@ -173,7 +190,94 @@ public final class SearchCorpusCore {
       add(datasets, STUDY_PUBLIC, DAC_A, admin, CONTROLLED, true, difference);
     }
     return new SearchCorpus(
-        List.copyOf(users), dacs, studies, List.copyOf(datasets), List.copyOf(assets()));
+        List.copyOf(users),
+        dacs,
+        studies,
+        List.copyOf(datasets),
+        List.copyOf(assets()),
+        dars(datasets));
+  }
+
+  /**
+   * The DARs: one original in each state, each by a researcher of its own, so a scope that reads
+   * the DARs of a researcher meets one state at a time. A researcher may name only a dataset that
+   * they can see and that its DAC approved (DatasetService.findDatasetIdsNotRequestable,
+   * DataAccessRequestService.validateRequestDatasetsAreApproved), so each DAR names a controlled,
+   * approved, published dataset of the public study. A decided DAR names one of DAC A only: DAC B
+   * has no chair to cast the final vote. The submitted DAR names one in each DAC, so the DAC scope
+   * of either finds it.
+   */
+  private static List<DarRow> dars(List<DatasetRow> datasets) {
+    int inA = requestable(datasets, DAC_A);
+    int inB = requestable(datasets, DAC_B);
+    List<Integer> onlyA = List.of(inA);
+    // The closeout is newer than its parent and filed inside the parent's term, so it, and not the
+    // term, ends the access (DarMetricsDAO.EXPIRATIONS).
+    return List.of(
+        dar(DarState.DRAFT, onlyA, null, false, null),
+        dar(DarState.SUBMITTED, List.of(inA, inB), RECENT_DAYS, false, null),
+        dar(DarState.APPROVED, onlyA, RECENT_DAYS, false, true),
+        dar(DarState.DENIED, onlyA, RECENT_DAYS, false, false),
+        dar(DarState.CANCELED, onlyA, RECENT_DAYS, true, null),
+        dar(DarState.CLOSED_OUT, onlyA, 2 * RECENT_DAYS, false, true),
+        new DarRow(
+            CLOSEOUT,
+            researcherKey(DarState.CLOSED_OUT),
+            darKey(DarState.CLOSED_OUT),
+            onlyA,
+            RECENT_DAYS,
+            false,
+            null,
+            SIGNING_OFFICIAL),
+        dar(DarState.EXPIRED, onlyA, SearchCorpus.TERM_DAYS + RECENT_DAYS, false, true));
+  }
+
+  /** The key of the original DAR in this state. */
+  public static String darKey(DarState state) {
+    return "dar-" + slug(state);
+  }
+
+  /** The key of the researcher of the original DAR in this state. */
+  public static String researcherKey(DarState state) {
+    return "researcher-" + slug(state);
+  }
+
+  private static String slug(DarState state) {
+    return state.name().toLowerCase(Locale.ROOT).replace('_', '-');
+  }
+
+  private static DarRow dar(
+      DarState state,
+      List<Integer> aliases,
+      Integer submittedDaysAgo,
+      boolean canceled,
+      Boolean approved) {
+    return new DarRow(
+        darKey(state),
+        researcherKey(state),
+        null,
+        aliases,
+        submittedDaysAgo,
+        canceled,
+        approved,
+        null);
+  }
+
+  /**
+   * The alias of the first controlled, approved, published dataset of the public study in a DAC.
+   */
+  private static int requestable(List<DatasetRow> datasets, String dacKey) {
+    return datasets.stream()
+        .filter(
+            d ->
+                STUDY_PUBLIC.equals(d.studyKey())
+                    && dacKey.equals(d.dacKey())
+                    && CONTROLLED.equals(d.accessManagement())
+                    && Boolean.TRUE.equals(d.dacApproval())
+                    && d.publication() == Publication.PUBLISHED)
+        .findFirst()
+        .orElseThrow()
+        .alias();
   }
 
   /**
