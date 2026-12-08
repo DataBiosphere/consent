@@ -1,11 +1,13 @@
 package org.broadinstitute.consent.http.service.dao;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Instant;
 import java.util.List;
@@ -13,7 +15,9 @@ import java.util.Map;
 import java.util.UUID;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
 import org.junit.jupiter.api.BeforeEach;
@@ -132,7 +136,7 @@ class DatasetPublicationTest extends DAOTestHelper {
     assertEquals(firstDate, indexedDate());
     assertEquals(List.of("INDEXED"), audits());
     assertTrue(row().get("document").toString().contains("renamed"));
-    assertFalse(firstUpdate.equals(row().get("update_date")));
+    assertNotEquals(firstUpdate, row().get("update_date"));
   }
 
   @Test
@@ -230,14 +234,15 @@ class DatasetPublicationTest extends DAOTestHelper {
       second.begin();
       second.execute("SET LOCAL lock_timeout = '100ms'");
       List<Integer> ids = List.of(datasetId);
+      Integer userId = user.getUserId();
       assertThrows(
           UnableToExecuteStatementException.class,
-          () -> DatasetPublication.publish(second, user.getUserId(), ids));
+          () -> DatasetPublication.publish(second, userId, ids));
       second.rollback();
 
       first.commit();
       second.begin();
-      DatasetPublication.publish(second, user.getUserId(), ids);
+      DatasetPublication.publish(second, userId, ids);
       second.commit();
     }
 
@@ -277,5 +282,27 @@ class DatasetPublicationTest extends DAOTestHelper {
       toggle.rollback();
       writer.rollback();
     }
+  }
+
+  @Test
+  void lockDacsTouchesNothingWithoutDacs() {
+    Handle handle = mock(Handle.class);
+
+    DatasetPublication.lockDacs(handle, List.of());
+
+    verifyNoInteractions(handle);
+  }
+
+  @Test
+  void toRowLeavesTheTypedColumnsEmptyForADocumentWithoutThem() {
+    DatasetTerm term = new DatasetTerm();
+    term.setDatasetId(datasetId);
+
+    SearchRow row = DatasetPublication.toRow(term);
+
+    assertNull(row.dataUseCodes());
+    assertNull(row.dataUseModifierCodes());
+    assertNull(row.dataTypes());
+    assertNull(row.soApprovalModel());
   }
 }
