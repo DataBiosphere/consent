@@ -168,7 +168,7 @@ record of the option that the team did not select.
 | No Broker agrees to carry DUOS visas. | Signed visas have no consumer. | Decision 0.2 before Phase 2. |
 | A Clearinghouse does not trust DUOS, a DAC, or the Broker. | The Clearinghouse must ignore the visas (Passport, "General Requirements" 8.3). | Step 3.1 and step 3.5. |
 | The Broker identity of a user is unknown to DUOS. | DUOS cannot issue a true `LinkedIdentities` visa. | Step 3.1 defines who proves the link. |
-| A Visa Document Token has no revocation. | A grant that DUOS withdrew stays usable until `exp`. | Short `exp` (step 1.5) and a refresh rule (step 3.1). |
+| A Visa Document Token has no revocation. | A grant that DUOS withdrew stays usable until `exp`. | Short `exp` (step 1.6) and a refresh rule (step 3.1). |
 | DUOS cannot give a researcher a Passport. | Only a Broker can do that. | Name the Broker in decision 0.2. |
 
 ## Road Map
@@ -181,19 +181,20 @@ Each row is one ticket and one small pull request. Keep the endpoint Admin-only 
 | --- | --- | --- | --- |
 | 0.1 | Target A or Target B. **Decided: Target A.** | Done | Done |
 | 0.2 | The first Broker and the first Clearinghouse, and their trust conditions: the subject identifier, the `source` URLs, and whether Registered Access is a goal. | Steps 1.8, 1.9, 1.10, and Phase 2 | Product |
-| 0.3 | The cause of the Blocked status on DT-3021. Record it on the epic. | Phase 1 | Technical lead |
+| 0.3 | The cause of the Blocked status on DT-3021. Record it on the epic. | Group B and Phase 2 | Technical lead |
 | 0.4 | The `source` and `by` pair for `ResearcherStatus` and `AffiliationAndRole`, and the proof that DUOS has for each. | Steps 1.10 and 1.11 | Product and technical lead |
 
 ### Phase 1: Correct content (no signature)
 
-Group A does not depend on a decision. Start it now.
+Group A does not depend on a decision. Start it now. It does not wait for decision 0.3. If the cause
+of the Blocked status applies to a Group A ticket, stop that ticket and record the cause on it.
 
 | Step | Change | Closes | Ticket |
 | --- | --- | --- | --- |
 | 1.1 | Update the spec links in the code and the API documents to `ga4gh/aai` 1.2.1. Remove the text that calls the endpoint a Broker UserInfo Endpoint. | C11 | DT-4692 |
 | 1.2 | Withhold `ResearcherStatus` from a user with no record of a vouch. | C5 (part) | DT-4693. See the note below. |
 | 1.3 | Replace the constant `ISS` with four named values: issuer, `source`, researcher status `value`, and dataset URL prefix. Do not change the strings. | Prepares 1.8 | DT-4694 |
-| 1.4 | Select one approval record for each dataset: add an order, a rule for votes with the same time, and a rule for renewals. Add tests. | C12 | DT-4695 |
+| 1.4 | Select one approval record for each dataset in the Passport path only: add an order, a rule for votes with the same time, and a rule for renewals. Do not remove rows from the shared query. Add tests. See the note on step 1.4. | C12 | DT-4695 |
 | 1.5 | Read the decision time of that record. Confirm which column records it (`create_date` or `update_date`). Use it for `asserted`. | C4 | DT-4696 |
 | 1.6 | Set the `exp` of a grant visa to the earlier of one hour and the end of the grant. Omit a grant that ended. | D6 | DT-3050 |
 | 1.7 | Use one subject identifier for the two Sam paths. Do not issue visas if the identifier is null or blank. Add a test for a null field. | F7, F9 (part) | DT-4697 |
@@ -211,11 +212,24 @@ Note on `researcher-status-decoupling-plan.md`:
 
 - That plan changes `asserted()` and `by()` in the same classes as steps 1.2, 1.10, and 1.11. Agree on
   the merge order before these steps start.
-- That plan withholds `ResearcherStatus` from inactive researchers. This closes the same part of C5
-  as step 1.2. If that plan ships first, do not do step 1.2.
+- That plan withholds `ResearcherStatus` from inactive researchers. This closes only a part of
+  step 1.2. That plan still issues the visa, with `by = system`, to an active user who has no
+  activation record. DUOS has no record of a vouch for that user.
+- If that plan ships first, keep step 1.2 open. Close it only after a test confirms that an active
+  user with no activation record gets no `ResearcherStatus` visa.
 - That plan does not close the remaining part of C5. Step 1.10 does.
 - That plan keeps `AffiliationAndRole` for inactive users with `faculty` and the email domain. Step
   1.11 changes that result. Record the conflict in that plan.
+
+Note on step 1.4:
+
+- `DatasetDAO.getApprovedDatasets` has a second caller. `DatasetService.getApprovedDatasets` supplies
+  the approved datasets endpoint in `UserResource`. That endpoint returns one row for each request
+  code and dataset.
+- If the shared query keeps only one approval for a dataset, the endpoint hides a request from the
+  researcher. Make the selection in `PassportService`, or in a query that only Passport uses.
+- Add a test with two approved requests for one dataset. It must expect two rows from the endpoint
+  and one grant visa.
 
 ### Phase 2: Signed Visas
 
@@ -289,6 +303,15 @@ checked against the code or the spec before it changed the plan.
 | `typ` is not a MUST. | Passport, "typ". | F5. |
 
 Codex did not check the production Sam data, the proxy headers, the callers of the endpoint, or Jira.
+
+On 2026-12-08 Codex reviewed the pull request. Each finding was checked in the same way.
+
+| Finding | Evidence | Change |
+| --- | --- | --- |
+| The decoupling plan does not replace step 1.2. | That plan issues `by = system` to an active user with no activation record. | Note on the decoupling plan. |
+| The grant query has a second caller. | `DatasetService.getApprovedDatasets`, `UserResource`. | Step 1.4 and its note. |
+| The risks table named the wrong step for `exp`. | Step 1.6 limits the life of a visa. | The risks table. |
+| Decision 0.3 blocked Phase 1, but Group A starts now. | The decision table and the Phase 1 text. | Decision 0.3, the Phase 1 text. |
 
 ## Out of Scope
 
