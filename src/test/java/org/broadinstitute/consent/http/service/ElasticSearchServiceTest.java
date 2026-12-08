@@ -39,12 +39,14 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpEntity;
 import org.apache.http.HttpVersion;
@@ -53,6 +55,7 @@ import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
 import org.apache.http.message.BasicStatusLine;
 import org.apache.http.nio.entity.NStringEntity;
+import org.apache.http.util.EntityUtils;
 import org.broadinstitute.consent.http.AbstractTestHelper;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
@@ -74,6 +77,8 @@ import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.FileStorageObject;
 import org.broadinstitute.consent.http.models.Institution;
 import org.broadinstitute.consent.http.models.LibraryCard;
+import org.broadinstitute.consent.http.models.PublicationCheck;
+import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.StudyProperty;
 import org.broadinstitute.consent.http.models.User;
@@ -1833,5 +1838,158 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     service.setIndexKey(null);
     mockElasticSearchResponse("{}");
     assertEquals("_index", service.getIndexKey());
+  }
+
+  private Response esResponse(String body) {
+    Response response = mock(Response.class);
+    BasicStatusLine status =
+        new BasicStatusLine(HttpVersion.HTTP_1_1, 200, fromStatusCode(200).getReasonPhrase());
+    when(response.getStatusLine()).thenReturn(status);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+    return response;
+  }
+
+  private static String scanPage(long total, String... ids) {
+    return scanPage("scroll", total, ids);
+  }
+
+  private static String scanPage(String scrollId, long total, String... ids) {
+    String hits =
+        Arrays.stream(ids).map("{\"_id\": \"%s\"}"::formatted).collect(Collectors.joining(","));
+    return """
+        {"_scroll_id": "%s", "timed_out": false, "_shards": {"failed": 0},
+         "hits": {"total": {"value": %d}, "hits": [%s]}}
+        """
+        .formatted(scrollId, total, hits);
+  }
+
+  private void stubScan(String... pages) throws IOException {
+    List<Response> responses = new ArrayList<>();
+    for (String page : pages) {
+      responses.add(esResponse(page));
+    }
+    responses.add(mock(Response.class));
+    when(esClient.performRequest(any()))
+        .thenReturn(
+            responses.getFirst(), responses.subList(1, responses.size()).toArray(Response[]::new));
+  }
+
+  @Test
+  void testScanDocumentIdsReadsEachPageAndClearsTheScroll() throws IOException {
+    stubScan(scanPage("a", 3, "1", "2"), scanPage("b", 3, "3"), scanPage("c", 3));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertEquals(List.of("1", "2", "3"), scan.ids());
+    assertNull(scan.problem());
+    ArgumentCaptor<Request> requests = ArgumentCaptor.forClass(Request.class);
+    verify(esClient, times(4)).performRequest(requests.capture());
+    List<String> bodies = new ArrayList<>();
+    for (Request sent : requests.getAllValues()) {
+      bodies.add(EntityUtils.toString(sent.getEntity()));
+    }
+    assertTrue(bodies.get(0).contains("\"_source\": false"));
+    assertTrue(bodies.get(1).contains("\"a\""));
+    assertTrue(bodies.get(2).contains("\"b\""));
+    assertEquals("DELETE", requests.getAllValues().get(3).getMethod());
+    assertTrue(bodies.get(3).contains("\"c\""));
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenItReadsFewerIdsThanTheTotal() throws IOException {
+    stubScan(scanPage(3, "1"), scanPage(3));
+
+    assertEquals("Read 1 of 3 documents", service.scanDocumentIds().problem());
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenAShardFails() throws IOException {
+    stubScan(
+        scanPage(1, "1")
+            .replace("\"failed\": 0", "\"failed\": 1")
+            .replace("\"total\": {\"value\": 1}, ", ""));
+
+    assertEquals("An Elasticsearch shard failed", service.scanDocumentIds().problem());
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenARequestTimesOut() throws IOException {
+    stubScan(scanPage(1, "1").replace("\"timed_out\": false", "\"timed_out\": true"));
+
+    assertEquals("An Elasticsearch request timed out", service.scanDocumentIds().problem());
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenALaterPageFails() throws IOException {
+    stubScan(
+        scanPage("a", 3, "1", "2"), scanPage("b", 3).replace("\"failed\": 0", "\"failed\": 2"));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertEquals("An Elasticsearch shard failed", scan.problem());
+    assertEquals(List.of("1", "2"), scan.ids());
+  }
+
+  @Test
+  void testScanDocumentIdsKeepsTheScrollIdWhenAPageOmitsIt() throws IOException {
+    stubScan(
+        scanPage("a", 3, "1", "2"),
+        "{\"hits\": {\"hits\": [{\"_id\": \"3\"}]}}",
+        "{\"_shards\": {}, \"hits\": {\"hits\": []}}");
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertNull(scan.problem());
+    assertEquals(List.of("1", "2", "3"), scan.ids());
+    ArgumentCaptor<Request> requests = ArgumentCaptor.forClass(Request.class);
+    verify(esClient, times(4)).performRequest(requests.capture());
+    assertTrue(EntityUtils.toString(requests.getAllValues().get(2).getEntity()).contains("\"a\""));
+  }
+
+  @Test
+  void testScanDocumentIdsIsCompleteWhenClearingTheScrollFails() throws IOException {
+    Response first = esResponse(scanPage(1, "1"));
+    Response last = esResponse(scanPage(1));
+    when(esClient.performRequest(any()))
+        .thenReturn(first, last)
+        .thenThrow(new IOException("clear failed"));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertNull(scan.problem());
+    assertEquals(List.of("1"), scan.ids());
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenARequestFails() throws IOException {
+    when(esClient.performRequest(any())).thenThrow(new IOException("down"));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertEquals("The Elasticsearch scan failed", scan.problem());
+    assertEquals(List.of(), scan.ids());
+  }
+
+  @Test
+  void testCheckPublicationSkipsTheDatabaseWhenTheScanIsIncomplete() throws IOException {
+    when(esClient.performRequest(any())).thenThrow(new IOException("down"));
+
+    PublicationCheck check = service.checkPublication();
+
+    assertFalse(check.complete());
+    verify(datasetDAO, never()).findIndexStates();
+  }
+
+  @Test
+  void testCheckPublicationComparesTheScanWithTheIndexDates() throws IOException {
+    stubScan(scanPage(1, "2"), scanPage(1));
+    when(datasetDAO.findIndexStates())
+        .thenReturn(List.of(new PublicationCheck.IndexState(1, true, false, false)));
+
+    PublicationCheck check = service.checkPublication();
+
+    assertTrue(check.complete());
+    assertEquals(List.of(1), check.disagreements().get(Disagreement.INDEXED_WITHOUT_DOCUMENT));
+    assertEquals(List.of(2), check.disagreements().get(Disagreement.DOCUMENT_WITHOUT_DATASET));
   }
 }

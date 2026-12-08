@@ -27,11 +27,13 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.http.entity.ContentType;
 import org.apache.http.nio.entity.NStringEntity;
+import org.apache.http.util.EntityUtils;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.broadinstitute.consent.http.models.elastic_search.ElasticSearchHits;
@@ -74,6 +76,9 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   private static final int MAX_RESULT_WINDOW = 10000;
+  private static final int SCAN_PAGE_SIZE = 1000;
+  private static final String SCAN_KEEP_ALIVE = "1m";
+  private static final String TIMED_OUT = "timed_out";
 
   private static final String BULK_HEADER =
       """
@@ -246,7 +251,7 @@ public class ElasticSearchService implements ConsentLogger {
   private static boolean deletedCleanly(JsonObject body) {
     return count(body, "deleted") > 0
         && count(body, "version_conflicts") == 0
-        && !(body.get("timed_out") instanceof JsonPrimitive timedOut
+        && !(body.get(TIMED_OUT) instanceof JsonPrimitive timedOut
             && timedOut.isBoolean()
             && timedOut.getAsBoolean())
         && (!body.has("failures")
@@ -288,6 +293,96 @@ public class ElasticSearchService implements ConsentLogger {
     } catch (JdbiException e) {
       logWarn("Error recording dataset %d as removed from the index".formatted(datasetId), e);
     }
+  }
+
+  /** Read-only: it changes neither Elasticsearch nor the database. */
+  public PublicationCheck checkPublication() {
+    PublicationCheck.DocumentScan scan = scanDocumentIds();
+    return PublicationCheck.of(
+        scan, scan.problem() == null ? datasetDAO.findIndexStates() : List.of());
+  }
+
+  /** Incomplete when a request or shard fails, a page times out, or it reads short of the total. */
+  PublicationCheck.DocumentScan scanDocumentIds() {
+    List<String> ids = new ArrayList<>();
+    String scrollId = null;
+    try {
+      Request first =
+          new Request(
+              HttpMethod.POST,
+              "/" + esConfig.getDatasetIndexName() + "/_search?scroll=" + SCAN_KEEP_ALIVE);
+      first.setJsonEntity(
+          """
+          {"size": %d, "_source": false, "track_total_hits": true, "sort": ["_doc"]}
+          """
+              .formatted(SCAN_PAGE_SIZE));
+      JsonObject page = json(performRequest(first));
+      scrollId = scrollId(page, null);
+      String firstProblem = pageProblem(page);
+      if (firstProblem != null) {
+        return new PublicationCheck.DocumentScan(ids, firstProblem);
+      }
+      long total = page.getAsJsonObject("hits").getAsJsonObject("total").get("value").getAsLong();
+      while (true) {
+        scrollId = scrollId(page, scrollId);
+        String pageProblem = pageProblem(page);
+        if (pageProblem != null) {
+          return new PublicationCheck.DocumentScan(ids, pageProblem);
+        }
+        JsonArray hits = page.getAsJsonObject("hits").getAsJsonArray("hits");
+        if (hits.isEmpty()) {
+          break;
+        }
+        hits.forEach(hit -> ids.add(hit.getAsJsonObject().get("_id").getAsString()));
+        Request next = new Request(HttpMethod.POST, "/_search/scroll");
+        next.setJsonEntity(
+            GsonUtil.getInstance()
+                .toJson(Map.of("scroll", SCAN_KEEP_ALIVE, "scroll_id", scrollId)));
+        page = json(performRequest(next));
+      }
+      if (ids.size() != total) {
+        return new PublicationCheck.DocumentScan(
+            ids, "Read %d of %d documents".formatted(ids.size(), total));
+      }
+      return new PublicationCheck.DocumentScan(ids, null);
+    } catch (IOException | RuntimeException e) {
+      logWarn("Unable to scan the dataset index", e);
+      return new PublicationCheck.DocumentScan(ids, "The Elasticsearch scan failed");
+    } finally {
+      clearScroll(scrollId);
+    }
+  }
+
+  private static String scrollId(JsonObject page, String previous) {
+    return page.has("_scroll_id") ? page.get("_scroll_id").getAsString() : previous;
+  }
+
+  private static String pageProblem(JsonObject page) {
+    if (page.has(TIMED_OUT) && page.get(TIMED_OUT).getAsBoolean()) {
+      return "An Elasticsearch request timed out";
+    }
+    JsonObject shards = page.getAsJsonObject("_shards");
+    if (shards != null && shards.has("failed") && shards.get("failed").getAsLong() > 0) {
+      return "An Elasticsearch shard failed";
+    }
+    return null;
+  }
+
+  private void clearScroll(String scrollId) {
+    if (scrollId == null) {
+      return;
+    }
+    try {
+      Request clear = new Request(HttpMethod.DELETE, "/_search/scroll");
+      clear.setJsonEntity(GsonUtil.getInstance().toJson(Map.of("scroll_id", List.of(scrollId))));
+      EntityUtils.consume(esClient.performRequest(clear).getEntity());
+    } catch (IOException | RuntimeException e) {
+      logWarn("Unable to clear the scroll of the dataset index scan", e);
+    }
+  }
+
+  private static JsonObject json(Response response) {
+    return GsonUtil.getInstance().fromJson(response.getEntity().toString(), JsonObject.class);
   }
 
   public boolean invalidResultWindow(String query) {

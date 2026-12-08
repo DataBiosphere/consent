@@ -57,6 +57,7 @@ import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.DuosUser;
 import org.broadinstitute.consent.http.models.Error;
 import org.broadinstitute.consent.http.models.FileStorageObject;
+import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.StudyProperty;
 import org.broadinstitute.consent.http.models.User;
@@ -549,6 +550,35 @@ class DatasetResourceTest extends AbstractTestHelper {
 
     try (var response = resource.indexDataset(duosUser, dataset.getDatasetId())) {
       assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+  }
+
+  @Test
+  void testCheckPublication() {
+    PublicationCheck check = new PublicationCheck(true, null, 0, Map.of(), List.of());
+    when(elasticSearchService.checkPublication()).thenReturn(check);
+
+    try (var response = resource.checkPublication(duosUser)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+      assertEquals(check, response.getEntity());
+    }
+  }
+
+  @Test
+  void testIndexDatasetsError() {
+    when(datasetService.findAllDatasetIds()).thenThrow(new IllegalStateException("down"));
+
+    try (var response = resource.indexDatasets(duosUser)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+    }
+  }
+
+  @Test
+  void testCheckPublicationError() {
+    when(elasticSearchService.checkPublication()).thenThrow(new IllegalStateException("down"));
+
+    try (var response = resource.checkPublication(duosUser)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
     }
   }
 

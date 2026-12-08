@@ -1,0 +1,33 @@
+get:
+  summary: Compare the dataset index with the index dates
+  description: |
+    Read-only. Compares the document ids in the Elasticsearch dataset index with
+    `dataset.indexed_date` and `dataset.index_confirmed_date`, and lists the dataset ids of each
+    kind of disagreement. It returns ids only, never document content. When the scan of the index
+    does not read every document, `complete` is false, `problem` says why, and no disagreement is
+    listed. The index and the database are read one after the other, so a dataset published or
+    removed during the check can show as a disagreement: run it again before acting on one.
+  operationId: apiDatasetIndexPublicationCheckGet
+  tags:
+    - Admin
+  responses:
+    200:
+      description: The publication check
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/PublicationCheck.yaml'
+    401:
+      description: Unauthorized
+    403:
+      description: Forbidden; the caller is not an Admin
+    429:
+      description: |
+        Too many requests; no body. The check did not start, so it is safe to retry after
+        `Retry-After` seconds.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+    500:
+      description: Internal Server Error
