@@ -3,7 +3,8 @@
 ## Status
 
 [DT-4507](https://broadworkbench.atlassian.net/browse/DT-4507). In progress. Dev, staging and
-prod have the role and the secret (2026-12-07). The checks after the deployment are not done.
+prod have the role and the secret (2026-12-07). The `create_in_public` check of step 9 and the
+checks after the deployment are not done.
 Record each environment in [Results](#results).
 
 Do this procedure in each environment before the search table of
@@ -239,15 +240,32 @@ grant to step 5 first.
     WHERE m.member = 'duos_bff'::regrole;
    ```
 
-   Then check the schema. Expect `true`, `false`:
+   Then check the schemas. Expect `true`, `false`, `false`:
 
    ```sql
    SELECT has_schema_privilege('duos_bff', 'consent', 'USAGE') AS schema_usage,
-          has_schema_privilege('duos_bff', 'consent', 'CREATE') AS create_in_consent;
+          has_schema_privilege('duos_bff', 'consent', 'CREATE') AS create_in_consent,
+          has_schema_privilege('duos_bff', 'public', 'CREATE') AS create_in_public;
    ```
 
    If `create_in_consent` is `true`, stop. The role can then put an object in front of a table
    name that the BFF trusts.
+
+   If `create_in_public` is `true`, the cause is an old default: each role (`PUBLIC`) can make
+   objects in the schema `public`. A database that started before PostgreSQL 15 keeps that
+   default through an upgrade. The `consent` role has `public` on its `search_path`. Thus a
+   function that `duos_bff` makes in `public` can run with the rights of `consent`, when its name
+   and argument types agree with a call in a Consent query. Remove the privilege, then run the
+   query above again and expect `false`:
+
+   ```sql
+   REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+   ```
+
+   The statement removes the privilege from each role that has it only through `PUBLIC`. The
+   Consent tables are in the schema `consent`, so Consent does not need it. If `REVOKE` gives a
+   warning that no privileges were removed, the session is not the owner of the schema. Stop
+   and find the owner with `\dn+ public`.
 
    Last, look for functions that run with the rights of their owner. Each role can call them.
    Expect no rows. If there are rows, read each function before you continue:
@@ -437,6 +455,7 @@ Record the result and the date only, with no command output.
 | 7. Password with `\password` | Done (2026-12-07) | Done (2026-12-07) | Done (2026-12-07) |
 | 8. Login, denied read of `users`, and the write transaction | Passed (2026-12-07) | Passed (2026-12-07) | Passed (2026-12-07) |
 | 9. Effective access | Passed (2026-12-07) | Passed (2026-12-07) | Passed (2026-12-07) |
+| 9. `create_in_public` is `false` (check added 2026-12-08) | | | |
 | 10. Logs | Passed, count 0 (2026-12-07) | Passed, count 0 (2026-12-07) | Passed, count 0 (2026-12-07) |
 | `ExternalSecret`, and the DUOS pod test for each pod | | | |
 | BFF operations (dev only) | Passed, audit row shows `logout` (2026-12-07) | Not applicable | Not applicable |
