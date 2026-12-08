@@ -603,13 +603,20 @@ Notes for the map:
   first. A sorted refresh cannot change the sequence of locks that the transaction already has.
   DT-4514 must define the sequence before the data change: DAC, then study, then datasets by
   `dataset_id` (see the next note for the DAC). It must also define what occurs when PostgreSQL
-  stops one transaction of a deadlock.
+  stops one transaction of a deadlock. **DT-4514:** that sequence, and a deadlock fails the full
+  change with 409 so that the user can try again (`DatasetPublication`; `Resource` maps SQL state
+  `40P01` to 409). The DAC delete (`DacServiceDAO.deleteDacAndRemoveDaaAssociation`) cleared
+  `dataset.dac_id` before it updated the `dac` row, the reverse sequence; it now locks the `dac`
+  row first.
 - **The dataset lock does not put a DAC rule toggle and a dataset write in sequence.** A toggle
   (row 13) reads the list of datasets of the DAC. A registration (row 9) that is not committed
   is not in that list, and its builder reads the rule from before the toggle. The two
   transactions can commit, and the new row then has the wrong `soApprovalModel`. Proposal: the
   toggle locks the `dac` row, and each operation that builds a document for a DAC takes a share
-  lock on that row. DT-4514 must decide this.
+  lock on that row. DT-4514 must decide this. **DT-4514:** yes. `DatasetPublication.lockDacs`
+  takes the share locks in the sequence of `dac_id`. The toggle today only inserts and deletes
+  rule rows, which the share lock does not block; DT-4525 adds its lock of the `dac` row
+  (`FOR NO KEY UPDATE`).
 - **The DAC lock is the first lock of the transaction.** If the builder takes the share lock,
   the sequence is wrong. A dataset write (rows 1, 11, and 14) then has its dataset row lock from
   the data change and waits for the DAC. The toggle has the DAC and waits for that dataset row.

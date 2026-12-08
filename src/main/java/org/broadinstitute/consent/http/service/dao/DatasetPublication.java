@@ -1,0 +1,146 @@
+package org.broadinstitute.consent.http.service.dao;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import org.broadinstitute.consent.http.db.DatasetDAO;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDataset;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
+import org.broadinstitute.consent.http.enumeration.AuditActions;
+import org.broadinstitute.consent.http.models.DatasetAudit;
+import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
+import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
+import org.broadinstitute.consent.http.models.ontology.DataUseTerm;
+import org.broadinstitute.consent.http.service.DatasetDocumentBuilder;
+import org.broadinstitute.consent.http.util.gson.GsonUtil;
+import org.jdbi.v3.core.Handle;
+
+/**
+ * The publish, refresh and remove operations of the search rows (design section 4.1b). Each runs on
+ * the handle of the transaction that changes the data, so the dataset's {@code indexed_date}, its
+ * search row and its audit row commit or roll back with that change. None of them reads or writes
+ * {@code index_confirmed_date}, which stays the confirmation of Elasticsearch.
+ *
+ * <p>Lock order, before the data change: the DACs of the datasets ({@link #lockDacs}), the study,
+ * then the datasets by id. If PostgreSQL still ends a transaction for a deadlock, the whole change
+ * fails, and {@code Resource} answers 409 for its SQL state so the user can retry.
+ */
+public final class DatasetPublication {
+
+  private DatasetPublication() {}
+
+  /** Share-locks the DACs in id order. Call it first in the transaction. */
+  public static void lockDacs(Handle handle, Collection<Integer> dacIds) {
+    if (!dacIds.isEmpty()) {
+      handle.attach(DatasetSearchDocumentDAO.class).lockDacs(sorted(dacIds));
+    }
+  }
+
+  /**
+   * Publishes the datasets: sets {@code indexed_date} and writes an {@code INDEXED} audit row for
+   * each that was not published, and writes the search row of each. An id with no dataset is
+   * skipped.
+   *
+   * @return the ids of the datasets whose rows it wrote, in id order
+   */
+  public static List<Integer> publish(
+      Handle handle, Integer userId, Collection<Integer> datasetIds) {
+    DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
+    List<LockedDataset> locked = lock(dao, datasetIds);
+    List<LockedDataset> unpublished = locked.stream().filter(d -> !d.published()).toList();
+    if (!unpublished.isEmpty()) {
+      dao.setIndexedDate(ids(unpublished));
+      audit(handle, userId, unpublished, AuditActions.INDEXED);
+    }
+    return writeRows(handle, dao, ids(locked));
+  }
+
+  /**
+   * Builds again the search row of each published dataset. It writes nothing for a dataset that is
+   * not published, so it cannot publish one again after a removal.
+   *
+   * @return the ids of the datasets whose rows it wrote, in id order
+   */
+  public static List<Integer> refresh(Handle handle, Collection<Integer> datasetIds) {
+    DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
+    List<LockedDataset> published =
+        lock(dao, datasetIds).stream().filter(LockedDataset::published).toList();
+    return writeRows(handle, dao, ids(published));
+  }
+
+  /**
+   * Removes the datasets from search: deletes each search row, and clears {@code indexed_date} and
+   * writes a {@code DEINDEXED} audit row for each that was published. A second removal writes no
+   * audit row.
+   *
+   * @return the ids of the datasets it found, in id order
+   */
+  public static List<Integer> remove(
+      Handle handle, Integer userId, Collection<Integer> datasetIds) {
+    DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
+    List<LockedDataset> locked = lock(dao, datasetIds);
+    if (locked.isEmpty()) {
+      return List.of();
+    }
+    List<LockedDataset> published = locked.stream().filter(LockedDataset::published).toList();
+    dao.deleteRows(ids(locked));
+    if (!published.isEmpty()) {
+      dao.clearIndexedDate(ids(published));
+      audit(handle, userId, published, AuditActions.DEINDEXED);
+    }
+    return ids(locked);
+  }
+
+  private static List<LockedDataset> lock(
+      DatasetSearchDocumentDAO dao, Collection<Integer> datasetIds) {
+    return datasetIds.isEmpty() ? List.of() : dao.lockDatasets(sorted(datasetIds));
+  }
+
+  private static List<Integer> writeRows(
+      Handle handle, DatasetSearchDocumentDAO dao, List<Integer> datasetIds) {
+    List<DatasetTerm> documents = DatasetDocumentBuilder.buildDocuments(handle, datasetIds);
+    if (!documents.isEmpty()) {
+      dao.writeRows(documents.stream().map(DatasetPublication::toRow).toList());
+    }
+    return documents.stream().map(DatasetTerm::getDatasetId).toList();
+  }
+
+  private static void audit(
+      Handle handle, Integer userId, List<LockedDataset> datasets, AuditActions action) {
+    DatasetDAO datasetDAO = handle.attach(DatasetDAO.class);
+    String change = action.getValue().toUpperCase(Locale.ROOT);
+    for (LockedDataset dataset : datasets) {
+      datasetDAO.insertDatasetAudit(
+          new DatasetAudit(dataset.datasetId(), null, dataset.name(), userId, change));
+    }
+  }
+
+  static SearchRow toRow(DatasetTerm term) {
+    DataUseSummary dataUse = term.getDataUse();
+    return new SearchRow(
+        term.getDatasetId(),
+        GsonUtil.getInstance().toJson(term),
+        term.getAccessManagement(),
+        codes(dataUse == null ? null : dataUse.getPrimary()),
+        codes(dataUse == null ? null : dataUse.getSecondary()),
+        term.getStudy() == null ? null : term.getStudy().getDataTypes(),
+        term.getDacId(),
+        term.getParticipantCount(),
+        term.getSoApprovalModel() == null ? null : term.getSoApprovalModel().name(),
+        term.getInstantApprovalEligible());
+  }
+
+  private static List<String> codes(List<DataUseTerm> terms) {
+    return terms == null ? null : terms.stream().map(DataUseTerm::getCode).toList();
+  }
+
+  private static List<Integer> sorted(Collection<Integer> ids) {
+    return ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
+  }
+
+  private static List<Integer> ids(List<LockedDataset> datasets) {
+    return datasets.stream().map(LockedDataset::datasetId).toList();
+  }
+}
