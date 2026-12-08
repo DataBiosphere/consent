@@ -1,0 +1,72 @@
+{
+  "requests": {
+    "submissions-datasets": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"createUserId": 21}}, {"term": {"study.dataSubmitterId": 21}}, {"term": {"study.dataCustodianEmail": "dana@example.org"}}], "minimum_should_match": 1}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "submissions-studies-custodian-sort": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"createUserId": 21}}, {"term": {"study.dataSubmitterId": 21}}, {"term": {"study.dataCustodianEmail": "dana@example.org"}}], "minimum_should_match": 1}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "studies": {"composite": {"size": 25, "sources": [{"study_id": {"terms": {"field": "study.studyId"}}}]}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}, "dataset_count": {"value_count": {"field": "datasetId"}}, "total_participants": {"sum": {"field": "participantCount"}}, "dataset_ids": {"terms": {"field": "datasetId", "size": 10000}}, "data_use_codes": {"terms": {"field": "dataUse.primary.code.keyword", "size": 10}}, "access_management_types": {"terms": {"field": "accessManagement.keyword", "size": 10}}}}, "access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "submissions-counts": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"createUserId": 21}}, {"term": {"study.dataSubmitterId": 21}}, {"term": {"study.dataCustodianEmail": "dana@example.org"}}], "minimum_should_match": 1}}, {"multi_match": {"query": "kidney", "type": "phrase_prefix", "fields": ["datasetName", "dataLocation", "study.description", "study.studyName", "study.species", "study.piName", "study.dataCustodianEmail", "study.dataTypes", "dataUse.primary.code", "dataUse.secondary.code", "dac.dacName", "datasetIdentifier", "study.data.tags", "study.phenotype", "study.assets.models.name", "study.assets.models.format", "study.assets.models.license", "study.assets.models.cloud", "study.assets.models.tags", "study.assets.models.description", "study.assets.models.url", "study.assets.models.trainedOnDatasets", "study.assets.models.maintainer.name", "study.assets.models.maintainer.email", "study.assets.models.duosIdentifier", "study.assets.workspaces.name", "study.assets.workspaces.platform", "study.assets.workspaces.description", "study.assets.workspaces.tools", "study.assets.workspaces.cloud", "study.assets.workspaces.tags", "study.assets.workspaces.url", "study.assets.workspaces.duosIdentifier", "study.assets.clinicalTrials.title", "study.assets.clinicalTrials.sponsor", "study.assets.clinicalTrials.identifier", "study.assets.clinicalTrials.registry", "study.assets.clinicalTrials.tags", "study.assets.clinicalTrials.interventionType", "study.assets.clinicalTrials.phase", "study.assets.clinicalTrials.status", "study.assets.biospecimens.sampleId", "study.assets.biospecimens.specimenType", "study.assets.biospecimens.donorId", "study.assets.biospecimens.duosIdentifier", "study.assets.publications.title", "study.assets.publications.journal", "study.assets.publications.doi", "study.assets.publications.pubmedId", "study.assets.publications.authors.name", "study.assets.publications.tags", "study.assets.presentations.title", "study.assets.presentations.event", "study.assets.presentations.location", "study.assets.presentations.authors", "study.assets.presentations.presenter.name", "study.assets.presentations.format", "study.assets.presentations.tags", "study.assets.intellectualProperties.title", "study.assets.intellectualProperties.type", "study.assets.intellectualProperties.assignee", "study.assets.intellectualProperties.patentNumber", "study.assets.intellectualProperties.status", "study.assets.intellectualProperties.contact", "study.assets.intellectualProperties.tags", "study.assets.funding.fundingId", "study.assets.funding.funderName", "study.assets.funding.funderProgram", "study.assets.funding.grantNumber", "study.assets.funding.projectTitle", "study.assets.funding.url", "study.assets.funding.tags"]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "submissions-chair-datasets": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"createUserId": 31}}, {"term": {"study.dataSubmitterId": 31}}], "minimum_should_match": 1}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    }
+  },
+  "pairs": [
+    {
+      "id": "datasets",
+      "caller": "Submissions page",
+      "user": {"roles": ["DATASUBMITTER"], "userId": 21, "email": "dana@example.org"},
+      "es": "submissions-datasets",
+      "typed": {"view": "datasets", "scope": {"ownedByMe": true}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}]
+    },
+    {
+      "id": "studies-sort-custodian-email",
+      "caller": "Submissions page",
+      "user": {"roles": ["DATASUBMITTER"], "userId": 21, "email": "dana@example.org"},
+      "es": "submissions-studies-custodian-sort",
+      "typed": {"view": "studies", "scope": {"ownedByMe": true}, "sort": {"key": "dataCustodianEmail", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by dataCustodianEmail; ES ignores this sort", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
+      "id": "counts",
+      "caller": "Submissions page",
+      "user": {"roles": ["DATASUBMITTER"], "userId": 21, "email": "dana@example.org"},
+      "es": "submissions-counts",
+      "typed": {"view": "counts", "scope": {"ownedByMe": true}, "search": "kidney"},
+      "compare": ["totals"],
+      "changes": [{"source": "docs/plans/typed-search-counts.md#2-response", "expect": "studies is an exact count, not the ES cardinality estimate; asset totals have no 10,000 study limit", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}]
+    },
+    {
+      "id": "models",
+      "caller": "Submissions page",
+      "user": {"roles": ["DATASUBMITTER"], "userId": 21, "email": "dana@example.org"},
+      "es": "submissions-counts",
+      "browser": {"assetType": "models", "sort": {"field": "name", "order": "asc"}, "page": {"page": 0, "pageSize": 25}},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"ownedByMe": true}, "search": "kidney", "sort": {"key": "name", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "chair-datasets",
+      "caller": "Submissions page",
+      "user": {"roles": ["CHAIRPERSON"], "chairDacIds": [3, 8], "userId": 31, "dacIds": [3, 8]},
+      "es": "submissions-chair-datasets",
+      "typed": {"view": "datasets", "scope": {"ownedByMe": true}, "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}]
+    }
+  ]
+}

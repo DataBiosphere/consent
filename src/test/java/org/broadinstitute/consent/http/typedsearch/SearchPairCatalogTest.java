@@ -5,8 +5,11 @@ import static org.broadinstitute.consent.http.typedsearch.TypedSearchFixtures.st
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,11 +20,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.service.DashboardSearchService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -87,6 +92,10 @@ class SearchPairCatalogTest {
 
   static Stream<SearchPairs.Pair> typedPairs() throws Exception {
     return pairs().filter(p -> p.node().has("typed"));
+  }
+
+  static Stream<SearchPairs.Pair> dashboardPairs() throws Exception {
+    return pairs().filter(p -> p.node().has("dashboard"));
   }
 
   @Test
@@ -341,5 +350,95 @@ class SearchPairCatalogTest {
     List<String> texts = SearchPairs.searchTexts(pair.request().path("body"));
     assertEquals(
         search.isMissingNode() ? List.of() : List.of(search.asText()), texts, pair.toString());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("dashboardPairs")
+  void dashboardPairNamesADashboardMethod(SearchPairs.Pair pair) {
+    Set<String> methods =
+        Arrays.stream(DashboardSearchService.class.getDeclaredMethods())
+            .map(Method::getName)
+            .collect(Collectors.toSet());
+    assertTrue(
+        methods.contains(pair.node().path("dashboard").path("method").asText()), pair.toString());
+  }
+
+  @Test
+  void catalogCoversEveryCallerAndDashboardMethod() throws Exception {
+    assertEquals(
+        new TreeSet<>(CALLERS),
+        pairs()
+            .map(p -> p.node().path("caller").asText())
+            .collect(Collectors.toCollection(TreeSet::new)));
+    Set<String> methods =
+        Arrays.stream(DashboardSearchService.class.getDeclaredMethods())
+            .filter(m -> Modifier.isAbstract(m.getModifiers()))
+            .map(Method::getName)
+            .collect(Collectors.toCollection(TreeSet::new));
+    assertEquals(
+        methods,
+        dashboardPairs()
+            .map(p -> p.node().path("dashboard").path("method").asText())
+            .collect(Collectors.toCollection(TreeSet::new)));
+  }
+
+  /**
+   * Each key of the registry is in a typed request: each scope, projection, facet and sort of each
+   * view and asset type, each filter key, and the Studies tab without a sort.
+   */
+  @Test
+  void typedRequestsCoverEveryKeyOfTheRegistry() throws Exception {
+    Map<String, JsonNode> registry = TypedSearchFixtures.registry();
+    Set<String> expected = new TreeSet<>();
+    for (JsonNode view : registry.values()) {
+      String name = view.path("view").asText();
+      view.path("scopes").fieldNames().forEachRemaining(k -> expected.add(name + " scope " + k));
+      view.path("scopeProjections")
+          .forEach(
+              r ->
+                  r.path("permitted")
+                      .forEach(k -> expected.add(name + " projection " + k.asText())));
+      view.path("facets").forEach(k -> expected.add(name + " facet " + k.asText()));
+      view.path("sorts").forEach(k -> expected.add(name + " sort " + k.asText()));
+      view.path("filters").fieldNames().forEachRemaining(k -> expected.add("filter " + k));
+      for (Map.Entry<String, JsonNode> type : view.path("assetTypes").properties()) {
+        String prefix = name + " " + type.getKey();
+        expected.add(prefix);
+        type.getValue().path("facets").forEach(k -> expected.add(prefix + " facet " + k.asText()));
+        type.getValue().path("sorts").forEach(k -> expected.add(prefix + " sort " + k.asText()));
+        type.getValue()
+            .path("filters")
+            .fieldNames()
+            .forEachRemaining(k -> expected.add("filter " + k));
+      }
+    }
+    expected.add("studies sort none");
+
+    Set<String> used = new TreeSet<>();
+    for (SearchPairs.Pair pair : typedPairs().toList()) {
+      JsonNode typed = pair.typed();
+      String name = typed.path("view").asText();
+      String prefix = typed.has("assetType") ? name + " " + typed.get("assetType").asText() : name;
+      used.add(prefix);
+      String scope = typed.path("scope").fieldNames().next();
+      used.add(name + " scope " + scope);
+      JsonNode view = registry.get(name);
+      if (view.has("scopeProjections")) {
+        used.add(
+            name
+                + " projection "
+                + TypedSearchFixtures.projection(
+                    typed,
+                    view,
+                    scope,
+                    TypedSearchFixtures.roles(pair.node()),
+                    TypedSearchFixtures.chairDacIds(pair.node())));
+      }
+      typed.path("facets").forEach(f -> used.add(prefix + " facet " + f.path("key").asText()));
+      typed.path("filters").forEach(f -> used.add("filter " + f.path("key").asText()));
+      used.add(prefix + " sort " + typed.path("sort").path("key").asText("none"));
+    }
+    expected.removeAll(used);
+    assertEquals(Set.of(), expected, "registry keys that no pair covers");
   }
 }
