@@ -3,8 +3,8 @@
 ## Status
 
 [DT-4507](https://broadworkbench.atlassian.net/browse/DT-4507). In progress. Dev, staging and
-prod have the role and the secret (2026-12-07). The `create_in_public` check of step 9 and the
-checks after the deployment are not done.
+prod have the role and the secret (2026-12-07), and the role cannot make objects in `public`
+(2026-12-08). The checks after the deployment are not done.
 Record each environment in [Results](#results).
 
 Do this procedure in each environment before the search table of
@@ -455,7 +455,7 @@ Record the result and the date only, with no command output.
 | 7. Password with `\password` | Done (2026-12-07) | Done (2026-12-07) | Done (2026-12-07) |
 | 8. Login, denied read of `users`, and the write transaction | Passed (2026-12-07) | Passed (2026-12-07) | Passed (2026-12-07) |
 | 9. Effective access | Passed (2026-12-07) | Passed (2026-12-07) | Passed (2026-12-07) |
-| 9. `create_in_public` is `false` (check added 2026-12-08) | Passed after the `REVOKE` (2026-12-08) | Passed after the `REVOKE` (2026-12-08) | |
+| 9. `create_in_public` is `false` (check added 2026-12-08) | Passed after the `REVOKE` (2026-12-08) | Passed after the `REVOKE` (2026-12-08) | Passed after the `REVOKE` (2026-12-08) |
 | 10. Logs | Passed, count 0 (2026-12-07) | Passed, count 0 (2026-12-07) | Passed, count 0 (2026-12-07) |
 | `ExternalSecret`, and the DUOS pod test for each pod | | | |
 | BFF operations (dev only) | Passed, audit row shows `logout` (2026-12-07) | Not applicable | Not applicable |
