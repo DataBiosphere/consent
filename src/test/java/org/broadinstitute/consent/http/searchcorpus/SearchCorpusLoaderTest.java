@@ -24,6 +24,8 @@ import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarState;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
@@ -111,6 +113,219 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
         CORPUS.datasets().stream().filter(d -> d.accessManagement() != null).count(),
         count("dataset_property"));
     assertEquals(0, count("dataset_search_document"));
+    assertEquals(CORPUS.dars().size(), count("data_access_request"));
+    assertEquals(
+        CORPUS.dars().stream()
+            .filter(d -> d.parentKey() == null && d.submittedDaysAgo() != null)
+            .count(),
+        count("dar_collection"));
+    assertEquals(
+        CORPUS.dars().stream().map(DarRow::researcherKey).distinct().count(),
+        count("library_card"));
+  }
+
+  /**
+   * Each DAR row is as the app writes it: a submitted original in a collection of its own, coded by
+   * the app's DAR counter; a closeout in its parent's, with its parent's title, a summary and a
+   * supplement that names the signing official; the dates {@code days * 24 + DAR_HOURS} hours ago;
+   * the researcher's institution recorded on submission; and Canceled only on the canceled one.
+   */
+  @Test
+  void writesEachDarAsTheAppDoes() {
+    LoadedCorpus loaded = load(CORPUS);
+    Map<String, DarRow> dars =
+        CORPUS.dars().stream().collect(Collectors.toMap(DarRow::key, d -> d));
+    Map<String, UserRow> users =
+        CORPUS.users().stream().collect(Collectors.toMap(UserRow::key, u -> u));
+    Set<String> expected = new HashSet<>();
+    for (DarRow dar : CORPUS.dars()) {
+      DarRow original = dar.parentKey() == null ? dar : dars.get(dar.parentKey());
+      boolean submitted = dar.submittedDaysAgo() != null;
+      expected.add(
+          String.join(
+              "|",
+              String.valueOf(loaded.darIds().get(dar.key())),
+              submitted ? String.valueOf(loaded.darIds().get(original.key())) : "null",
+              dar.parentKey() == null
+                  ? "null"
+                  : String.valueOf(loaded.darIds().get(original.key())),
+              String.valueOf(
+                  (submitted ? dar.submittedDaysAgo() * 24 : 0) + SearchCorpusLoader.DAR_HOURS),
+              submitted ? "f" : "t",
+              "t",
+              original.datasetAliases().stream()
+                  .sorted()
+                  .map(String::valueOf)
+                  .collect(Collectors.joining(",")),
+              submitted && users.get(dar.researcherKey()).hasInstitution()
+                  ? loaded.institutionId() + "|" + SearchCorpusLoader.INSTITUTION_NAME
+                  : "null|null",
+              "Corpus project " + original.key(),
+              dar.canceled() ? "Canceled" : "null",
+              dar.parentKey() == null
+                  ? "null|null"
+                  : "Corpus closeout %s|%s"
+                      .formatted(dar.key(), loaded.userIds().get(dar.signingOfficialKey()))));
+    }
+
+    assertEquals(
+        expected,
+        Set.copyOf(
+            rows(
+                """
+                SELECT dar.id,
+                  (SELECT o.id FROM data_access_request o
+                    WHERE o.collection_id = dar.collection_id AND o.parent_id IS NULL),
+                  dar.parent_id, ROUND(EXTRACT(EPOCH FROM now() - dar.create_date) / 3600),
+                  dar.submission_date IS NULL,
+                  dar.institution_snapshot_date IS NOT DISTINCT FROM dar.submission_date
+                    AND (dar.submission_date IS NULL
+                      OR dar.submission_date = dar.create_date),
+                  (SELECT string_agg(d.alias::text, ',' ORDER BY d.alias) FROM dar_dataset dd
+                    JOIN dataset d ON d.dataset_id = dd.dataset_id
+                    WHERE dd.reference_id = dar.reference_id),
+                  dar.institution_id, dar.institution_name, dar.data->>'projectTitle',
+                  dar.data->>'status', dar.data->>'progressReportSummary',
+                  dar.data->'closeoutSupplement'->>'signingOfficialId'
+                FROM data_access_request dar
+                """)));
+    long collections =
+        CORPUS.dars().stream()
+            .filter(d -> d.parentKey() == null && d.submittedDaysAgo() != null)
+            .count();
+    assertEquals(
+        java.util.stream.LongStream.rangeClosed(1, collections)
+            .mapToObj(n -> "DAR-" + n)
+            .collect(Collectors.toSet()),
+        Set.copyOf(rows("SELECT dar_code FROM dar_collection")));
+    assertEquals(List.of(String.valueOf(collections)), rows("SELECT count FROM counter"));
+  }
+
+  @Test
+  void rejectsABrokenDarAndLeavesNoRow() {
+    Map<String, DarRow> dars =
+        CORPUS.dars().stream().collect(Collectors.toMap(DarRow::key, d -> d));
+    DarRow closeout =
+        CORPUS.dars().stream().filter(d -> d.parentKey() != null).findFirst().orElseThrow();
+    DarRow parent = dars.get(closeout.parentKey());
+    String researcher = parent.researcherKey();
+    String official = closeout.signingOfficialKey();
+    List<Integer> aliases = parent.datasetAliases();
+    int age = closeout.submittedDaysAgo();
+    String draft = SearchCorpusCore.darKey(DarState.DRAFT);
+    String approved = SearchCorpusCore.darKey(DarState.APPROVED);
+    assertRejects("Duplicate DAR key: " + parent.key(), parent);
+    assertRejects(
+        "Unknown user key: no-such-user", dar("no-such-user", null, aliases, 1, false, null));
+    assertRejects(
+        "Unknown dataset alias key: -1", dar(researcher, null, List.of(-1), 1, false, null));
+    assertRejects("DAR d names no dataset", dar(researcher, null, List.of(), 1, false, null));
+    assertRejects(
+        "DAR d is not a closeout but names a signing official",
+        dar(researcher, null, aliases, 1, false, official));
+    assertRejects(
+        "Unknown DAR key: no-such-dar",
+        dar(researcher, "no-such-dar", aliases, 1, false, official));
+    assertRejects(
+        "Unknown user key: null", dar(researcher, parent.key(), aliases, age, false, null));
+    assertRejects(
+        "DAR d closes out a closeout",
+        dar(researcher, closeout.key(), aliases, 0, false, official));
+    assertRejects(
+        "DAR d closes out a draft or a canceled DAR",
+        dar(dars.get(draft).researcherKey(), draft, aliases, 0, false, official));
+    assertRejects(
+        "DAR d does not name each dataset of its collection",
+        dar(researcher, parent.key(), List.of(), age, false, official));
+    String canceled = SearchCorpusCore.darKey(DarState.CANCELED);
+    assertRejects(
+        "DAR d closes out a draft or a canceled DAR",
+        dar(dars.get(canceled).researcherKey(), canceled, aliases, 0, false, official));
+    assertRejects(
+        "DAR d is canceled or decided",
+        new DarRow(
+            "d", dars.get(approved).researcherKey(), approved, aliases, 0, false, true, official));
+    assertRejects(
+        "DAR d is a second closeout of its collection",
+        dar(researcher, parent.key(), aliases, age, false, official));
+    assertRejects(
+        "DAR d is not by the researcher of its parent",
+        dar(researcher, approved, aliases, 0, false, official));
+    assertRejects(
+        "DAR d is not newer than its parent",
+        dar(
+            dars.get(approved).researcherKey(),
+            approved,
+            aliases,
+            dars.get(approved).submittedDaysAgo(),
+            false,
+            official));
+    assertRejects(
+        "DAR d is canceled or decided",
+        dar(dars.get(approved).researcherKey(), approved, aliases, 0, true, official));
+    assertRejects(
+        "DAR d names no signing official at the researcher's institution",
+        dar(dars.get(approved).researcherKey(), approved, aliases, 0, false, researcher));
+  }
+
+  /** A DAR keyed {@code d} without elections, for the rules of {@link SearchCorpusLoader}. */
+  private static DarRow dar(
+      String researcher,
+      String parent,
+      List<Integer> aliases,
+      Integer age,
+      boolean canceled,
+      String official) {
+    return new DarRow("d", researcher, parent, aliases, age, canceled, null, official);
+  }
+
+  /** Loading the corpus with this DAR fails with this message and leaves no row. */
+  private static void assertRejects(String message, DarRow dar) {
+    IllegalArgumentException e =
+        assertThrows(IllegalArgumentException.class, () -> load(withDar(dar)), message);
+    assertEquals(message, e.getMessage());
+    assertEquals(0, count("users"));
+    assertEquals(0, count("data_access_request"));
+    assertEquals(0, count("library_card"));
+  }
+
+  /** The closeout's signing official and its researcher must each have the one institution. */
+  @Test
+  void rejectsACloseoutOutsideTheResearchersInstitution() {
+    DarRow closeout =
+        CORPUS.dars().stream().filter(d -> d.parentKey() != null).findFirst().orElseThrow();
+    for (String key : List.of(closeout.signingOfficialKey(), closeout.researcherKey())) {
+      List<UserRow> users =
+          CORPUS.users().stream()
+              .map(
+                  u ->
+                      u.key().equals(key)
+                          ? new UserRow(u.key(), u.email(), u.displayName(), u.roles(), false)
+                          : u)
+              .toList();
+      SearchCorpus corpus =
+          new SearchCorpus(
+              users,
+              CORPUS.dacs(),
+              CORPUS.studies(),
+              CORPUS.datasets(),
+              CORPUS.assets(),
+              CORPUS.dars());
+
+      IllegalArgumentException e =
+          assertThrows(IllegalArgumentException.class, () -> load(corpus), key);
+      assertEquals(
+          "DAR %s names no signing official at the researcher's institution"
+              .formatted(closeout.key()),
+          e.getMessage());
+    }
+  }
+
+  private static SearchCorpus withDar(DarRow dar) {
+    List<DarRow> dars = new ArrayList<>(CORPUS.dars());
+    dars.add(dar);
+    return new SearchCorpus(
+        CORPUS.users(), CORPUS.dacs(), CORPUS.studies(), CORPUS.datasets(), CORPUS.assets(), dars);
   }
 
   @Test
