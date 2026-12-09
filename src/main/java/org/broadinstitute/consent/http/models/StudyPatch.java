@@ -376,15 +376,15 @@ public record StudyPatch(
       return false;
     }
     List<StudyProperty> custodiansProps = propertiesWithKey(study, DATA_CUSTODIAN_EMAIL);
-    if (custodiansProps.size() != 1 || custodiansProps.getFirst().getType() != PropertyType.Json) {
+    StudyProperty stored = custodiansProps.size() == 1 ? custodiansProps.getFirst() : null;
+    if (stored == null || stored.getType() != PropertyType.Json || stored.getValue() == null) {
       return true;
     }
     try {
       List<String> existingCustodians =
           GsonUtil.getInstance()
               .fromJson(
-                  custodiansProps.getFirst().getValue().toString(),
-                  new TypeToken<ArrayList<String>>() {}.getType());
+                  stored.getValue().toString(), new TypeToken<ArrayList<String>>() {}.getType());
       return existingCustodians == null
           || !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
     } catch (JsonSyntaxException _) {

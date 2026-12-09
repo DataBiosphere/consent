@@ -332,7 +332,12 @@ class StudyPatchTest extends AbstractTestHelper {
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
-      value = {"String|custodian@example.com", "Json|\"custodian@example.com\"", "Json|null"})
+      value = {
+        "String|custodian@example.com",
+        "Json|\"custodian@example.com\"",
+        "Json|null",
+        "Json|"
+      })
   void testIsPatchableDataCustodiansOverAValueThatIsNotAList(PropertyType type, String value) {
     Study study = new Study();
     StudyProperty stored = new StudyProperty();
