@@ -53,10 +53,10 @@
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
       "eachSort": ["name", "studyName", "duosIdentifier", "format", "license", "maintainerName", "accessManagement"],
-      "browser": {"assetType": "models", "page": {"page": 0, "pageSize": 25}},
-      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "page": {"offset": 0, "limit": 25}},
+      "browser": {"assetType": "models", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "accessManagement sorts by the stored value; the browser sorts by its label", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "accessManagement sorts by the stored value; the browser sorts by its label", "status": "proposed"}]
     },
     {
       "id": "workspaces-sort",
@@ -64,10 +64,10 @@
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
       "eachSort": ["name", "studyName", "duosIdentifier", "platform", "description", "accessManagement"],
-      "browser": {"assetType": "workspaces", "page": {"page": 0, "pageSize": 25}},
-      "typed": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "page": {"offset": 0, "limit": 25}},
+      "browser": {"assetType": "workspaces", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "accessManagement sorts by the stored value; the browser sorts by its label", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "accessManagement sorts by the stored value; the browser sorts by its label", "status": "proposed"}]
     },
     {
       "id": "biospecimens-sort",
@@ -75,10 +75,10 @@
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
       "eachSort": ["studyName", "duosIdentifier", "sampleId", "specimenType", "donorId", "dateOfCollection"],
-      "browser": {"assetType": "biospecimens", "page": {"page": 0, "pageSize": 25}},
-      "typed": {"view": "assets", "assetType": "biospecimens", "scope": {"library": null}, "page": {"offset": 0, "limit": 25}},
+      "browser": {"assetType": "biospecimens", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "biospecimens", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
     },
     {
       "id": "clinical_trials-sort",
@@ -86,10 +86,10 @@
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
       "eachSort": ["title", "studyName", "identifier", "status", "phase", "interventionType", "sponsor", "startDate"],
-      "browser": {"assetType": "clinical_trials", "page": {"page": 0, "pageSize": 25}},
-      "typed": {"view": "assets", "assetType": "clinical_trials", "scope": {"library": null}, "page": {"offset": 0, "limit": 25}},
+      "browser": {"assetType": "clinical_trials", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "clinical_trials", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
     },
     {
       "id": "publications-sort",
@@ -97,10 +97,10 @@
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
       "eachSort": ["title", "studyName", "journal", "publishedDate", "pubmedId", "doi", "access", "citation"],
-      "browser": {"assetType": "publications", "page": {"page": 0, "pageSize": 25}},
-      "typed": {"view": "assets", "assetType": "publications", "scope": {"library": null}, "page": {"offset": 0, "limit": 25}},
+      "browser": {"assetType": "publications", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "publications", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
     },
     {
       "id": "presentations-sort",
@@ -108,10 +108,10 @@
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
       "eachSort": ["title", "studyName", "event", "date", "location", "format", "access", "citation"],
-      "browser": {"assetType": "presentations", "page": {"page": 0, "pageSize": 25}},
-      "typed": {"view": "assets", "assetType": "presentations", "scope": {"library": null}, "page": {"offset": 0, "limit": 25}},
+      "browser": {"assetType": "presentations", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "presentations", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
     },
     {
       "id": "intellectual_properties-sort",
@@ -119,10 +119,10 @@
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
       "eachSort": ["title", "studyName", "type", "patentNumber", "assignee", "status", "filingDate", "contact"],
-      "browser": {"assetType": "intellectual_properties", "page": {"page": 0, "pageSize": 25}},
-      "typed": {"view": "assets", "assetType": "intellectual_properties", "scope": {"library": null}, "page": {"offset": 0, "limit": 25}},
+      "browser": {"assetType": "intellectual_properties", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "intellectual_properties", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
     },
     {
       "id": "funding_resources-sort",
@@ -130,10 +130,10 @@
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
       "eachSort": ["studyName", "fundingId", "funderName", "funderProgram", "grantNumber", "projectTitle", "startDate"],
-      "browser": {"assetType": "funding_resources", "page": {"page": 0, "pageSize": 25}},
-      "typed": {"view": "assets", "assetType": "funding_resources", "scope": {"library": null}, "page": {"offset": 0, "limit": 25}},
+      "browser": {"assetType": "funding_resources", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "funding_resources", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row with regard to case; the browser sorts one page without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
     },
     {
       "id": "models-row-filters",
