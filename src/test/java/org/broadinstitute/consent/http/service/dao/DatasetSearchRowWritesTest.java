@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.UUID;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.models.DataUse;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
@@ -102,7 +103,10 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
             FOR EACH ROW EXECUTE FUNCTION fail_search_row_write();
         """);
     try {
-      assertThrows(RuntimeException.class, change);
+      RuntimeException e = assertThrows(RuntimeException.class, change);
+      assertTrue(
+          ExceptionUtils.getThrowableList(e).stream()
+              .anyMatch(t -> String.valueOf(t.getMessage()).contains("search row write failed")));
     } finally {
       executeSql(
           """
