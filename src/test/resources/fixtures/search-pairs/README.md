@@ -25,9 +25,14 @@ One file for each group of callers:
     {
       "id": "manage-dac",
       "caller": "Manage DAC and DAC Profile",
-      "user": { "roles": ["CHAIRPERSON"], "chairDacIds": [3] },
+      "user": { "roles": ["CHAIRPERSON"], "chairDacIds": [3], "userId": 31, "dacIds": [3] },
       "es": "v1-manage-dac-3",
-      "typed": { "view": "datasets", "scope": { "dacIds": [3] }, "projection": "dataUse" },
+      "typed": {
+        "view": "datasets",
+        "scope": { "dacIds": [3] },
+        "projection": "dataUse",
+        "page": { "offset": 0, "limit": 10000 }
+      },
       "compare": ["ids"]
     }
   ]
