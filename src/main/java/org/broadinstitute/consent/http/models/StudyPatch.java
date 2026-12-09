@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.collections4.CollectionUtils;
+import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.DatasetRegistrationSchemaV1.StudyType;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 
@@ -378,15 +380,19 @@ public record StudyPatch(
             .filter(p -> p.getKey().equals(DATA_CUSTODIAN_EMAIL))
             .findFirst();
     if (dataCustodianEmail() != null) {
-      if (custodiansProp.isEmpty()) {
+      if (custodiansProp.isEmpty() || custodiansProp.get().getType() != PropertyType.Json) {
         return true;
       }
-      List<String> existingCustodians =
-          GsonUtil.getInstance()
-              .fromJson(
-                  custodiansProp.get().getValue().toString(),
-                  new TypeToken<ArrayList<String>>() {}.getType());
-      return !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
+      try {
+        List<String> existingCustodians =
+            GsonUtil.getInstance()
+                .fromJson(
+                    custodiansProp.get().getValue().toString(),
+                    new TypeToken<ArrayList<String>>() {}.getType());
+        return !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
+      } catch (JsonSyntaxException _) {
+        return true;
+      }
     }
     return false;
   }

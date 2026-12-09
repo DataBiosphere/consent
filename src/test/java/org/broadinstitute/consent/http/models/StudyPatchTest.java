@@ -23,6 +23,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -299,6 +300,67 @@ class StudyPatchTest extends AbstractTestHelper {
             null,
             null,
             null);
+    assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableDataCustodiansWithoutAStoredValue() {
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("custodian@example.com"),
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertTrue(patch.isPatchable(new Study()));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {"String|custodian@example.com", "Json|\"custodian@example.com\""})
+  void testIsPatchableDataCustodiansOverAValueThatIsNotAList(PropertyType type, String value) {
+    Study study = new Study();
+    StudyProperty stored = new StudyProperty();
+    stored.setKey("dataCustodianEmail");
+    stored.setType(type);
+    stored.setValue(value);
+    study.addProperties(stored);
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("custodian@example.com"),
+            null,
+            null,
+            null,
+            null,
+            null);
+
     assertTrue(patch.isPatchable(study));
   }
 

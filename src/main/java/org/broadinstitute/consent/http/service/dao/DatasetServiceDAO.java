@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -431,14 +430,9 @@ public class DatasetServiceDAO implements ConsentLogger {
           studyDAOLocal.findStudyById(update.studyId).getProperties();
       update.props.forEach(
           p -> {
-            Optional<StudyProperty> existingProp =
-                existingStudyProperties.stream()
-                    .filter(
-                        ep -> p.getKey().equals(ep.getKey()) && p.getType().equals(ep.getType()))
-                    .findFirst();
-            if (existingProp.isPresent()) {
-              // Update existing study prop:
-              studyDAOLocal.updateStudyProperty(
+            // By key alone: a stored row of another type is overwritten, not duplicated.
+            if (existingStudyProperties.stream().anyMatch(ep -> p.getKey().equals(ep.getKey()))) {
+              studyDAOLocal.updateStudyPropertyByKey(
                   update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString());
             } else {
               // Add new study prop:
@@ -580,10 +574,9 @@ public class DatasetServiceDAO implements ConsentLogger {
             throw new NotFoundException("Study not found");
           }
           String type = PropertyType.Json.toString();
-          if (study.getProperties().stream()
-              .anyMatch(p -> p.getKey().equals(DATA_CUSTODIAN_EMAIL))) {
-            studyDAOLocal.updateStudyProperty(studyId, DATA_CUSTODIAN_EMAIL, type, custodians);
-          } else {
+          if (studyDAOLocal.updateStudyPropertyByKey(
+                  studyId, DATA_CUSTODIAN_EMAIL, type, custodians)
+              == 0) {
             studyDAOLocal.insertStudyProperty(studyId, DATA_CUSTODIAN_EMAIL, type, custodians);
           }
           refreshSearchRows(handle, datasetIds);

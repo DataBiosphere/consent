@@ -209,6 +209,20 @@ public interface StudyDAO extends Transactional<StudyDAO> {
       @Bind("type") String type,
       @Bind("value") String value);
 
+  /** Sets the value and type of each property of the study with the key, whatever its type. */
+  @SqlUpdate(
+      """
+      UPDATE study_property
+      SET value = :value, type = :type
+      WHERE study_id = :studyId
+      AND key = :key
+      """)
+  int updateStudyPropertyByKey(
+      @Bind("studyId") Integer studyId,
+      @Bind("key") String key,
+      @Bind("type") String type,
+      @Bind("value") String value);
+
   @SqlUpdate(
       """
           UPDATE study_property
