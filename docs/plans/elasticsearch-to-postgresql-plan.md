@@ -591,11 +591,28 @@ Notes for the map:
   and writes the rule and its audit row. The lock and the read apply always.
   `auditedDeleteDACRuleSetting` no longer commits. Toggles of one DAC run in sequence, so each
   row has the rule of the last commit. A toggle of a deleted DAC fails with 404.
-  The send to Elasticsearch stays on the executor queue, after the commit.
+- **Row 13 is not the refresh operation.** A full build of each document was too slow: 4 seconds
+  for 500 published datasets and 12 to 16 seconds for 2000, in a local test with small
+  documents, with the DAC locked. While `searchRows.writes` is on, the toggle uses
+  `DatasetPublication.updateRuleFields`: it locks the datasets with that `dac_id` by id, and
+  one `UPDATE` sets `soApprovalModel` and `instantApprovalEligible` in the columns and in the
+  document of each published dataset. The same local test then took 0.1 to 0.7 seconds for
+  2000 datasets. Three effects follow:
+  - The Java code of the document builder computes the two fields, so no SQL copy of the rule
+    conditions exists. A test compares the result with a full refresh.
+  - It creates no row. A published dataset with no row gets its row from the build of all rows
+    (row 15).
+  - It corrects no other stale field of a row, and it does not change the row of a dataset that
+    names the DAC only in the `dataAccessCommitteeId` property. The builder gives that dataset
+    fixed rule fields.
+- **Row 13, Elasticsearch:** the executor queue stays for Elasticsearch only. While the writes
+  are on, it sends only published datasets.
 - **Row 4** runs with a lock timeout of 5 seconds (`SYNC_LOCK_TIMEOUT`). A refresh in that
   transaction gets the same timeout on its dataset locks, and a timeout gives a 409 response.
 - **Row 13** writes one row for each published dataset of the DAC before the commit. Section 4.1 tells the
-  team to measure this for the largest DAC. That measurement is still necessary.
+  team to measure this for the largest DAC. **DT-4525:** measured in a local test only, and
+  changed to an update of the rule fields (see the note above). A measurement of the largest
+  DAC of production is still necessary.
 - **Row 15** publishes nothing. It builds a row only for a dataset with `indexed_date`. The first
   fill and a change to the document shape use this operation (sections 4.1 and 4.1a). A failure
   for one dataset rolls back only that dataset. The operation reports the failure and continues.

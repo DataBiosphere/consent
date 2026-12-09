@@ -676,7 +676,7 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private DACAutomationRuleServiceDAO providesDACAutomationRuleServiceDAO(Jdbi jdbi) {
-    return new DACAutomationRuleServiceDAO(jdbi);
+    return new DACAutomationRuleServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides

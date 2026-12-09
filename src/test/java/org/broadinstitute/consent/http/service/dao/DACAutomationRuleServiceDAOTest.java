@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -11,12 +12,14 @@ import static org.junit.jupiter.api.Assertions.fail;
 import jakarta.ws.rs.NotFoundException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
@@ -24,27 +27,34 @@ import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
 import org.broadinstitute.consent.http.service.dao.DACAutomationRuleServiceDAO.RuleToggle;
 import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.mapper.reflect.ConstructorMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
-/** The transaction of a DAC rule toggle (design 4.1b, row 13). */
+/** The DAC rule toggle and its search row writes (design 4.1b, row 13). */
 class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
+
+  public record Row(Integer dacId, String soApprovalModel, Boolean instantApproval) {}
 
   private DACAutomationRuleServiceDAO serviceDAO;
   private User user;
   private Integer dacId;
   private Integer datasetId;
   private Integer soRuleId;
+  private Integer gruRuleId;
 
-  /** A dataset in a DAC with no rule enabled. */
+  /** A published dataset with a general research use, in a DAC with no rule enabled. */
   @BeforeEach
   void setUp() {
-    serviceDAO = new DACAutomationRuleServiceDAO(jdbi);
+    serviceDAO = new DACAutomationRuleServiceDAO(jdbi, true);
     user = createUser();
     dacId =
         dacDAO.createDac("dac " + randomAlphabetic(10), "description", "email", user.getUserId());
     datasetId = insertDataset(dacId);
     soRuleId = ruleId(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL);
+    gruRuleId = ruleId(DACAutomationRuleType.GRU_V1);
+    publish(datasetId);
   }
 
   private Integer insertDataset(Integer datasetDacId) {
@@ -64,8 +74,34 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
         .id();
   }
 
+  private void publish(Integer id) {
+    jdbi.useTransaction(h -> DatasetPublication.publish(h, user.getUserId(), List.of(id)));
+  }
+
+  private void remove(Integer id) {
+    jdbi.useTransaction(h -> DatasetPublication.remove(h, user.getUserId(), List.of(id)));
+  }
+
   private RuleToggle toggle(Integer ruleId) {
     return serviceDAO.toggleRule(dacId, ruleId, user.getUserId());
+  }
+
+  private Optional<Row> row(Integer id) {
+    return jdbi.withHandle(
+        h ->
+            h.registerRowMapper(ConstructorMapper.factory(Row.class))
+                .createQuery(
+                    """
+                    SELECT dac_id, so_approval_model, instant_approval
+                    FROM dataset_search_document WHERE dataset_id = :id
+                    """)
+                .bind("id", id)
+                .mapTo(Row.class)
+                .findOne());
+  }
+
+  private Row row() {
+    return row(datasetId).orElseThrow();
   }
 
   private int count(String table) {
@@ -80,6 +116,46 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
   private boolean enabled(Integer ruleId) {
     return dacAutomationRuleDAO.findAllDACAutomationRulesByDACId(dacId).stream()
         .anyMatch(rule -> rule.id().equals(ruleId) && rule.enabledByUserId() != null);
+  }
+
+  private String rowUpdateDate(Integer id) {
+    return jdbi.withHandle(
+        h ->
+            h.createQuery(
+                    "SELECT update_date::text FROM dataset_search_document WHERE dataset_id = :id")
+                .bind("id", id)
+                .mapTo(String.class)
+                .one());
+  }
+
+  /** Asserts that a failed search row write rolls back the rule change and its audit row. */
+  private void assertRollsBack(Integer ruleId, Executable change) {
+    boolean enabledBefore = enabled(ruleId);
+    int auditsBefore = count("dac_rule_audit");
+    Row rowBefore = row();
+    executeSql(
+        """
+        CREATE OR REPLACE FUNCTION fail_search_row_write() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'search row write failed'; END $$;
+        DROP TRIGGER IF EXISTS fail_search_row_write ON dataset_search_document;
+        CREATE TRIGGER fail_search_row_write BEFORE INSERT OR UPDATE ON dataset_search_document
+            FOR EACH ROW EXECUTE FUNCTION fail_search_row_write();
+        """);
+    try {
+      RuntimeException e = assertThrows(RuntimeException.class, change);
+      assertTrue(
+          ExceptionUtils.getThrowableList(e).stream()
+              .anyMatch(t -> String.valueOf(t.getMessage()).contains("search row write failed")));
+    } finally {
+      executeSql(
+          """
+          DROP TRIGGER IF EXISTS fail_search_row_write ON dataset_search_document;
+          DROP FUNCTION IF EXISTS fail_search_row_write();
+          """);
+    }
+    assertEquals(enabledBefore, enabled(ruleId));
+    assertEquals(auditsBefore, count("dac_rule_audit"));
+    assertEquals(rowBefore, row());
   }
 
   @Test
@@ -142,22 +218,127 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
   }
 
   @Test
-  void backToBackTogglesEachReadTheLastCommittedRule() {
+  void aToggleOfTheSigningOfficialRuleRefreshesTheApprovalModel() {
+    assertEquals(new Row(dacId, "PRE_AUTHORIZED", false), row());
+
+    toggle(soRuleId);
+    assertEquals(new Row(dacId, "PER_REQUEST", false), row());
+
+    toggle(soRuleId);
+    assertEquals(new Row(dacId, "PRE_AUTHORIZED", false), row());
+  }
+
+  @Test
+  void aToggleOfAnApprovalRuleRefreshesTheInstantApproval() {
+    toggle(gruRuleId);
+    assertEquals(new Row(dacId, "PRE_AUTHORIZED", true), row());
+
+    toggle(gruRuleId);
+    assertEquals(new Row(dacId, "PRE_AUTHORIZED", false), row());
+  }
+
+  @Test
+  void aToggleUpdatesEachPublishedDatasetOfTheDac() {
+    Integer second = insertDataset(dacId);
+    publish(second);
+
+    toggle(soRuleId);
+
+    assertEquals(new Row(dacId, "PER_REQUEST", false), row());
+    assertEquals(new Row(dacId, "PER_REQUEST", false), row(second).orElseThrow());
+  }
+
+  /**
+   * Such a dataset has no {@code dac_id}, and the builder gives it fixed rule fields. Elasticsearch
+   * still gets it, as before the search rows.
+   */
+  @Test
+  void aToggleLeavesTheRowOfADatasetThatNamesTheDacOnlyInAProperty() {
+    Integer named = insertDataset(null);
+    Integer keyId = datasetDAO.getDictionaryTerms().getFirst().getKeyId();
+    jdbi.useHandle(
+        handle ->
+            handle
+                .createUpdate(
+                    """
+                    INSERT INTO dataset_property
+                        (dataset_id, property_key, schema_property, property_value, property_type,
+                         create_date)
+                    VALUES (:datasetId, :keyId, 'dataAccessCommitteeId', :dacId, 'number', now())
+                    """)
+                .bind("datasetId", named)
+                .bind("keyId", keyId)
+                .bind("dacId", dacId.toString())
+                .execute());
+    publish(named);
+    String before = rowUpdateDate(named);
+
+    toggle(soRuleId);
+
+    assertEquals(before, rowUpdateDate(named));
+    assertEquals(new Row(null, "PRE_AUTHORIZED", false), row(named).orElseThrow());
+    assertEquals(List.of(datasetId, named), serviceDAO.findDatasetIdsToIndex(dacId));
+  }
+
+  @Test
+  void aToggleDoesNotPublishARemovedDatasetAgain() {
+    Integer removed = insertDataset(dacId);
+    publish(removed);
+    remove(removed);
+
+    toggle(soRuleId);
+
+    assertEquals(new Row(dacId, "PER_REQUEST", false), row());
+    assertTrue(row(removed).isEmpty());
+    assertNull(datasetDAO.findDatasetById(removed).getIndexedDate());
+    // Elasticsearch must not get it: its writer sets indexed_date for each dataset that it sends.
+    assertEquals(List.of(datasetId), serviceDAO.findDatasetIdsToIndex(dacId));
+  }
+
+  @Test
+  void aToggleWritesNoRowWhileTheWritesAreOff() {
+    Integer removed = insertDataset(dacId);
+    DACAutomationRuleServiceDAO writesOff = new DACAutomationRuleServiceDAO(jdbi);
+
+    RuleToggle result = writesOff.toggleRule(dacId, soRuleId, user.getUserId());
+
+    assertTrue(result.enabled());
+    assertTrue(enabled(soRuleId));
+    assertEquals(new Row(dacId, "PRE_AUTHORIZED", false), row());
+    // Elasticsearch gets each dataset of the DAC, as before the search rows.
+    assertEquals(List.of(datasetId, removed), writesOff.findDatasetIdsToIndex(dacId));
+  }
+
+  @Test
+  void aFailedRowWriteRollsBackAnEnable() {
+    assertRollsBack(soRuleId, () -> toggle(soRuleId));
+  }
+
+  @Test
+  void aFailedRowWriteRollsBackADisable() {
+    toggle(soRuleId);
+
+    assertRollsBack(soRuleId, () -> toggle(soRuleId));
+  }
+
+  @Test
+  void backToBackTogglesLeaveTheRowOfTheLastCommittedRule() {
     for (int toggles = 1; toggles <= 5; toggles++) {
-      RuleToggle result = toggle(soRuleId);
+      toggle(soRuleId);
 
       boolean enabled = toggles % 2 == 1;
-      assertEquals(enabled, result.enabled());
       assertEquals(enabled, enabled(soRuleId));
+      assertEquals(new Row(dacId, enabled ? "PER_REQUEST" : "PRE_AUTHORIZED", false), row());
     }
   }
 
   /**
    * Toggles that start together run one after the other on the DAC lock, so each reads the rule
-   * that the one before committed. Without that order two of them enable the rule twice.
+   * that the one before committed. Without that order two of them enable the rule twice, and the
+   * last row write can come from a toggle that did not commit last.
    */
   @Test
-  void concurrentTogglesRunOneAfterTheOther() throws Exception {
+  void concurrentTogglesLeaveTheRowOfTheLastCommittedRule() throws Exception {
     int toggles = 7;
     ExecutorService executor = Executors.newFixedThreadPool(toggles);
     CountDownLatch start = new CountDownLatch(1);
@@ -184,6 +365,7 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
     assertEquals(1, count("dac_rule_settings"));
     assertEquals(toggles, count("dac_rule_audit"));
     assertTrue(enabled(soRuleId));
+    assertEquals(new Row(dacId, "PER_REQUEST", false), row());
   }
 
   /**
@@ -210,32 +392,7 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
     } finally {
       executor.shutdownNow();
     }
-  }
-
-  /** Elasticsearch gets each dataset of the DAC after a toggle, also one that only names it. */
-  @Test
-  void theDatasetsToIndexAreThoseWithTheDacIdAndThoseThatNameItInAProperty() {
-    Integer named = insertDataset(null);
-    Integer otherDac =
-        dacDAO.createDac("dac " + randomAlphabetic(10), "description", "email", user.getUserId());
-    insertDataset(otherDac);
-    Integer keyId = datasetDAO.getDictionaryTerms().getFirst().getKeyId();
-    jdbi.useHandle(
-        handle ->
-            handle
-                .createUpdate(
-                    """
-                    INSERT INTO dataset_property
-                        (dataset_id, property_key, schema_property, property_value, property_type,
-                         create_date)
-                    VALUES (:datasetId, :keyId, 'dataAccessCommitteeId', :dacId, 'number', now())
-                    """)
-                .bind("datasetId", named)
-                .bind("keyId", keyId)
-                .bind("dacId", dacId.toString())
-                .execute());
-
-    assertEquals(List.of(datasetId, named), serviceDAO.findDatasetIdsToIndex(dacId));
+    assertEquals(new Row(dacId, "PER_REQUEST", false), row());
   }
 
   private void awaitALockWait() throws InterruptedException {
