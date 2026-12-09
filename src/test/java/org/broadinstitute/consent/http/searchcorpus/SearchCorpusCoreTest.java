@@ -29,10 +29,10 @@ import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.DataUse;
+import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
 import org.broadinstitute.consent.http.models.PublicationCheck.DocumentScan;
 import org.broadinstitute.consent.http.models.PublicationCheck.IndexState;
-import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.StudyAssets;
 import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
 import org.broadinstitute.consent.http.models.ontology.DataUseTerm;
@@ -369,6 +369,13 @@ class SearchCorpusCoreTest {
    */
   @Test
   void eachDataUseKeyHasTwoValuesAndAnAbsence() {
+    // The mock leaves the ontology DAO null, so a DS code would be lost without an error: only
+    // diseaseRestrictions reads the ontology, and no entry may have it.
+    for (AssetRow asset : core.assets()) {
+      JsonElement dataUse = JsonParser.parseString(asset.entry()).getAsJsonObject().get("dataUse");
+      assertFalse(
+          dataUse != null && dataUse.getAsJsonObject().has("diseaseRestrictions"), asset.key());
+    }
     TranslationUtil translator = new TranslationUtil(mock(Jdbi.class));
     for (AssetKind kind : AssetKind.values()) {
       if (!kind.hasDataUse()) {
@@ -396,13 +403,21 @@ class SearchCorpusCoreTest {
     }
   }
 
-  /** Consent would accept each entry with a data use, so a loaded corpus holds valid assets. */
+  /**
+   * Consent would accept each entry with a data use, so a loaded corpus holds valid assets. The
+   * validator must check each such kind: it returns nothing for a list it does not check.
+   */
   @Test
   void eachAccessManagementAndDataUseIsValid() {
     for (AssetKind kind : AssetKind.values()) {
       if (!kind.hasDataUse()) {
         continue;
       }
+      List<Object> openWithAPrimary =
+          List.of(Map.of("accessManagement", "open", "dataUse", Map.of("generalUse", true)));
+      assertFalse(
+          AssetDataUse.violations(kind.propertyKey(), openWithAPrimary, List.of()).isEmpty(),
+          kind.name());
       for (String study : core.studies().stream().map(StudyRow::key).toList()) {
         List<Object> entries =
             assetsOf(study)
