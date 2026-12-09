@@ -229,8 +229,14 @@ public class DacServiceDAO implements ConsentLogger {
 
   /**
    * The response of a conversion to external, and the ids to send to Elasticsearch after the
-   * commit: each dataset that the transaction converted or, while the search row writes are on,
-   * only those published at the commit. A dry run has none.
+   * commit: each dataset that the transaction read as convertible and then wrote or, while the
+   * search row writes are on, only those published at the commit. A dry run has none.
+   *
+   * <p>While the search row writes are off, the read takes no lock. A write that commits between
+   * the read and the updates can thus change a dataset of this list, and the list still has it.
+   * Elasticsearch reads each dataset again, so it gets the committed state. While the writes are
+   * on, the transaction locks the datasets before the read, so a write that takes the locks of
+   * {@link DatasetPublication#lockForWrite} waits.
    */
   public record Externalization(
       DacDatasetExternalizationResponse response, List<Integer> indexIds) {}
