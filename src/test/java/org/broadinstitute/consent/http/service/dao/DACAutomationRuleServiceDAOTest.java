@@ -255,21 +255,11 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
   @Test
   void aToggleLeavesTheRowOfADatasetThatNamesTheDacOnlyInAProperty() {
     Integer named = insertDataset(null);
-    Integer keyId = datasetDAO.getDictionaryTerms().getFirst().getKeyId();
-    jdbi.useHandle(
-        handle ->
-            handle
-                .createUpdate(
-                    """
-                    INSERT INTO dataset_property
-                        (dataset_id, property_key, schema_property, property_value, property_type,
-                         create_date)
-                    VALUES (:datasetId, :keyId, 'dataAccessCommitteeId', :dacId, 'number', now())
-                    """)
-                .bind("datasetId", named)
-                .bind("keyId", keyId)
-                .bind("dacId", dacId.toString())
-                .execute());
+    nameTheDac(named, dacId.toString());
+    // A number with a leading zero names the same DAC: a writer share-locks the DAC of the number.
+    Integer padded = insertDataset(null);
+    nameTheDac(padded, "00" + dacId);
+    publish(padded);
     publish(named);
     String before = rowUpdateDate(named);
 
@@ -277,7 +267,7 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
 
     assertEquals(before, rowUpdateDate(named));
     assertEquals(new Row(null, "PRE_AUTHORIZED", false), row(named).orElseThrow());
-    assertEquals(List.of(datasetId, named), serviceDAO.findDatasetIdsToIndex(dacId));
+    assertEquals(List.of(datasetId, named, padded), serviceDAO.findDatasetIdsToIndex(dacId));
   }
 
   @Test
@@ -395,6 +385,24 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
     assertEquals(new Row(dacId, "PER_REQUEST", false), row());
   }
 
+  private void nameTheDac(Integer id, String value) {
+    Integer keyId = datasetDAO.getDictionaryTerms().getFirst().getKeyId();
+    jdbi.useHandle(
+        handle ->
+            handle
+                .createUpdate(
+                    """
+                    INSERT INTO dataset_property
+                        (dataset_id, property_key, schema_property, property_value, property_type,
+                         create_date)
+                    VALUES (:datasetId, :keyId, 'dataAccessCommitteeId', :value, 'number', now())
+                    """)
+                .bind("datasetId", id)
+                .bind("keyId", keyId)
+                .bind("value", value)
+                .execute());
+  }
+
   private void awaitALockWait() {
     for (int attempt = 0; attempt < 100; attempt++) {
       int waiting =
@@ -405,6 +413,8 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
                           """
                           SELECT count(*) FROM pg_stat_activity
                           WHERE datname = current_database() AND wait_event_type = 'Lock'
+                            AND query LIKE '%FROM dac%FOR NO KEY UPDATE%'
+                            AND pid <> pg_backend_pid()
                           """)
                       .mapTo(Integer.class)
                       .one());

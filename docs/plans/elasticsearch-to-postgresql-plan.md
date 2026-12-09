@@ -589,8 +589,11 @@ Notes for the map:
 - **Row 13, DT-4525:** `DACAutomationRuleServiceDAO.toggleRule` owns the transaction, on the
   request thread. It locks the `dac` row (`FOR NO KEY UPDATE`), reads the rule under that lock,
   and writes the rule and its audit row. The lock and the read apply always.
-  `auditedDeleteDACRuleSetting` no longer commits. Toggles of one DAC run in sequence, so each
-  row has the rule of the last commit. A toggle of a deleted DAC fails with 404.
+  `auditedDeleteDACRuleSetting` no longer commits. Toggles of one DAC that use this transaction
+  run in sequence, so each one reads the rule of the last commit. A toggle of a deleted DAC
+  fails with 404. `DACAutomationRuleService.toggleRule` calls this transaction, so the sequence
+  applies to the API. The removal of a chairperson deletes rules with no DAC lock (question 16
+  in section 11), so the sequence does not include it.
 - **Row 13 is not the refresh operation.** A full build of each document was too slow: 4 seconds
   for 500 published datasets and 12 to 16 seconds for 2000, in a local test with small
   documents, with the DAC locked. While `searchRows.writes` is on, the toggle uses

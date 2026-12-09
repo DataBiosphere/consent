@@ -78,7 +78,7 @@ public interface DatasetSearchDocumentDAO {
   /**
    * The datasets of the DAC, in id order: each with that {@code dac_id} and each that names it in a
    * {@code dataAccessCommitteeId} property. These are the datasets {@link #findDacIds} maps to the
-   * DAC.
+   * DAC: the property is a number as text, and both queries compare it as a number.
    */
   @SqlQuery(
       """
@@ -90,7 +90,10 @@ public interface DatasetSearchDocumentDAO {
              FROM dataset_property dp
              WHERE dp.dataset_id = d.dataset_id
                AND dp.schema_property = 'dataAccessCommitteeId'
-               AND dp.property_value = CAST(:dacId AS text))
+               AND CASE
+                     WHEN dp.property_value ~ '^[0-9]{1,9}$'
+                     THEN CAST(dp.property_value AS int)
+                   END = :dacId)
       ORDER BY d.dataset_id
       """)
   List<Integer> findDatasetIdsOfDac(@Bind("dacId") int dacId);
@@ -107,7 +110,10 @@ public interface DatasetSearchDocumentDAO {
              FROM dataset_property dp
              WHERE dp.dataset_id = d.dataset_id
                AND dp.schema_property = 'dataAccessCommitteeId'
-               AND dp.property_value = CAST(:dacId AS text)))
+               AND CASE
+                     WHEN dp.property_value ~ '^[0-9]{1,9}$'
+                     THEN CAST(dp.property_value AS int)
+                   END = :dacId))
       ORDER BY d.dataset_id
       """)
   List<Integer> findPublishedDatasetIdsOfDac(@Bind("dacId") int dacId);
