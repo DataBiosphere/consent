@@ -86,7 +86,7 @@ public class DatasetServiceDAO implements ConsentLogger {
     } catch (JdbiException e) {
       if (isLockTimeout(e)) {
         throw new ConsentConflictException(
-            "Study %d is locked by another write; retry it".formatted(studyId));
+            "Study %d is held or changed by another write; retry it".formatted(studyId));
       }
       throw e;
     }
