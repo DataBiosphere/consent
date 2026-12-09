@@ -1,10 +1,16 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,10 +28,13 @@ import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.UserRole;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.builder.DatasetRegistrationSchemaV1Builder;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
+import org.broadinstitute.consent.http.service.dao.StudyAssetRecordSync;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.statement.PreparedBatch;
@@ -36,9 +45,9 @@ import org.jdbi.v3.core.statement.PreparedBatch;
  * SearchCorpus#aliasesWithDocument()} instead.
  *
  * <p>This loader writes the users, their roles, one institution, the DACs, the studies with their
- * custodian emails, and the datasets with their access management property and publication dates.
- * Each dataset date that the search reads is a fixed value, so two loads give equal dataset rows
- * apart from the ids.
+ * custodian emails and asset lists, and the datasets with their access management property and
+ * publication dates. Each dataset date that the search reads is a fixed value, so two loads give
+ * equal dataset rows apart from the ids.
  */
 public final class SearchCorpusLoader {
 
@@ -64,11 +73,27 @@ public final class SearchCorpusLoader {
 
   private static final Set<UserRoles> DAC_ROLES = Set.of(UserRoles.CHAIRPERSON, UserRoles.MEMBER);
 
-  /** The database ids of a loaded corpus, by corpus key and by dataset alias. */
+  /**
+   * The entry field into which StudyAssetRecordSync writes the row id, for each kind with a table.
+   */
+  static final Map<AssetKind, String> ROW_ID_FIELDS =
+      Map.of(
+          AssetKind.MODELS, "modelId",
+          AssetKind.WORKSPACES, "workspaceId",
+          AssetKind.BIOSPECIMENS, "biospecimenId");
+
+  /**
+   * The database ids of a loaded corpus, by corpus key and by dataset alias.
+   *
+   * @param assetRowIds the row id of each asset of a kind with a table ({@link AssetKind#table()}),
+   *     by asset key. An asset of another kind has no row: the planned assets view of the typed
+   *     search (docs/plans/typed-search-contract.md) keys it by position.
+   */
   public record LoadedCorpus(
       Map<String, Integer> userIds,
       Map<String, Integer> dacIds,
       Map<String, Integer> studyIds,
+      Map<String, Integer> assetRowIds,
       Map<Integer, Integer> datasetIds,
       Integer institutionId) {}
 
@@ -79,9 +104,9 @@ public final class SearchCorpusLoader {
    *
    * @param handle a handle with no open transaction: Jdbi would join one, and a failed load could
    *     then not roll back its own rows
-   * @throws IllegalArgumentException on an unknown or duplicate key or dataset alias, on a user
-   *     whose Chairperson or Member role does not match the DACs that name the user, or without an
-   *     admin user
+   * @throws IllegalArgumentException on an unknown or duplicate key or dataset alias, on an asset
+   *     entry that is not a JSON object, on a user whose Chairperson or Member role does not match
+   *     the DACs that name the user, or without an admin user
    * @throws IllegalStateException if the handle has an open transaction
    */
   public static LoadedCorpus load(Handle handle, SearchCorpus corpus) {
@@ -201,6 +226,7 @@ public final class SearchCorpusLoader {
       }
     }
 
+    Map<String, Integer> assetRowIds = insertAssets(handle, corpus, studyIds);
     Map<Integer, Integer> datasetIds = insertDatasets(handle, corpus, userIds, dacIds, studyIds);
 
     // insertDatasetProperties writes create_date as NOW(): the one date that differs per load.
@@ -226,8 +252,84 @@ public final class SearchCorpusLoader {
         Map.copyOf(userIds),
         Map.copyOf(dacIds),
         Map.copyOf(studyIds),
+        Map.copyOf(assetRowIds),
         Map.copyOf(datasetIds),
         institutionId);
+  }
+
+  /**
+   * Stores the asset lists as registration does: each list of a study as one JSON property, its
+   * entries in corpus order, since the planned assets view of the typed search
+   * (docs/plans/typed-search-contract.md) keys an entry of a kind without a table by its position.
+   * Then StudyAssetRecordSync.syncStudy, the re-sync of stored lists, writes the rows of the kinds
+   * with a table and the id of each row into its entry. Registration runs syncRegistration, which
+   * also checks workspace access against live rows; a new study has none.
+   */
+  private static Map<String, Integer> insertAssets(
+      Handle handle, SearchCorpus corpus, Map<String, Integer> studyIds) {
+    Map<String, Map<AssetKind, List<AssetRow>>> lists = new LinkedHashMap<>();
+    Set<String> keys = new HashSet<>();
+    for (AssetRow asset : corpus.assets()) {
+      if (!keys.add(asset.key())) {
+        throw new IllegalArgumentException("Duplicate asset key: " + asset.key());
+      }
+      require(studyIds, asset.studyKey(), "study");
+      if (!isJsonObject(asset.entry())) {
+        throw new IllegalArgumentException("Asset %s is not a JSON object".formatted(asset.key()));
+      }
+      lists
+          .computeIfAbsent(asset.studyKey(), k -> new EnumMap<>(AssetKind.class))
+          .computeIfAbsent(asset.kind(), k -> new ArrayList<>())
+          .add(asset);
+    }
+    StudyDAO studyDAO = handle.attach(StudyDAO.class);
+    StudyAssetRecordSync sync = new StudyAssetRecordSync();
+    Map<String, Integer> rowIds = new HashMap<>();
+    lists.forEach(
+        (studyKey, byKind) -> {
+          Integer studyId = studyIds.get(studyKey);
+          byKind.forEach(
+              (kind, assets) -> {
+                JsonArray entries = new JsonArray();
+                assets.forEach(a -> entries.add(JsonParser.parseString(a.entry())));
+                studyDAO.insertStudyProperty(
+                    studyId, kind.propertyKey(), PropertyType.Json.toString(), entries.toString());
+              });
+          sync.syncStudy(handle, studyId);
+          byKind.forEach(
+              (kind, assets) -> {
+                String field = ROW_ID_FIELDS.get(kind);
+                if (field != null) {
+                  JsonArray stored = storedList(handle, studyId, kind);
+                  for (int i = 0; i < assets.size(); i++) {
+                    rowIds.put(
+                        assets.get(i).key(), stored.get(i).getAsJsonObject().get(field).getAsInt());
+                  }
+                }
+              });
+        });
+    return rowIds;
+  }
+
+  private static boolean isJsonObject(String text) {
+    try {
+      return JsonParser.parseString(text).isJsonObject();
+    } catch (JsonParseException e) {
+      return false;
+    }
+  }
+
+  /** The list of one kind that a study stores, with the row ids that the sync wrote into it. */
+  static JsonArray storedList(Handle handle, Integer studyId, AssetKind kind) {
+    return JsonParser.parseString(
+            handle
+                .createQuery(
+                    "SELECT value FROM study_property WHERE study_id = :studyId AND key = :key")
+                .bind("studyId", studyId)
+                .bind("key", kind.propertyKey())
+                .mapTo(String.class)
+                .one())
+        .getAsJsonArray();
   }
 
   /**
