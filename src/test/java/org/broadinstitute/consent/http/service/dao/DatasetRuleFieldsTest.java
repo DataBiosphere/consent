@@ -249,11 +249,12 @@ class DatasetRuleFieldsTest extends DAOTestHelper {
             new Change(DACAutomationRuleType.HMB_V1, true),
             new Change(DACAutomationRuleType.GRU_DSV1, true),
             new Change(DACAutomationRuleType.HMB_DSV1, true),
+            // Each V1 rule goes off before its DSV1 rule, so each DSV1 rule is on alone.
             new Change(DACAutomationRuleType.GRU_V1, false),
+            new Change(DACAutomationRuleType.HMB_V1, false),
             new Change(DACAutomationRuleType.GRU_DSV1, false),
-            new Change(DACAutomationRuleType.HMB_DSV1, false),
             new Change(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL, false),
-            new Change(DACAutomationRuleType.HMB_V1, false));
+            new Change(DACAutomationRuleType.HMB_DSV1, false));
     for (Change change : changes) {
       setRule(change.type(), change.enabled());
       assertEquals(ids, updateRuleFields());
