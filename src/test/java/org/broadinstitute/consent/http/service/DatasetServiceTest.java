@@ -1360,38 +1360,6 @@ class DatasetServiceTest extends AbstractTestHelper {
   }
 
   @Test
-  void testUpdateStudyCustodiansExisting() {
-    User user = new User();
-    user.setEmail("test@gmail.com");
-    Study study = new Study();
-    study.setStudyId(randomInt(100, 10000));
-    StudyProperty prop = new StudyProperty();
-    prop.setValue("[test@gmail.com]");
-    prop.setStudyId(study.getStudyId());
-    prop.setType(PropertyType.Json);
-    prop.setKey(dataCustodianEmail);
-    study.addProperties(prop);
-    when(studyDAO.findStudyById(any())).thenReturn(study);
-
-    datasetService.updateStudyCustodians(user, study.getStudyId(), "[new-user@test.com]");
-    verify(studyDAO, times(1)).updateStudyProperty(any(), any(), any(), any());
-    verify(studyDAO, never()).insertStudyProperty(any(), any(), any(), any());
-  }
-
-  @Test
-  void testUpdateStudyCustodiansNew() {
-    User user = new User();
-    user.setEmail("test@gmail.com");
-    Study study = new Study();
-    study.setStudyId(randomInt(100, 10000));
-    when(studyDAO.findStudyById(any())).thenReturn(study);
-
-    datasetService.updateStudyCustodians(user, study.getStudyId(), "[new-user@test.com]");
-    verify(studyDAO, never()).updateStudyProperty(any(), any(), any(), any());
-    verify(studyDAO, times(1)).insertStudyProperty(any(), any(), any(), any());
-  }
-
-  @Test
   void testEnforceDAARestrictions() {
     final User user =
         new User(1, "test@domain.com", "Test User", new Date(), List.of(UserRoles.Researcher()));
@@ -2039,6 +2007,38 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetServiceDAO.patchStudy(study, user, patch)).thenReturn(study);
     when(studyDAO.findStudyById(study.getStudyId())).thenReturn(study);
     assertDoesNotThrow(() -> datasetService.patchStudy(study.getStudyId(), user, patch));
+  }
+
+  @Test
+  void testUpdateStudyCustodiansWritesInOneTransactionThenSyncsTheIndex() {
+    Study study = new Study();
+    study.setStudyId(1);
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(2);
+    User user = new User();
+    user.setEmail("admin@example.com");
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.updateStudyCustodians(1, "[\"custodian@example.com\"]"))
+        .thenReturn(Set.of(2));
+    when(datasetDAO.findDatasetsByIdList(Set.of(2))).thenReturn(List.of(dataset));
+
+    datasetService.updateStudyCustodians(user, 1, "[\"custodian@example.com\"]");
+
+    InOrder order = inOrder(datasetServiceDAO, elasticSearchService);
+    order.verify(datasetServiceDAO).updateStudyCustodians(1, "[\"custodian@example.com\"]");
+    order.verify(elasticSearchService).synchronizeDatasetInESIndex(dataset, false);
+    verify(studyDAO, never()).updateStudyProperty(any(), any(), any(), any());
+    verify(studyDAO, never()).insertStudyProperty(any(), any(), any(), any());
+  }
+
+  @Test
+  void testUpdateStudyCustodiansNotFound() {
+    User user = new User();
+    when(studyDAO.findStudyById(1)).thenReturn(null);
+
+    assertThrows(
+        NotFoundException.class, () -> datasetService.updateStudyCustodians(user, 1, "[]"));
+    verifyNoInteractions(datasetServiceDAO);
   }
 
   // ==================== convertDatasetToStudy ====================

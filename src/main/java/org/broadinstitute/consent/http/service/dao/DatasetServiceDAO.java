@@ -563,6 +563,33 @@ public class DatasetServiceDAO implements ConsentLogger {
   }
 
   /**
+   * Writes the data custodian emails of a study in one transaction, with the refresh of its
+   * datasets' search rows while those writes are on.
+   *
+   * @return the ids of the study's datasets, read under the study lock
+   */
+  public Set<Integer> updateStudyCustodians(Integer studyId, String custodians) {
+    return jdbi.inTransaction(
+        handle -> {
+          List<Integer> datasetIds = lockStudyForWrite(handle, studyId);
+          StudyDAO studyDAOLocal = handle.attach(StudyDAO.class);
+          Study study = studyDAOLocal.findStudyById(studyId);
+          if (study == null) {
+            throw new NotFoundException("Study not found");
+          }
+          String type = PropertyType.Json.toString();
+          if (study.getProperties().stream()
+              .anyMatch(p -> p.getKey().equals(DATA_CUSTODIAN_EMAIL))) {
+            studyDAOLocal.updateStudyProperty(studyId, DATA_CUSTODIAN_EMAIL, type, custodians);
+          } else {
+            studyDAOLocal.insertStudyProperty(studyId, DATA_CUSTODIAN_EMAIL, type, custodians);
+          }
+          refreshSearchRows(handle, datasetIds);
+          return study.getDatasetIds();
+        });
+  }
+
+  /**
    * Drops the legacy numeric `piInstitution` study property once a patch has set the column.
    *
    * <p>study.pi_institution_id is authoritative, but registration also recorded the institution as

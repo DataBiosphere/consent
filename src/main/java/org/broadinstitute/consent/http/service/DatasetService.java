@@ -1067,16 +1067,8 @@ public class DatasetService implements ConsentLogger {
     if (study == null) {
       throw new NotFoundException("Study not found");
     }
-    boolean propPresent =
-        study.getProperties().stream().anyMatch(prop -> prop.getKey().equals(dataCustodianEmail));
-    if (propPresent) {
-      studyDAO.updateStudyProperty(
-          studyId, dataCustodianEmail, PropertyType.Json.toString(), custodians);
-    } else {
-      studyDAO.insertStudyProperty(
-          studyId, dataCustodianEmail, PropertyType.Json.toString(), custodians);
-    }
-    List<Dataset> datasets = datasetDAO.findDatasetsByIdList(study.getDatasetIds());
+    Set<Integer> datasetIds = datasetServiceDAO.updateStudyCustodians(studyId, custodians);
+    List<Dataset> datasets = datasetDAO.findDatasetsByIdList(datasetIds);
     datasets.forEach(dataset -> elasticSearchService.synchronizeDatasetInESIndex(dataset, false));
     return studyDAO.findStudyById(studyId);
   }
