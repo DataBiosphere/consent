@@ -745,6 +745,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     datasetService.approveDataset(dataset, user, true);
 
     verify(elasticSearchService, never()).indexDatasets(any());
+    verify(dacDAO, never()).findById(any());
     verify(emailService, never()).sendMessage(any(), any());
   }
 
