@@ -474,4 +474,14 @@ class StudySearchRowWritesTest extends DAOTestHelper {
         studyDAO.findStudyById(studyId).getProperties().stream()
             .noneMatch(p -> p.getKey().equals("dataCustodianEmail")));
   }
+
+  @Test
+  void aStudyDeleteDeletesTheRowsOfItsDatasets() {
+    publish(datasetId);
+    Study study = studyDAO.findStudyById(studyId);
+
+    serviceDAO.deleteStudy(study, datasetDAO.findDatasetsByIdList(List.of(datasetId)), user);
+
+    assertNull(document(datasetId));
+  }
 }
