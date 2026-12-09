@@ -231,7 +231,7 @@ class DacSearchRowWritesTest extends DAOTestHelper {
    * list again and fails. ({@code lockForWrite} finds a dataset that leaves the DAC.)
    */
   @Test
-  void aConversionFailsWhenADatasetJoinsTheDacBeforeItsLocks() throws Exception {
+  void aConversionFailsWhenADatasetJoinsTheDacBeforeItsLocks() {
     publish(datasetId);
     Integer joiner = insertControlledDataset();
     executeSql("UPDATE dataset SET dac_id = NULL WHERE dataset_id = " + joiner);
