@@ -29,7 +29,7 @@
       "es": "submissions-datasets",
       "typed": {"view": "datasets", "scope": {"ownedByMe": true}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
     },
     {
       "id": "studies-sort-custodian-email",
@@ -75,7 +75,7 @@
       "es": "submissions-chair-datasets",
       "typed": {"view": "datasets", "scope": {"ownedByMe": true}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
     }
   ]
 }

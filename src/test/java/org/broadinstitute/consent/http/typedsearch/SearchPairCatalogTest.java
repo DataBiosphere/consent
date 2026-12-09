@@ -352,6 +352,39 @@ class SearchPairCatalogTest {
     assertEquals(List.of(), errors, pair.toString());
   }
 
+  /** Each user id, email, institution, and DAC that the ES body names is one of the user. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("pairs")
+  void requestNamesOnlyTheUser(SearchPairs.Pair pair) {
+    assertNotNull(pair.request(), pair.toString());
+    JsonNode body = pair.request().path("body");
+    JsonNode user = pair.node().path("user");
+    Set<String> userId = user.has("userId") ? Set.of(user.get("userId").asText()) : Set.of();
+    Map<String, Set<String>> own =
+        Map.of(
+            "createUserId",
+            userId,
+            "study.dataSubmitterId",
+            userId,
+            "study.dataCustodianEmail",
+            user.has("email") ? Set.of(user.get("email").asText()) : Set.of(),
+            "submitter.institution.id",
+            user.has("institutionId") ? Set.of(user.get("institutionId").asText()) : Set.of());
+    List<String> errors = new ArrayList<>();
+    own.forEach(
+        (field, values) -> {
+          if (!values.containsAll(SearchPairs.clauseValues(body, field))) {
+            errors.add("the ES body names a " + field + " that is not of the user");
+          }
+        });
+    boolean admin = TypedSearchFixtures.roles(pair.node()).contains(UserRoles.ADMIN.name());
+    if (!admin
+        && !strings(user.path("dacIds")).containsAll(SearchPairs.clauseValues(body, "dacId"))) {
+      errors.add("the ES body names a DAC that is not a DAC of the user");
+    }
+    assertEquals(List.of(), errors, pair.toString());
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("typedPairs")
   void typedSearchIsTheSearchBoxOfTheRequest(SearchPairs.Pair pair) {
