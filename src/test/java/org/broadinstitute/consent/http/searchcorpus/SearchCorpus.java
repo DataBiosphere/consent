@@ -266,11 +266,14 @@ public record SearchCorpus(
    * @param canceled true for {@code data.status} {@code Canceled}. A researcher cannot cancel a DAR
    *     with elections (DarCollectionService.cancelDarCollectionAsResearcher), so it has none.
    * @param approved null for a DAR without elections. Otherwise each dataset of the DAR has one
-   *     DataAccess election with status {@code Closed} and one FINAL vote with this value, as
-   *     VoteServiceDAO.updateVotesWithValue leaves them. Only a chair has a FINAL vote
-   *     (VoteService.createVotesForUser), so the voter is a chair of the dataset's DAC. The loader
-   *     dates the election and vote after the submission (DarCollectionService.hasCurrentElection)
-   *     and before any closeout of the collection, since VoteService rejects a later vote.
+   *     DataAccess election with status {@code Closed} and the votes that the app opens
+   *     (DarCollectionServiceDAO.createElectionsForDarByUser, DarCollectionService
+   *     .createVotesForAllUsers): a DAC vote for each chair and member of the dataset's DAC, and a
+   *     CHAIRPERSON, a FINAL and an AGREEMENT vote for each chair. As
+   *     VoteServiceDAO.updateVotesWithValue leaves them, the FINAL vote of one chair carries this
+   *     value, so the dataset's DAC needs a chair. The loader dates the election and its votes
+   *     after the submission (DarCollectionService.hasCurrentElection) and before any closeout of
+   *     the collection, since VoteService rejects a later vote.
    * @param signingOfficialKey for a closeout only: the signing official of {@code
    *     data.closeoutSupplement}, at the institution of the researcher
    *     (DataAccessRequestService.validateCloseoutSigningOfficial). The supplement also needs
