@@ -573,12 +573,12 @@ class StudySearchRowWritesTest extends DAOTestHelper {
   @Test
   void onlyALockTimeoutOrADeadlockIsALockFailure() {
     assertTrue(
-        DatasetServiceDAO.isLockTimeout(new RuntimeException(new SQLException("x", "55P03"))));
+        DatasetServiceDAO.isLockFailure(new RuntimeException(new SQLException("x", "55P03"))));
     assertTrue(
-        DatasetServiceDAO.isLockTimeout(new RuntimeException(new SQLException("x", "40P01"))));
+        DatasetServiceDAO.isLockFailure(new RuntimeException(new SQLException("x", "40P01"))));
     assertFalse(
-        DatasetServiceDAO.isLockTimeout(new RuntimeException(new SQLException("x", "23505"))));
-    assertFalse(DatasetServiceDAO.isLockTimeout(new RuntimeException(new SQLException("x"))));
+        DatasetServiceDAO.isLockFailure(new RuntimeException(new SQLException("x", "23505"))));
+    assertFalse(DatasetServiceDAO.isLockFailure(new RuntimeException(new SQLException("x"))));
   }
 
   @Test

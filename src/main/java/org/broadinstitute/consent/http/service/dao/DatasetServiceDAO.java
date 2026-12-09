@@ -84,7 +84,7 @@ public class DatasetServiceDAO implements ConsentLogger {
             refreshSearchRows(handle, datasetIds);
           });
     } catch (JdbiException e) {
-      if (isLockTimeout(e)) {
+      if (isLockFailure(e)) {
         throw new ConsentConflictException(
             "Study %d is held or changed by another write; retry it".formatted(studyId));
       }
@@ -92,7 +92,7 @@ public class DatasetServiceDAO implements ConsentLogger {
     }
   }
 
-  static boolean isLockTimeout(Throwable e) {
+  static boolean isLockFailure(Throwable e) {
     for (Throwable cause = e; cause != null; cause = cause.getCause()) {
       if (cause instanceof SQLException sql
           && sql.getSQLState() != null
