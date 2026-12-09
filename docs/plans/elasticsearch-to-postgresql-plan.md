@@ -586,6 +586,11 @@ Notes for the map:
 - **Row 6** refreshes only the converted dataset today. If the conversion changes a study that
   exists, the documents of the other datasets of that study become stale. The new transaction
   must refresh each dataset of the study.
+- **Row 13, DT-4525:** `DACAutomationRuleServiceDAO.toggleRule` owns the transaction, on the
+  request thread. It locks the `dac` row (`FOR NO KEY UPDATE`), reads the rule under that lock,
+  and writes the rule and its audit row. The lock and the read apply always.
+  `auditedDeleteDACRuleSetting` no longer commits. Toggles of one DAC run in sequence, so each
+  row has the rule of the last commit. A toggle of a deleted DAC fails with 404.
 - **Row 4** runs with a lock timeout of 5 seconds (`SYNC_LOCK_TIMEOUT`). A refresh in that
   transaction gets the same timeout on its dataset locks, and a timeout gives a 409 response.
 - **Row 13** writes one row for each published dataset of the DAC before the commit. Section 4.1 tells the
