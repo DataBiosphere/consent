@@ -357,7 +357,7 @@ class DatasetPublicationTest extends DAOTestHelper {
       write =
           CompletableFuture.runAsync(
               () -> jdbi.useTransaction(h -> DatasetPublication.lockForWrite(h, ids)));
-      awaitAWaitingLock();
+      awaitABlockedSession(mover);
       mover.commit();
     }
 
@@ -375,14 +375,21 @@ class DatasetPublicationTest extends DAOTestHelper {
     verifyNoInteractions(handle);
   }
 
-  private void awaitAWaitingLock() {
+  private void awaitABlockedSession(Handle blocker) {
+    int blockerPid = blocker.createQuery("SELECT pg_backend_pid()").mapTo(Integer.class).one();
     Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
     while (Instant.now().isBefore(deadline)) {
       boolean waiting =
           jdbi.withHandle(
               h ->
                   h.createQuery(
-                          "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) FROM pg_sleep(0.02)")
+                          """
+                          SELECT EXISTS (
+                              SELECT 1 FROM pg_stat_activity
+                              WHERE :pid = ANY(pg_blocking_pids(pid)))
+                          FROM pg_sleep(0.02)
+                          """)
+                      .bind("pid", blockerPid)
                       .mapTo(Boolean.class)
                       .one());
       if (waiting) {
