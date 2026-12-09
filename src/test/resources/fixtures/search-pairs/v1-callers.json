@@ -5,11 +5,6 @@
       "source": "pages/DACDatasets.tsx",
       "body": {"from": 0, "size": 10000, "query": {"terms": {"dacId": [3, 8]}}}
     },
-    "v1-dac-datasets-8": {
-      "endpoint": "v1",
-      "source": "pages/DACDatasets.tsx",
-      "body": {"from": 0, "size": 10000, "query": {"terms": {"dacId": [8]}}}
-    },
     "v1-manage-dac-3": {
       "endpoint": "v1",
       "source": "pages/manage_dac/dacDatasetGrid.tsx fetchIndexedDataUse",
@@ -46,11 +41,11 @@
       "compare": ["ids"]
     },
     {
-      "id": "dac-datasets-member",
+      "id": "dac-datasets-chair-and-member",
       "caller": "DAC Datasets",
-      "user": {"roles": ["MEMBER"], "userId": 41, "dacIds": [8]},
-      "es": "v1-dac-datasets-8",
-      "typed": {"view": "datasets", "scope": {"dacIds": [8]}, "page": {"offset": 0, "limit": 10000}},
+      "user": {"roles": ["CHAIRPERSON", "MEMBER"], "chairDacIds": [3], "userId": 33, "dacIds": [3, 8]},
+      "es": "v1-dac-datasets-3-8",
+      "typed": {"view": "datasets", "scope": {"dacIds": [3, 8]}, "projection": "dacTable", "sort": {"key": "datasetIdentifier", "order": "asc"}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids"]
     },
     {
