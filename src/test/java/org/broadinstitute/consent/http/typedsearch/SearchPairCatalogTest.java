@@ -24,6 +24,7 @@ import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -227,13 +228,32 @@ class SearchPairCatalogTest {
       errors.add("design document has no Status line: " + source[0]);
       return;
     }
-    String expected = "decided".equals(status.group(1)) ? "decided" : "proposed";
-    if (!expected.equals(change.path("status").asText())) {
+    String expected = changeStatus(status.group(1));
+    if (expected == null) {
+      errors.add("design document status is neither decided nor proposal: " + source[0]);
+    } else if (!expected.equals(change.path("status").asText())) {
       errors.add("change status must be " + expected + " for " + source[0]);
     }
     if (source.length != 2 || !anchors(document).contains(source[1])) {
       errors.add("change source names no section: " + change.path("source").asText());
     }
+  }
+
+  /** The change status for a design document's status, or null for any other document status. */
+  private static String changeStatus(String documentStatus) {
+    return switch (documentStatus) {
+      case "decided" -> "decided";
+      case "proposal" -> "proposed";
+      default -> null;
+    };
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {"decided,decided", "proposal,proposed", "superseded,", "rejected,"},
+      nullValues = "")
+  void aChangeStatusFollowsTheDocumentStatus(String documentStatus, String changeStatus) {
+    assertEquals(changeStatus, changeStatus(documentStatus));
   }
 
   private static Set<String> anchors(String document) {
