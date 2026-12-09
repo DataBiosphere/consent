@@ -591,6 +591,7 @@ Notes for the map:
   and writes the rule and its audit row. The lock and the read apply always.
   `auditedDeleteDACRuleSetting` no longer commits. Toggles of one DAC run in sequence, so each
   row has the rule of the last commit. A toggle of a deleted DAC fails with 404.
+  The send to Elasticsearch stays on the executor queue, after the commit.
 - **Row 4** runs with a lock timeout of 5 seconds (`SYNC_LOCK_TIMEOUT`). A refresh in that
   transaction gets the same timeout on its dataset locks, and a timeout gives a 409 response.
 - **Row 13** writes one row for each published dataset of the DAC before the commit. Section 4.1 tells the
