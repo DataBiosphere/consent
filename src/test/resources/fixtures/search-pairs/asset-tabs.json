@@ -52,11 +52,21 @@
       "caller": "Asset tabs",
       "user": {"roles": ["RESEARCHER"]},
       "es": "counts-library-assets",
-      "eachSort": ["name", "studyName", "duosIdentifier", "format", "license", "maintainerName", "accessManagement"],
+      "eachSort": ["name", "studyName", "duosIdentifier", "format", "license", "accessManagement"],
       "browser": {"assetType": "models", "page": {"page": 0, "pageSize": 10000}},
       "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
       "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "accessManagement sorts by the stored value; the browser sorts by its label", "status": "proposed"}]
+    },
+    {
+      "id": "models-sort-maintainerName",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "models", "sort": {"field": "maintainer", "order": "asc"}, "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "sort": {"key": "maintainerName", "order": "asc"}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
     },
     {
       "id": "workspaces-sort",
