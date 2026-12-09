@@ -10,10 +10,14 @@ import java.util.List;
 import java.util.UUID;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
+import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetInsert;
+import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetUpdate;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.StudyInsert;
+import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.StudyUpdate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -141,6 +145,34 @@ class StudySearchRowWritesTest extends DAOTestHelper {
         studyInsert("registered " + UUID.randomUUID()), List.of(datasetInsert(datasetName)));
   }
 
+  private DatasetServiceDAO.StudyUpdateResult updateStudy(
+      DatasetServiceDAO dao, String name, List<DatasetInsert> inserts) {
+    return updateStudy(dao, name, List.of(), inserts);
+  }
+
+  private DatasetServiceDAO.StudyUpdateResult updateStudy(
+      DatasetServiceDAO dao,
+      String name,
+      List<DatasetUpdate> updates,
+      List<DatasetInsert> inserts) {
+    Study study = studyDAO.findStudyById(studyId);
+    return dao.updateStudy(
+        new StudyUpdate(
+            name,
+            studyId,
+            study.getDescription(),
+            study.getDataTypes(),
+            study.getPiName(),
+            null,
+            null,
+            study.getPublicVisibility(),
+            user.getUserId(),
+            List.of(),
+            List.of()),
+        updates,
+        inserts);
+  }
+
   @Test
   void aRegistrationPublishesItsDatasets() throws Exception {
     Integer registered = register(serviceDAO, "registered dataset").getFirst();
@@ -173,5 +205,116 @@ class StudySearchRowWritesTest extends DAOTestHelper {
     failingRowWrites(() -> register(serviceDAO, name));
 
     assertNull(datasetDAO.getDatasetByName(name));
+  }
+
+  @Test
+  void aStudyUpdateRefreshesThePublishedRowsAndPublishesTheAddedDataset() {
+    publish(datasetId);
+    Integer unpublished = insertDataset();
+
+    List<Integer> added =
+        updateStudy(serviceDAO, "updated study", List.of(datasetInsert("added dataset")))
+            .insertedDatasetIds();
+
+    assertTrue(document(datasetId).contains("updated study"));
+    assertNull(document(unpublished));
+    assertFalse(published(unpublished));
+    assertTrue(document(added.getFirst()).contains("updated study"));
+    assertEquals(List.of("INDEXED"), indexAudits(added.getFirst()));
+  }
+
+  @Test
+  void aStudyUpdateDoesNotPublishARemovedDatasetAgain() {
+    publish(datasetId);
+    remove(datasetId);
+
+    updateStudy(serviceDAO, "updated study", List.of());
+
+    assertNull(document(datasetId));
+    assertFalse(published(datasetId));
+  }
+
+  @Test
+  void aStudyUpdateWritesNoRowWhileTheWritesAreOff() {
+    publish(datasetId);
+
+    updateStudy(new DatasetServiceDAO(jdbi), "updated study", List.of());
+
+    assertFalse(document(datasetId).contains("updated study"));
+  }
+
+  @Test
+  void aFailedRowWriteRollsBackAStudyUpdate() {
+    publish(datasetId);
+    String document = document(datasetId);
+    String name = studyDAO.findStudyById(studyId).getName();
+
+    String datasetName = datasetDAO.findDatasetById(datasetId).getName();
+    List<DatasetUpdate> updates = List.of(datasetUpdate("updated dataset"));
+
+    failingRowWrites(() -> updateStudy(serviceDAO, "updated study", updates, List.of()));
+
+    assertEquals(name, studyDAO.findStudyById(studyId).getName());
+    assertEquals(datasetName, datasetDAO.findDatasetById(datasetId).getName());
+    assertEquals(document, document(datasetId));
+  }
+
+  @Test
+  void aStudyUpdateRefreshesTheRowOfADatasetItUpdates() {
+    publish(datasetId);
+
+    updateStudy(serviceDAO, "updated study", List.of(datasetUpdate("updated dataset")), List.of());
+
+    assertTrue(document(datasetId).contains("updated dataset"));
+  }
+
+  @Test
+  void aStudyUpdateFailsWhenTheDacOfADatasetItUpdatesChanged() {
+    Integer newDacId =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    datasetDAO.updateDatasetDacId(datasetId, newDacId);
+    List<DatasetUpdate> updates = List.of(datasetUpdate("updated dataset"));
+
+    assertThrows(
+        ConsentConflictException.class,
+        () -> updateStudy(serviceDAO, "updated study", updates, List.of()));
+    assertEquals(newDacId, datasetDAO.findDatasetById(datasetId).getDacId());
+  }
+
+  @Test
+  void aStudyUpdateChecksTheDacWhileTheWritesAreOff() {
+    Integer newDacId =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    datasetDAO.updateDatasetDacId(datasetId, newDacId);
+    DatasetServiceDAO writesOff = new DatasetServiceDAO(jdbi);
+    List<DatasetUpdate> updates = List.of(datasetUpdate("updated dataset"));
+
+    assertThrows(
+        ConsentConflictException.class,
+        () -> updateStudy(writesOff, "updated study", updates, List.of()));
+  }
+
+  @Test
+  void aStudyUpdateFailsWhenADatasetItUpdatesLeftTheStudy() {
+    Integer otherStudyId =
+        studyDAO.insertStudy(
+            "study " + UUID.randomUUID(),
+            "description",
+            "pi",
+            null,
+            List.of("Genomic"),
+            true,
+            user.getUserId(),
+            UUID.randomUUID());
+    datasetDAO.updateStudyId(datasetId, otherStudyId);
+    List<DatasetUpdate> updates = List.of(datasetUpdate("updated dataset"));
+
+    assertThrows(
+        ConsentConflictException.class,
+        () -> updateStudy(serviceDAO, "updated study", updates, List.of()));
+  }
+
+  private DatasetUpdate datasetUpdate(String name) {
+    return new DatasetUpdate(datasetId, name, user.getUserId(), dacId, List.of(), List.of());
   }
 }

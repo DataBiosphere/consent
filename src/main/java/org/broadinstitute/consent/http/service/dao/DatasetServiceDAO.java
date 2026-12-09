@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.broadinstitute.consent.http.db.AssetCatalogDAO;
 import org.broadinstitute.consent.http.db.DatasetAuthorizationReaderDAO;
@@ -327,10 +328,27 @@ public class DatasetServiceDAO implements ConsentLogger {
     List<Integer> insertedDatasetIds = new ArrayList<>();
     return jdbi.inTransaction(
         handle -> {
+          List<Integer> existingDatasetIds =
+              searchRowWrites
+                  ? DatasetPublication.lockForStudyWrite(
+                      handle,
+                      studyUpdate.studyId(),
+                      Stream.concat(
+                              datasetUpdates.stream().map(DatasetUpdate::dacId),
+                              datasetInserts.stream().map(DatasetInsert::dacId))
+                          .toList())
+                  : List.of();
           executeUpdateStudyReplaceProps(handle, studyUpdate);
           // After the study row update, whose lock serializes concurrent edits of one study.
           assetRecordSync.syncRegistration(handle, studyUpdate.studyId(), studyUpdate.props());
           for (DatasetUpdate datasetUpdate : datasetUpdates) {
+            if (searchRowWrites && !existingDatasetIds.contains(datasetUpdate.datasetId)) {
+              throw new ConsentConflictException("A dataset left the study during the update");
+            }
+            if (!Objects.equals(
+                datasetDAO.lockDatasetDacId(datasetUpdate.datasetId), datasetUpdate.dacId)) {
+              throw new ConsentConflictException("Dataset DAC changed during the update");
+            }
             executeUpdateDatasetWithFiles(
                 handle,
                 datasetUpdate.datasetId,
@@ -353,6 +371,10 @@ public class DatasetServiceDAO implements ConsentLogger {
                     insert.props,
                     insert.files);
             insertedDatasetIds.add(insertedId);
+          }
+          if (searchRowWrites) {
+            DatasetPublication.refresh(handle, existingDatasetIds);
+            DatasetPublication.publish(handle, studyUpdate.userId(), insertedDatasetIds);
           }
           // Read before commit, so a failed read cannot look like a failed write to the caller.
           return new StudyUpdateResult(
