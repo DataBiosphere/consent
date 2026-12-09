@@ -389,7 +389,8 @@ public record StudyPatch(
                 .fromJson(
                     custodiansProp.get().getValue().toString(),
                     new TypeToken<ArrayList<String>>() {}.getType());
-        return !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
+        return existingCustodians == null
+            || !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
       } catch (JsonSyntaxException _) {
         return true;
       }
