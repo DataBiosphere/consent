@@ -799,8 +799,9 @@ public class DatasetServiceDAO implements ConsentLogger {
   /**
    * Sets the DAC approval and refreshes the search row in one transaction.
    *
-   * @return the ids to send to Elasticsearch: only a published dataset while the search row writes
-   *     are on, so an approval cannot publish a removed dataset there either
+   * @return the ids to send to Elasticsearch: while the search row writes are on, only a dataset
+   *     published at the commit. The send comes after the commit, so a removal in between can still
+   *     reach Elasticsearch.
    */
   public List<Integer> updateDatasetApproval(Integer datasetId, Boolean approval, Integer userId) {
     return jdbi.inTransaction(
