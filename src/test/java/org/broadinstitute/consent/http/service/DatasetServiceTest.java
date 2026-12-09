@@ -2359,6 +2359,34 @@ class DatasetServiceTest extends AbstractTestHelper {
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO, never()).updateDatasetCreateUserId(any(), any());
+    verify(studyDAO).insertStudy(any(), any(), any(), any(), any(), any(), eq(5), any());
+  }
+
+  @Test
+  void testConvertDatasetToStudy_DataSubmitterEmailFoundForAnExistingStudy() {
+    User admin = getAdmin();
+    Dataset dataset = buildDataset(10, 5);
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName("Existing Study");
+    conversion.setDataSubmitterEmail("submitter@test.com");
+    Study existingStudy = new Study();
+    existingStudy.setStudyId(77);
+    User submitter = new User();
+    submitter.setUserId(99);
+
+    when(studyDAO.findStudyByName("Existing Study")).thenReturn(existingStudy);
+    when(studyDAO.findStudyById(77)).thenReturn(existingStudy);
+    when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
+    when(userDAO.findUserByEmail("submitter@test.com")).thenReturn(submitter);
+
+    runsConversionInATransaction();
+    datasetService.convertDatasetToStudy(admin, dataset, conversion);
+
+    verify(datasetDAO).updateDatasetCreateUserId(10, 99);
+    verify(studyDAO)
+        .updateStudy(
+            eq(77), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(5));
+    verify(studyDAO, never()).insertStudy(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
