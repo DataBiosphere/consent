@@ -18,7 +18,7 @@
     "submissions-chair-datasets": {
       "endpoint": "v2",
       "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
-      "body": {"from": 0, "size": 25, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"createUserId": 31}}, {"term": {"study.dataSubmitterId": 31}}], "minimum_should_match": 1}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+      "body": {"from": 0, "size": 25, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"createUserId": 31}}, {"term": {"study.dataSubmitterId": 31}}, {"term": {"study.dataCustodianEmail": "cleo@example.org"}}], "minimum_should_match": 1}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
     }
   },
   "pairs": [
@@ -62,7 +62,7 @@
     {
       "id": "chair-datasets",
       "caller": "Submissions page",
-      "user": {"roles": ["CHAIRPERSON"], "chairDacIds": [3, 8], "userId": 31, "dacIds": [3, 8]},
+      "user": {"roles": ["CHAIRPERSON"], "chairDacIds": [3, 8], "userId": 31, "email": "cleo@example.org", "dacIds": [3, 8]},
       "es": "submissions-chair-datasets",
       "typed": {"view": "datasets", "scope": {"ownedByMe": true}, "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total"],
