@@ -105,8 +105,8 @@ public class DACAutomationRuleService implements ConsentLogger {
   }
 
   /**
-   * Toggles the rule in one transaction with the search rows of the DAC's datasets. The send to
-   * Elasticsearch is queued after the commit, so a failed transaction queues nothing.
+   * Toggles the rule in the transaction of {@link DACAutomationRuleServiceDAO#toggleRule}. The send
+   * to Elasticsearch is queued after the commit, so a failed transaction queues nothing.
    */
   public AutomationRuleToggleResponse toggleRule(Integer dacId, Integer ruleId, User user)
       throws ConsentConflictException, UnprocessableEntityException {
