@@ -978,7 +978,7 @@ public class DatasetService implements ConsentLogger {
     if (studyConversion.getDataUse() != null) {
       DataUsePrimaryValidator.validate(studyConversion.getDataUse(), dataset.getAccessManagement());
     }
-    // The ontology read streams, which would close the transaction's handle, so it runs first.
+    // Translated before the transaction: the streaming ontology read closes the handle it uses.
     String translation =
         studyConversion.getDataUse() == null
             ? null
