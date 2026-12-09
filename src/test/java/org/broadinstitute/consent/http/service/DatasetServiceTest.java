@@ -2332,7 +2332,8 @@ class DatasetServiceTest extends AbstractTestHelper {
     runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
-    verify(datasetDAO).updateDatasetCreateUserId(anyInt(), anyInt());
+    verify(datasetDAO).updateDatasetCreateUserId(10, 99);
+    verify(studyDAO).insertStudy(any(), any(), any(), any(), any(), any(), eq(99), any());
   }
 
   @Test
