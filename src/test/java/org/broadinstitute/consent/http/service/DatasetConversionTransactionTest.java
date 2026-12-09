@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doAnswer;
@@ -12,9 +13,15 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDataset;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
 import org.broadinstitute.consent.http.models.Dataset;
@@ -143,5 +150,60 @@ class DatasetConversionTransactionTest extends DAOTestHelper {
     datasetService.convertDatasetToStudy(admin, datasetDAO.findDatasetById(datasetId), conversion);
 
     assertEquals("Homo sapiens", committedSpecies.get());
+  }
+
+  @Test
+  void withSearchRowWritesTheConversionLocksTheDacBeforeTheDataset() throws Exception {
+    DatasetService searchRowService =
+        new DatasetService(
+            jdbi,
+            new DatasetServiceDAO(jdbi, true),
+            elasticSearchService,
+            mock(EmailService.class),
+            mock(OntologyService.class));
+    StudyConversion conversion = conversion("study " + UUID.randomUUID());
+    Dataset dataset = datasetDAO.findDatasetById(datasetId);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try (Handle dacDelete = jdbi.open()) {
+      dacDelete.begin();
+      dacDelete.execute("SELECT dac_id FROM dac WHERE dac_id = ? FOR NO KEY UPDATE", dacId);
+      Future<?> conversionRun =
+          executor.submit(() -> searchRowService.convertDatasetToStudy(admin, dataset, conversion));
+      awaitALockWait();
+
+      // Shorter than deadlock_timeout, so a conversion that holds the dataset fails here.
+      dacDelete.execute("SET LOCAL lock_timeout = '500ms'");
+      assertEquals(
+          List.of(datasetId),
+          dacDelete.attach(DatasetSearchDocumentDAO.class).lockDatasets(List.of(datasetId)).stream()
+              .map(LockedDataset::datasetId)
+              .toList());
+      dacDelete.rollback();
+      conversionRun.get(10, TimeUnit.SECONDS);
+    } finally {
+      executor.shutdownNow();
+    }
+    assertEquals(conversion.getDacId(), datasetDAO.findDatasetById(datasetId).getDacId());
+  }
+
+  private void awaitALockWait() {
+    for (int attempt = 0; attempt < 100; attempt++) {
+      int waiting =
+          jdbi.withHandle(
+              handle ->
+                  handle
+                      .createQuery(
+                          """
+                          SELECT count(*) FROM pg_stat_activity
+                          WHERE datname = current_database() AND wait_event_type = 'Lock'
+                          """)
+                      .mapTo(Integer.class)
+                      .one());
+      if (waiting > 0) {
+        return;
+      }
+      jdbi.useHandle(handle -> handle.execute("SELECT pg_sleep(0.05)"));
+    }
+    fail("the conversion never waited on a lock");
   }
 }

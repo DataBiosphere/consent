@@ -2045,8 +2045,8 @@ class DatasetServiceTest extends AbstractTestHelper {
   // ==================== convertDatasetToStudy ====================
 
   private void runsConversionInATransaction() {
-    when(datasetServiceDAO.convertDatasetToStudy(any()))
-        .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(0).get());
+    when(datasetServiceDAO.convertDatasetToStudy(any(), any(), any(), any()))
+        .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(3).get());
   }
 
   @Test

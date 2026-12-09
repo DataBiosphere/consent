@@ -984,8 +984,12 @@ public class DatasetService implements ConsentLogger {
             ? null
             : ontologyService.translateDataUse(
                 studyConversion.getDataUse(), DataUseTranslationType.DATASET);
+    Study existingStudy = studyDAO.findStudyByName(studyConversion.getName());
     Integer studyId =
         datasetServiceDAO.convertDatasetToStudy(
+            dataset.getDatasetId(),
+            studyConversion.getDacId(),
+            existingStudy == null ? null : existingStudy.getStudyId(),
             () -> writeConversion(user, dataset, studyConversion, translation));
     elasticSearchService.synchronizeDatasetInESIndex(dataset, false);
     return studyDAO.findStudyById(studyId);
