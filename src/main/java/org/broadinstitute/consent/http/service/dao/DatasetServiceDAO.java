@@ -92,9 +92,11 @@ public class DatasetServiceDAO implements ConsentLogger {
     }
   }
 
-  private static boolean isLockTimeout(Throwable e) {
+  static boolean isLockTimeout(Throwable e) {
     for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-      if (cause instanceof SQLException sql && LOCK_FAILURES.contains(sql.getSQLState())) {
+      if (cause instanceof SQLException sql
+          && sql.getSQLState() != null
+          && LOCK_FAILURES.contains(sql.getSQLState())) {
         return true;
       }
     }

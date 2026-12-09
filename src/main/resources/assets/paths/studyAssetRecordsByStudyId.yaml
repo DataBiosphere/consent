@@ -27,7 +27,7 @@ post:
     404:
       description: Study not found
     409:
-      description: Another write held the study locked for more than 5 seconds, or changed its datasets during the resync; retry.
+      description: Another write held the study locked for more than 5 seconds, deadlocked with the resync, or changed the study's datasets or their DACs during it; retry.
     429:
       description: Too Many Requests - rate limit exceeded
       content:

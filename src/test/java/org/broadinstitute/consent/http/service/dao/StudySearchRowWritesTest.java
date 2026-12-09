@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.ws.rs.NotFoundException;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -567,6 +568,17 @@ class StudySearchRowWritesTest extends DAOTestHelper {
     failingRowWrites(() -> serviceDAO.syncStudyAssets(studyId));
 
     assertTrue(jdbi.onDemand(StudyAssetRecordDAO.class).findWorkspacesByStudyId(studyId).isEmpty());
+  }
+
+  @Test
+  void onlyALockTimeoutOrADeadlockIsALockFailure() {
+    assertTrue(
+        DatasetServiceDAO.isLockTimeout(new RuntimeException(new SQLException("x", "55P03"))));
+    assertTrue(
+        DatasetServiceDAO.isLockTimeout(new RuntimeException(new SQLException("x", "40P01"))));
+    assertFalse(
+        DatasetServiceDAO.isLockTimeout(new RuntimeException(new SQLException("x", "23505"))));
+    assertFalse(DatasetServiceDAO.isLockTimeout(new RuntimeException(new SQLException("x"))));
   }
 
   @Test
