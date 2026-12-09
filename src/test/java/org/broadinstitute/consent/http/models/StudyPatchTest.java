@@ -365,6 +365,79 @@ class StudyPatchTest extends AbstractTestHelper {
   }
 
   @Test
+  void testIsPatchableDataCustodiansWithADuplicateRow() {
+    Study study = mockStudy();
+    study.addProperties(
+        duplicateRow(
+            DATA_CUSTODIAN_EMAIL,
+            GsonUtil.getInstance().toJson(List.of("EMAIL1", "EMAIL2")),
+            PropertyType.Json));
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("EMAIL1", "EMAIL2"),
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableStudyTypeWithADuplicateRow() {
+    Study study = mockStudy();
+    study.addProperties(
+        duplicateRow(STUDY_TYPE, StudyType.OBSERVATIONAL.value(), PropertyType.String));
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            StudyType.OBSERVATIONAL,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableStringPropertyWithADuplicateRow() {
+    Study study = mockStudy();
+    study.addProperties(duplicateRow(PHENOTYPE_INDICATION, "CANCER", PropertyType.String));
+    StudyPatch patch =
+        new StudyPatch(
+            null, null, null, null, "CANCER", null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+
+    assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
   void testIsPatchableTargetDeliveryDate() {
     Study study = mockStudy();
     StudyPatch patch =
@@ -763,6 +836,13 @@ class StudyPatchTest extends AbstractTestHelper {
     StudyPatch patch = StudyPatch.fromJson(json);
     assertEquals("SCP1671", patch.externalIdentifier());
     assertEquals("Single Cell Portal", patch.externalIdentifierType());
+  }
+
+  // mockStudy's rows have no id, so an id keeps this equal-valued row distinct in the set.
+  private StudyProperty duplicateRow(String key, String value, PropertyType type) {
+    StudyProperty duplicate = new StudyProperty(key, value, type);
+    duplicate.setStudyPropertyId(1);
+    return duplicate;
   }
 
   private Study mockStudy() {

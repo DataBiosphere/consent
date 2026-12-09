@@ -17,7 +17,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.collections4.CollectionUtils;
@@ -262,14 +261,12 @@ public record StudyPatch(
   }
 
   private boolean checkStudyType(Study study) {
-    Optional<StudyProperty> studyTypeProp =
-        study.getProperties().stream().filter(p -> p.getKey().equals(STUDY_TYPE)).findFirst();
-    if (studyType() != null) {
-      return studyTypeProp
-          .map(studyProperty -> !studyType().value().equals(studyProperty.getValue()))
-          .orElse(true);
+    if (studyType() == null) {
+      return false;
     }
-    return false;
+    List<StudyProperty> studyTypeProps = propertiesWithKey(study, STUDY_TYPE);
+    return studyTypeProps.size() != 1
+        || !studyType().value().equals(studyTypeProps.getFirst().getValue());
   }
 
   private boolean checkDescription(Study study) {
@@ -375,27 +372,24 @@ public record StudyPatch(
   }
 
   private boolean checkDataCustodians(Study study) {
-    Optional<StudyProperty> custodiansProp =
-        study.getProperties().stream()
-            .filter(p -> p.getKey().equals(DATA_CUSTODIAN_EMAIL))
-            .findFirst();
-    if (dataCustodianEmail() != null) {
-      if (custodiansProp.isEmpty() || custodiansProp.get().getType() != PropertyType.Json) {
-        return true;
-      }
-      try {
-        List<String> existingCustodians =
-            GsonUtil.getInstance()
-                .fromJson(
-                    custodiansProp.get().getValue().toString(),
-                    new TypeToken<ArrayList<String>>() {}.getType());
-        return existingCustodians == null
-            || !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
-      } catch (JsonSyntaxException _) {
-        return true;
-      }
+    if (dataCustodianEmail() == null) {
+      return false;
     }
-    return false;
+    List<StudyProperty> custodiansProps = propertiesWithKey(study, DATA_CUSTODIAN_EMAIL);
+    if (custodiansProps.size() != 1 || custodiansProps.getFirst().getType() != PropertyType.Json) {
+      return true;
+    }
+    try {
+      List<String> existingCustodians =
+          GsonUtil.getInstance()
+              .fromJson(
+                  custodiansProps.getFirst().getValue().toString(),
+                  new TypeToken<ArrayList<String>>() {}.getType());
+      return existingCustodians == null
+          || !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
+    } catch (JsonSyntaxException _) {
+      return true;
+    }
   }
 
   private boolean checkTargetDate(Study study) {
@@ -427,10 +421,14 @@ public record StudyPatch(
   // null=no-op, blank=delete (patchable if property exists), non-blank=upsert
   private boolean checkStringProperty(Study study, String key, String patchValue) {
     if (patchValue == null) return false;
-    Optional<StudyProperty> prop =
-        study.getProperties().stream().filter(p -> p.getKey().equals(key)).findFirst();
-    if (patchValue.isBlank()) return prop.isPresent();
-    return prop.map(p -> !patchValue.equals(p.getValue())).orElse(true);
+    List<StudyProperty> props = propertiesWithKey(study, key);
+    if (patchValue.isBlank()) return !props.isEmpty();
+    return props.size() != 1 || !patchValue.equals(props.getFirst().getValue());
+  }
+
+  // More than one row for a key counts as a change, so the patch's replace collapses them.
+  private static List<StudyProperty> propertiesWithKey(Study study, String key) {
+    return study.getProperties().stream().filter(p -> p.getKey().equals(key)).toList();
   }
 
   // Returns all optional string-typed study properties from this patch (null values included).
