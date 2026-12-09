@@ -45,8 +45,7 @@
       "user": {"roles": ["CHAIRPERSON"], "chairDacIds": [3, 8], "userId": 31, "dacIds": [3, 8]},
       "es": "study-page-all-datasets",
       "typed": {"view": "datasets", "scope": {"studyId": 7}, "projection": "selection", "page": {"offset": 0, "limit": 10000}},
-      "compare": ["ids"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#12-the-study-page", "expect": "404 for a study that is not public, unless a grant applies; ES returns its rows", "status": "decided"}]
+      "compare": ["ids"]
     }
   ]
 }
