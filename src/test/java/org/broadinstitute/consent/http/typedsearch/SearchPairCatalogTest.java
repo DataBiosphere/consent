@@ -5,7 +5,6 @@ import static org.broadinstitute.consent.http.typedsearch.TypedSearchFixtures.st
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.lang.reflect.Method;
@@ -363,15 +362,37 @@ class SearchPairCatalogTest {
         search.isMissingNode() ? List.of() : List.of(search.asText()), texts, pair.toString());
   }
 
+  /** The method is the one of the request source, with the role and DACs of the user. */
   @ParameterizedTest(name = "{0}")
   @MethodSource("dashboardPairs")
-  void dashboardPairNamesADashboardMethod(SearchPairs.Pair pair) {
-    Set<String> methods =
-        Arrays.stream(DashboardSearchService.class.getDeclaredMethods())
-            .map(Method::getName)
-            .collect(Collectors.toSet());
-    assertTrue(
-        methods.contains(pair.node().path("dashboard").path("method").asText()), pair.toString());
+  void dashboardPairNamesTheMethodOfItsRequest(SearchPairs.Pair pair) {
+    JsonNode dashboard = pair.node().path("dashboard");
+    String method = dashboard.path("method").asText();
+    List<String> errors = new ArrayList<>();
+    boolean dac = "getDacSearchCounts".equals(method);
+    Set<String> names = dac ? Set.of("method", "isChair", "dacIds") : Set.of("method");
+    fields(dashboard, names, names, "dashboard", errors);
+    if (!dashboardMethods().contains(method)
+        || pair.request() == null
+        || !pair.request().path("source").asText().endsWith("." + method)) {
+      errors.add("method is a DashboardSearchService method that the request source names");
+    }
+    boolean chair = TypedSearchFixtures.roles(pair.node()).contains(UserRoles.CHAIRPERSON.name());
+    if (dac
+        && (!dashboard.path("isChair").isBoolean()
+            || dashboard.path("isChair").asBoolean() != chair
+            || !strings(dashboard.path("dacIds"))
+                .equals(strings(pair.node().path("user").path("dacIds"))))) {
+      errors.add("isChair and dacIds are the role and DACs of the user");
+    }
+    assertEquals(List.of(), errors, pair.toString());
+  }
+
+  private static Set<String> dashboardMethods() {
+    return Arrays.stream(DashboardSearchService.class.getDeclaredMethods())
+        .filter(m -> Modifier.isAbstract(m.getModifiers()))
+        .map(Method::getName)
+        .collect(Collectors.toCollection(TreeSet::new));
   }
 
   @Test
@@ -381,13 +402,8 @@ class SearchPairCatalogTest {
         pairs()
             .map(p -> p.node().path("caller").asText())
             .collect(Collectors.toCollection(TreeSet::new)));
-    Set<String> methods =
-        Arrays.stream(DashboardSearchService.class.getDeclaredMethods())
-            .filter(m -> Modifier.isAbstract(m.getModifiers()))
-            .map(Method::getName)
-            .collect(Collectors.toCollection(TreeSet::new));
     assertEquals(
-        methods,
+        dashboardMethods(),
         dashboardPairs()
             .map(p -> p.node().path("dashboard").path("method").asText())
             .collect(Collectors.toCollection(TreeSet::new)));
