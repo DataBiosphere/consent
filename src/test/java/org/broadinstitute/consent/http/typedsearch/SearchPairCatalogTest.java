@@ -69,6 +69,12 @@ class SearchPairCatalogTest {
           "changes");
   private static final Set<String> USER_FIELDS =
       Set.of("roles", "chairDacIds", "userId", "email", "dacIds", "institutionId");
+  private static final Map<String, List<String>> SCOPE_FIELDS =
+      Map.of(
+          "dacIds", List.of("dacId"),
+          "studyId", List.of("study.studyId"),
+          "datasetIds", List.of("_id", "datasetId"),
+          "datasetIdentifiers", List.of("datasetIdentifier"));
 
   static Stream<SearchPairs.Pair> pairs() throws Exception {
     return SearchPairs.pairs().stream();
@@ -257,6 +263,34 @@ class SearchPairCatalogTest {
         access);
     assertEquals(List.of(), access, pair + ": access");
     assertEquals(List.of(), shape, pair + ": request");
+  }
+
+  /** The typed scope names the ids that the ES body asks for, and only DACs of the user. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("typedPairs")
+  void typedScopeIsTheTargetOfTheRequest(SearchPairs.Pair pair) {
+    assertNotNull(pair.request(), pair.toString());
+    JsonNode scope = pair.typed().path("scope");
+    List<String> errors = new ArrayList<>();
+    for (Map.Entry<String, List<String>> target : SCOPE_FIELDS.entrySet()) {
+      JsonNode ids = scope.path(target.getKey());
+      Set<String> es = new HashSet<>();
+      target
+          .getValue()
+          .forEach(f -> es.addAll(SearchPairs.clauseValues(pair.request().path("body"), f)));
+      if (!ids.isMissingNode()
+          && !(ids.isArray() ? strings(ids) : Set.of(ids.asText())).equals(es)) {
+        errors.add("scope " + target.getKey() + " is not " + es + " of the ES body");
+      }
+    }
+    boolean admin = TypedSearchFixtures.roles(pair.node()).contains(UserRoles.ADMIN.name());
+    if (scope.has("dacIds")
+        && !admin
+        && !strings(pair.node().path("user").path("dacIds"))
+            .containsAll(strings(scope.get("dacIds")))) {
+      errors.add("scope dacIds names a DAC that is not a DAC of the user");
+    }
+    assertEquals(List.of(), errors, pair.toString());
   }
 
   @ParameterizedTest(name = "{0}")

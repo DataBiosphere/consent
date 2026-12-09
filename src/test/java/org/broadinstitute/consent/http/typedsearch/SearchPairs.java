@@ -8,10 +8,12 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -22,6 +24,7 @@ import java.util.stream.Stream;
 final class SearchPairs {
 
   private static final String ROOT = "fixtures/search-pairs";
+  private static final Set<String> CLAUSES = Set.of("term", "terms", "match", "match_phrase");
 
   private SearchPairs() {}
 
@@ -105,6 +108,30 @@ final class SearchPairs {
               });
     } else if (node instanceof ArrayNode array) {
       array.forEach(n -> collect(n, texts));
+    }
+  }
+
+  /** The values that the term, terms, match and match_phrase clauses of an ES body give a field. */
+  static Set<String> clauseValues(JsonNode body, String field) {
+    Set<String> values = new HashSet<>();
+    collect(body, field, values);
+    return values;
+  }
+
+  private static void collect(JsonNode node, String field, Set<String> values) {
+    if (node.isObject()) {
+      node.properties()
+          .forEach(
+              e -> {
+                JsonNode value = e.getValue().path(field);
+                if (CLAUSES.contains(e.getKey()) && !value.isMissingNode()) {
+                  (value.isArray() ? value : List.of(value)).forEach(v -> values.add(v.asText()));
+                } else {
+                  collect(e.getValue(), field, values);
+                }
+              });
+    } else if (node instanceof ArrayNode array) {
+      array.forEach(n -> collect(n, field, values));
     }
   }
 }
