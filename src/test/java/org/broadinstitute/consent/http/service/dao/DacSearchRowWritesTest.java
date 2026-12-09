@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.service.dao;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -16,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.DacDatasetExternalizationRequest;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
@@ -220,6 +223,53 @@ class DacSearchRowWritesTest extends DAOTestHelper {
       executor.shutdownNow();
     }
     assertEquals(converted(), row(datasetId).orElseThrow());
+  }
+
+  /**
+   * The conversion reads the datasets of the DAC before it has their locks. A dataset that joins
+   * the DAC in that time is not in the list that the conversion locked, so the conversion reads the
+   * list again and fails. ({@code lockForWrite} finds a dataset that leaves the DAC.)
+   */
+  @Test
+  void aConversionFailsWhenADatasetJoinsTheDacBeforeItsLocks() throws Exception {
+    publish(datasetId);
+    Integer joiner = insertControlledDataset();
+    executeSql("UPDATE dataset SET dac_id = NULL WHERE dataset_id = " + joiner);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try (Handle writer = jdbi.open()) {
+      writer.begin();
+      writer.attach(DatasetSearchDocumentDAO.class).lockDatasets(List.of(datasetId));
+      Future<Externalization> conversion =
+          executor.submit(
+              () -> serviceDAO.convertDacDatasetsToExternal(dacId, user.getUserId(), CONVERT));
+      awaitALockWait();
+      writer.execute("UPDATE dataset SET dac_id = ? WHERE dataset_id = ?", dacId, joiner);
+      writer.commit();
+
+      ExecutionException e =
+          assertThrows(ExecutionException.class, () -> conversion.get(10, TimeUnit.SECONDS));
+      assertInstanceOf(ConsentConflictException.class, e.getCause());
+      assertEquals(
+          "The datasets of the DAC changed during the conversion", e.getCause().getMessage());
+    } finally {
+      executor.shutdownNow();
+    }
+    // Nothing of the conversion commits: no property change and no row refresh.
+    assertEquals(inTheDac(), row(datasetId).orElseThrow());
+    assertEquals(
+        List.of("controlled", "controlled"),
+        jdbi.withHandle(
+            h ->
+                h.createQuery(
+                        """
+                        SELECT property_value FROM dataset_property
+                        WHERE dataset_id IN (:id, :joiner)
+                          AND schema_property = 'accessManagement'
+                        """)
+                    .bind("id", datasetId)
+                    .bind("joiner", joiner)
+                    .mapTo(String.class)
+                    .list()));
   }
 
   private void awaitALockWait() throws InterruptedException {
