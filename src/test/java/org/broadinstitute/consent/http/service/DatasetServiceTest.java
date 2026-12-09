@@ -46,6 +46,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.AbstractTestHelper;
@@ -2043,6 +2044,11 @@ class DatasetServiceTest extends AbstractTestHelper {
 
   // ==================== convertDatasetToStudy ====================
 
+  private void runsConversionInATransaction() {
+    when(datasetServiceDAO.convertDatasetToStudy(any()))
+        .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(0).get());
+  }
+
   @Test
   void testConvertDatasetToStudy_NonAdminThrows() {
     User nonAdmin = new User();
@@ -2071,6 +2077,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction();
     Study result = datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     assertNotNull(result);
@@ -2096,6 +2103,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetDacId(10, 99);
@@ -2121,6 +2129,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
     when(ontologyService.translateDataUse(any(), any())).thenReturn("GRU");
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetServiceDAO).updateDatasetDataUse(eq(admin), eq(dataset), eq(dataUse), any());
@@ -2174,6 +2183,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetName(10, "New Dataset Name");
@@ -2204,6 +2214,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getDictionaryTerms())
         .thenReturn(List.of(phenotypeDict, speciesDict, participantsDict));
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO, times(3)).insertDatasetProperties(any());
@@ -2233,6 +2244,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of(phenotypeDict));
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetProperty(10, 1, "UpdatedPhenotype");
@@ -2260,6 +2272,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of(dataLocationDict, urlDict));
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO, times(2)).insertDatasetProperties(any());
@@ -2288,6 +2301,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetProperty(10, 4, "gs://new-bucket/data");
@@ -2315,6 +2329,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
     when(userDAO.findUserByEmail("submitter@test.com")).thenReturn(submitter);
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetCreateUserId(anyInt(), anyInt());
@@ -2339,6 +2354,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
     when(userDAO.findUserByEmail("unknown@test.com")).thenReturn(null);
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO, never()).updateDatasetCreateUserId(any(), any());
@@ -2370,6 +2386,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(77)).thenReturn(existingStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction();
     Study result = datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     assertNotNull(result);
@@ -2414,6 +2431,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(studyDAO).insertStudyProperty(eq(newStudyId), eq("nihAnvilUse"), any(), any());
@@ -2439,6 +2457,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction();
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(studyDAO).updateStudyProperty(eq(newStudyId), eq("nihAnvilUse"), any(), any());
@@ -2462,6 +2481,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction();
     Study result = datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     assertNotNull(result);

@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.broadinstitute.consent.http.db.AssetCatalogDAO;
@@ -841,6 +842,15 @@ public class DatasetServiceDAO implements ConsentLogger {
     insert.bind("propertyKey", property.getPropertyKey());
     insert.bind("propertyId", property.getPropertyId());
     return insert;
+  }
+
+  /**
+   * Runs the writes of a dataset's conversion to a study in one transaction. The on-demand DAOs
+   * that {@code conversion} calls on this thread run on its handle, so a failed step rolls back all
+   * of them.
+   */
+  public <T> T convertDatasetToStudy(Supplier<T> conversion) {
+    return jdbi.inTransaction(_ -> conversion.get());
   }
 
   public void updateDatasetDataUse(

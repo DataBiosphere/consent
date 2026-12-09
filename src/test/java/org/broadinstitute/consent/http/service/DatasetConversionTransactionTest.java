@@ -1,0 +1,147 @@
+package org.broadinstitute.consent.http.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.DataUseBuilder;
+import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.models.StudyConversion;
+import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
+import org.jdbi.v3.core.Handle;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class DatasetConversionTransactionTest extends DAOTestHelper {
+
+  private DatasetService datasetService;
+  private ElasticSearchService elasticSearchService;
+  private User admin;
+  private Integer dacId;
+  private Integer datasetId;
+  private String datasetName;
+
+  /** A controlled-access dataset in a DAC that is in no study. */
+  @BeforeEach
+  void setUp() {
+    elasticSearchService = mock(ElasticSearchService.class);
+    datasetService =
+        new DatasetService(
+            jdbi,
+            new DatasetServiceDAO(jdbi),
+            elasticSearchService,
+            mock(EmailService.class),
+            mock(OntologyService.class));
+    admin = createUserWithRole(UserRoles.ADMIN.getRoleId());
+    dacId = dacDAO.createDac("dac " + UUID.randomUUID(), "description", admin.getUserId());
+    datasetName = "dataset " + UUID.randomUUID();
+    datasetId =
+        datasetDAO.insertDataset(
+            datasetName, admin.getUserId(), null, "{\"generalUse\": true}", dacId);
+    executeSql(
+        """
+        INSERT INTO dataset_property (dataset_id, property_key, schema_property, property_value,
+            property_type, create_date)
+        VALUES (%d, 1, 'accessManagement', 'controlled', 'String', NOW())
+        """
+            .formatted(datasetId));
+  }
+
+  private StudyConversion conversion(String studyName) {
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName(studyName);
+    conversion.setDescription("description");
+    conversion.setDataTypes(List.of("Genomic"));
+    conversion.setPiName("pi");
+    conversion.setPublicVisibility(true);
+    conversion.setDacId(
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", admin.getUserId()));
+    conversion.setDatasetName("converted " + UUID.randomUUID());
+    conversion.setSpecies("Homo sapiens");
+    conversion.setDataUse(new DataUseBuilder().setHmbResearch(true).build());
+    return conversion;
+  }
+
+  @Test
+  void aFailedStepRollsBackTheWholeConversion() {
+    String studyName = "study " + UUID.randomUUID();
+    StudyConversion conversion = conversion(studyName);
+    Dataset dataset = datasetDAO.findDatasetById(datasetId);
+    executeSql(
+        """
+        CREATE OR REPLACE FUNCTION fail_property_write() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'property write failed'; END $$;
+        DROP TRIGGER IF EXISTS fail_property_write ON dataset_property;
+        CREATE TRIGGER fail_property_write BEFORE INSERT OR UPDATE ON dataset_property
+            FOR EACH ROW WHEN (NEW.dataset_id = %d) EXECUTE FUNCTION fail_property_write();
+        """
+            .formatted(datasetId));
+    try {
+      RuntimeException e =
+          assertThrows(
+              RuntimeException.class,
+              () -> datasetService.convertDatasetToStudy(admin, dataset, conversion));
+      assertTrue(
+          ExceptionUtils.getThrowableList(e).stream()
+              .anyMatch(t -> String.valueOf(t.getMessage()).contains("property write failed")));
+    } finally {
+      executeSql(
+          """
+          DROP TRIGGER IF EXISTS fail_property_write ON dataset_property;
+          DROP FUNCTION IF EXISTS fail_property_write();
+          """);
+    }
+
+    Dataset after = datasetDAO.findDatasetById(datasetId);
+    assertNull(studyDAO.findStudyByName(studyName));
+    assertNull(after.getStudyId());
+    assertEquals(dacId, after.getDacId());
+    assertEquals(datasetName, after.getName());
+    assertEquals(dataset.getDataUse().toString(), after.getDataUse().toString());
+    verifyNoInteractions(elasticSearchService);
+  }
+
+  @Test
+  void theIndexSyncSeesTheWholeCommittedConversion() {
+    StudyConversion conversion = conversion("study " + UUID.randomUUID());
+    AtomicReference<String> committedSpecies = new AtomicReference<>();
+    doAnswer(
+            invocation -> {
+              try (Handle other = jdbi.open()) {
+                committedSpecies.set(
+                    other
+                        .createQuery(
+                            """
+                            SELECT dp.property_value
+                            FROM dataset_property dp
+                            JOIN dictionary d ON d.key_id = dp.property_key
+                            WHERE dp.dataset_id = :id AND d.key = 'Species'
+                            """)
+                        .bind("id", datasetId)
+                        .mapTo(String.class)
+                        .findOne()
+                        .orElse(null));
+              }
+              return null;
+            })
+        .when(elasticSearchService)
+        .synchronizeDatasetInESIndex(any(), anyBoolean());
+
+    datasetService.convertDatasetToStudy(admin, datasetDAO.findDatasetById(datasetId), conversion);
+
+    assertEquals("Homo sapiens", committedSpecies.get());
+  }
+}
