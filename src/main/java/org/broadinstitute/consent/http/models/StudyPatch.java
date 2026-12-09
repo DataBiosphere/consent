@@ -105,6 +105,10 @@ public record StudyPatch(
       "alternativeDataSharingPlanTargetDeliveryDate";
   public static final String ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE =
       "alternativeDataSharingPlanTargetPublicReleaseDate";
+  public static final Set<String> DATE_KEYS =
+      Set.of(
+          ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
+          ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE);
   public static final String EXTERNAL_IDENTIFIER = "externalIdentifier";
   public static final String EXTERNAL_IDENTIFIER_TYPE = "externalIdentifierType";
 
@@ -396,14 +400,31 @@ public record StudyPatch(
     return checkStringProperty(
         study,
         ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
-        alternativeDataSharingPlanTargetDeliveryDate());
+        comparableDate(alternativeDataSharingPlanTargetDeliveryDate()));
   }
 
   private boolean checkTargetReleaseDate(Study study) {
     return checkStringProperty(
         study,
         ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE,
-        alternativeDataSharingPlanTargetPublicReleaseDate());
+        comparableDate(alternativeDataSharingPlanTargetPublicReleaseDate()));
+  }
+
+  /** A date value as registration stores it, so a resent date compares equal. */
+  public static String normalizeDate(String value) {
+    return PropertyType.coerceToDate(value).toString();
+  }
+
+  // A value that is not a date still counts as a change, so the write rejects it.
+  private static String comparableDate(String value) {
+    if (value == null || value.isBlank()) {
+      return value;
+    }
+    try {
+      return normalizeDate(value);
+    } catch (IllegalArgumentException _) {
+      return value;
+    }
   }
 
   private boolean checkPublicVisibility(Study study) {

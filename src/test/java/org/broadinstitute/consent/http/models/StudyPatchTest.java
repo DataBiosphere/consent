@@ -443,6 +443,19 @@ class StudyPatchTest extends AbstractTestHelper {
   }
 
   @Test
+  void testIsPatchableTargetDateResentAsStored() {
+    Study study = new Study();
+    study.addProperties(
+        new StudyProperty(
+            ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
+            "2025-06-01T00:00:00Z",
+            PropertyType.Date));
+
+    assertFalse(
+        StudyPatchBuilder.patch().targetDeliveryDate("2025-06-01").build().isPatchable(study));
+  }
+
+  @Test
   void testIsPatchableTargetDeliveryDate() {
     Study study = mockStudy();
     StudyPatch patch =

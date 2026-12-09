@@ -613,6 +613,17 @@ public class DatasetServiceDAO implements ConsentLogger {
   }
 
   // Helper method to convert StudyPatch to StudyUpdate
+  private static StudyProperty patchProperty(String key, String value) {
+    if (!StudyPatch.DATE_KEYS.contains(key)) {
+      return new StudyProperty(key, value, PropertyType.String);
+    }
+    try {
+      return new StudyProperty(key, StudyPatch.normalizeDate(value), PropertyType.Date);
+    } catch (IllegalArgumentException _) {
+      throw new BadRequestException("Could not parse %s as a date".formatted(key));
+    }
+  }
+
   private StudyUpdate convertToStudyUpdate(Study study, User user, StudyPatch patch) {
     StudyUpdate studyUpdate =
         new StudyUpdate(
@@ -644,7 +655,7 @@ public class DatasetServiceDAO implements ConsentLogger {
         .forEach(
             (key, value) -> {
               if (value != null && !value.isBlank()) {
-                studyUpdate.props.add(new StudyProperty(key, value, PropertyType.String));
+                studyUpdate.props.add(patchProperty(key, value));
               }
             });
     return studyUpdate;

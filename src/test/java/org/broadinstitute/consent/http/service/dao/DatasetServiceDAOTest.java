@@ -1764,8 +1764,8 @@ class DatasetServiceDAOTest extends DAOTestHelper {
             null,
             null,
             List.of("email1", "email2"),
-            randomAlphabetic(10),
-            randomAlphabetic(10),
+            "2025-06-01",
+            "2025-12-01",
             true,
             randomAlphabetic(10),
             randomAlphabetic(10));
@@ -1805,20 +1805,56 @@ class DatasetServiceDAOTest extends DAOTestHelper {
             .getValue()
             .toString());
     assertEquals(
-        patch.alternativeDataSharingPlanTargetDeliveryDate(),
+        "2025-06-01T00:00:00Z",
         patched.getProperties().stream()
             .filter(p -> p.getKey().equals(ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE))
             .findFirst()
             .orElseThrow()
-            .getValue());
+            .getValue()
+            .toString());
     assertEquals(
-        patch.alternativeDataSharingPlanTargetPublicReleaseDate(),
+        "2025-12-01T00:00:00Z",
         patched.getProperties().stream()
             .filter(
                 p -> p.getKey().equals(ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE))
             .findFirst()
             .orElseThrow()
-            .getValue());
+            .getValue()
+            .toString());
+  }
+
+  @Test
+  void aPatchedTargetDateReplacesTheRegisteredDateRow() throws Exception {
+    Study study = createStudy(null, null, null);
+    User user = userDAO.findUserById(study.getCreateUserId());
+    studyDAO.insertStudyProperty(
+        study.getStudyId(),
+        ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
+        PropertyType.Date.toString(),
+        "2025-01-01T00:00:00Z");
+
+    Study patched =
+        serviceDAO.patchStudy(
+            studyDAO.findStudyById(study.getStudyId()),
+            user,
+            patch().targetDeliveryDate("2025-06-01").build());
+
+    List<StudyProperty> rows =
+        patched.getProperties().stream()
+            .filter(p -> p.getKey().equals(ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE))
+            .toList();
+    assertEquals(1, rows.size());
+    assertEquals(PropertyType.Date, rows.getFirst().getType());
+    assertEquals("2025-06-01T00:00:00Z", rows.getFirst().getValue().toString());
+  }
+
+  @Test
+  void aTargetDateThatIsNotADateIsRejected() throws Exception {
+    Study study = createStudy(null, null, null);
+    User user = userDAO.findUserById(study.getCreateUserId());
+    StudyPatch patch = patch().targetPublicReleaseDate("soon").build();
+
+    assertThrows(BadRequestException.class, () -> serviceDAO.patchStudy(study, user, patch));
   }
 
   @Test
@@ -2672,7 +2708,7 @@ class DatasetServiceDAOTest extends DAOTestHelper {
             null,
             null,
             null,
-            randomAlphabetic(10),
+            "2025-06-01",
             null,
             null,
             null,
@@ -2690,12 +2726,13 @@ class DatasetServiceDAOTest extends DAOTestHelper {
     assertTrue(
         study.getProperties().stream().noneMatch(p -> p.getKey().equals(DATA_CUSTODIAN_EMAIL)));
     assertEquals(
-        patch.alternativeDataSharingPlanTargetDeliveryDate(),
+        "2025-06-01T00:00:00Z",
         patched.getProperties().stream()
             .filter(p -> p.getKey().equals(ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE))
             .findFirst()
             .orElseThrow()
-            .getValue());
+            .getValue()
+            .toString());
     assertTrue(
         study.getProperties().stream()
             .noneMatch(
@@ -2722,7 +2759,7 @@ class DatasetServiceDAOTest extends DAOTestHelper {
             null,
             null,
             null,
-            randomAlphabetic(10),
+            "2025-12-01",
             null,
             null,
             null);
@@ -2742,13 +2779,14 @@ class DatasetServiceDAOTest extends DAOTestHelper {
         study.getProperties().stream()
             .noneMatch(p -> p.getKey().equals(ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE)));
     assertEquals(
-        patch.alternativeDataSharingPlanTargetPublicReleaseDate(),
+        "2025-12-01T00:00:00Z",
         patched.getProperties().stream()
             .filter(
                 p -> p.getKey().equals(ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE))
             .findFirst()
             .orElseThrow()
-            .getValue());
+            .getValue()
+            .toString());
   }
 
   @Test
