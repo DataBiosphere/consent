@@ -56,7 +56,10 @@ public record SearchCorpus(
      * {@code index_confirmed_date} only after a clean delete. The check reports the document first.
      */
     CONFIRMED_WITHOUT_INDEXED_DATE(true, false, true, Disagreement.DOCUMENT_WITHOUT_INDEXED_DATE),
-    /** The write was before {@code index_confirmed_date} existed, or was not confirmed. */
+    /**
+     * The write was before {@code index_confirmed_date} existed, or was not confirmed. The check
+     * names it for the document that it has.
+     */
     INDEXED_UNCONFIRMED(true, true, false, Disagreement.DOCUMENT_NOT_CONFIRMED),
     /**
      * A delete removed the document, but {@code deleteIndex} could not read the database time or
@@ -67,7 +70,8 @@ public record SearchCorpus(
     /**
      * A delete removed the document and left both dates: a reindex set {@code indexed_date} and
      * confirmed after the delete cleared the date, or {@code deleteIndex} could clear neither date
-     * (it logs each database error and goes on).
+     * (it logs each database error and goes on). The check calls it {@link
+     * Disagreement#CONFIRMED_WITHOUT_DOCUMENT}, which is not the corpus constant of that name.
      */
     DATES_WITHOUT_DOCUMENT(false, true, true, Disagreement.CONFIRMED_WITHOUT_DOCUMENT);
 
