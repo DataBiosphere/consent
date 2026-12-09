@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -15,15 +16,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.broadinstitute.consent.http.db.CounterDAO;
 import org.broadinstitute.consent.http.db.DacDAO;
+import org.broadinstitute.consent.http.db.DarCollectionDAO;
+import org.broadinstitute.consent.http.db.DataAccessRequestDAO;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.InstitutionDAO;
+import org.broadinstitute.consent.http.db.LibraryCardDAO;
 import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.db.UserRoleDAO;
 import org.broadinstitute.consent.http.enumeration.OrganizationType;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.CloseoutSupplement;
+import org.broadinstitute.consent.http.models.DarDataset;
+import org.broadinstitute.consent.http.models.DataAccessRequestData;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.UserRole;
@@ -31,9 +39,11 @@ import org.broadinstitute.consent.http.models.dataset_registration_v1.builder.Da
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
+import org.broadinstitute.consent.http.service.CounterService;
 import org.broadinstitute.consent.http.service.dao.StudyAssetRecordSync;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Handle;
@@ -45,9 +55,11 @@ import org.jdbi.v3.core.statement.PreparedBatch;
  * SearchCorpus#aliasesWithDocument()} instead.
  *
  * <p>This loader writes the users, their roles, one institution, the DACs, the studies with their
- * custodian emails and asset lists, and the datasets with their access management property and
- * publication dates. Each dataset date that the search reads is a fixed value, so two loads give
- * equal dataset rows apart from the ids.
+ * custodian emails and asset lists, the datasets with their access management property and
+ * publication dates, and the data access requests with their collections and datasets, and a
+ * library card for each researcher. Each dataset date that the search reads is a fixed value, so
+ * two loads give equal dataset rows apart from the ids. The DAR dates are relative to the load, as
+ * {@link DarRow#submittedDaysAgo()} says.
  */
 public final class SearchCorpusLoader {
 
@@ -71,7 +83,18 @@ public final class SearchCorpusLoader {
   /** The dictionary key under which registration stores the access management property. */
   static final String ACCESS_MANAGEMENT_KEY = "Access Management";
 
+  /**
+   * The reason of each closeout; the app needs one (DataAccessRequest.validateCloseoutSupplement).
+   */
+  static final String CLOSEOUT_REASON = "Completed";
+
   private static final Set<UserRoles> DAC_ROLES = Set.of(UserRoles.CHAIRPERSON, UserRoles.MEMBER);
+
+  /**
+   * The hours past whole days of each DAR date: under a day, so no DAR crosses the term, with an
+   * hour for the election after the submission and before any closeout, a day or more newer.
+   */
+  static final int DAR_HOURS = 2;
 
   /**
    * The entry field into which StudyAssetRecordSync writes the row id, for each kind with a table.
@@ -88,6 +111,7 @@ public final class SearchCorpusLoader {
    * @param assetRowIds the row id of each asset of a kind with a table ({@link AssetKind#table()}),
    *     by asset key. An asset of another kind has no row: the planned assets view of the typed
    *     search (docs/plans/typed-search-contract.md) keys it by position.
+   * @param darIds the {@code data_access_request} id of each DAR, by DAR key
    */
   public record LoadedCorpus(
       Map<String, Integer> userIds,
@@ -95,6 +119,7 @@ public final class SearchCorpusLoader {
       Map<String, Integer> studyIds,
       Map<String, Integer> assetRowIds,
       Map<Integer, Integer> datasetIds,
+      Map<String, Integer> darIds,
       Integer institutionId) {}
 
   private SearchCorpusLoader() {}
@@ -105,8 +130,9 @@ public final class SearchCorpusLoader {
    * @param handle a handle with no open transaction: Jdbi would join one, and a failed load could
    *     then not roll back its own rows
    * @throws IllegalArgumentException on an unknown or duplicate key or dataset alias, on an asset
-   *     entry that is not a JSON object, on a user whose Chairperson or Member role does not match
-   *     the DACs that name the user, or without an admin user
+   *     entry that is not a JSON object, on a DAR that breaks a rule of {@link DarRow}, on a user
+   *     whose Chairperson or Member role does not match the DACs that name the user, or without an
+   *     admin user
    * @throws IllegalStateException if the handle has an open transaction
    */
   public static LoadedCorpus load(Handle handle, SearchCorpus corpus) {
@@ -254,6 +280,7 @@ public final class SearchCorpusLoader {
         Map.copyOf(studyIds),
         Map.copyOf(assetRowIds),
         Map.copyOf(datasetIds),
+        Map.copyOf(insertDars(handle, corpus, userIds, datasetIds, institutionId, actor)),
         institutionId);
   }
 
@@ -330,6 +357,184 @@ public final class SearchCorpusLoader {
                 .mapTo(String.class)
                 .one())
         .getAsJsonArray();
+  }
+
+  /**
+   * The DARs, after the checks of {@link #requireDarRules}, with the columns and data fields that
+   * DataAccessRequestService sets on a draft, a submission and a closeout that the corpus models.
+   * The DAO inserts write {@code NOW()}, so the rows are written here with dates {@code days * 24
+   * +} {@link #DAR_HOURS} hours before the database's {@code now()}. The elections and votes follow
+   * in a later change.
+   */
+  private static Map<String, Integer> insertDars(
+      Handle handle,
+      SearchCorpus corpus,
+      Map<String, Integer> userIds,
+      Map<Integer, Integer> datasetIds,
+      Integer institutionId,
+      Integer actor) {
+    Map<String, UserRow> users = new HashMap<>();
+    corpus.users().forEach(u -> users.put(u.key(), u));
+    Map<String, DarRow> byKey = requireDarRules(corpus, users, datasetIds);
+    LibraryCardDAO libraryCardDAO = handle.attach(LibraryCardDAO.class);
+    corpus.dars().stream()
+        .map(DarRow::researcherKey)
+        .distinct()
+        .forEach(
+            key ->
+                libraryCardDAO.insertLibraryCard(
+                    userIds.get(key), users.get(key).displayName(), users.get(key).email(), actor));
+    // The app's DAR counter (CounterService), so a DAR the app submits later gets a new code.
+    handle.execute(
+        "INSERT INTO counter (name, count) SELECT ?, 0"
+            + " WHERE NOT EXISTS (SELECT 1 FROM counter WHERE name = ?)",
+        CounterService.DAR_COUNTER,
+        CounterService.DAR_COUNTER);
+    CounterDAO counterDAO = handle.attach(CounterDAO.class);
+    DarCollectionDAO collectionDAO = handle.attach(DarCollectionDAO.class);
+    DataAccessRequestDAO darDAO = handle.attach(DataAccessRequestDAO.class);
+    Map<String, Integer> darIds = new HashMap<>();
+    Map<String, Integer> collectionIds = new HashMap<>();
+    // Originals first: a closeout needs the id and collection of its parent.
+    List<DarRow> ordered = new ArrayList<>(corpus.dars());
+    ordered.sort(Comparator.comparing(d -> d.parentKey() != null));
+    for (DarRow dar : ordered) {
+      Integer userId = userIds.get(dar.researcherKey());
+      String referenceId = referenceId(dar.key());
+      boolean closeout = dar.parentKey() != null;
+      DarRow original = closeout ? byKey.get(dar.parentKey()) : dar;
+      // A closeout copies the data of its parent (DataAccessRequest
+      // .populateProgressReportFromJsonString).
+      List<Integer> ids = original.datasetAliases().stream().map(datasetIds::get).toList();
+      DataAccessRequestData data = new DataAccessRequestData();
+      data.setProjectTitle("Corpus project " + original.key());
+      Integer collectionId = null;
+      if (closeout) {
+        collectionId = collectionIds.get(original.key());
+        data.setProgressReportSummary("Corpus closeout " + dar.key());
+        data.setCloseoutSupplement(
+            new CloseoutSupplement(
+                List.of(CLOSEOUT_REASON), "", userIds.get(dar.signingOfficialKey())));
+      } else if (dar.submittedDaysAgo() != null) {
+        collectionId =
+            collectionDAO.insertDarCollection(
+                "DAR-" + counterDAO.incrementCountByName(CounterService.DAR_COUNTER), userId);
+        collectionIds.put(dar.key(), collectionId);
+      }
+      if (dar.canceled()) {
+        data.setStatus("Canceled");
+      }
+      // A submission records the researcher's institution then (updateSubmissionInstitution).
+      Integer recordedInstitution =
+          dar.submittedDaysAgo() != null && users.get(dar.researcherKey()).hasInstitution()
+              ? institutionId
+              : null;
+      Integer id =
+          handle
+              .createUpdate(
+                  """
+                  INSERT INTO data_access_request
+                    (reference_id, collection_id, parent_id, user_id, create_date, update_date,
+                     submission_date, data, institution_id, institution_name,
+                     institution_snapshot_date)
+                  VALUES
+                    (:referenceId, :collectionId, :parentId, :userId,
+                     now() - make_interval(hours => :hours), now() - make_interval(hours => :hours),
+                     CASE WHEN :submitted THEN now() - make_interval(hours => :hours) END,
+                     :data::jsonb, :institutionId,
+                     (SELECT institution_name FROM institution WHERE institution_id = :institutionId),
+                     CASE WHEN :submitted THEN now() - make_interval(hours => :hours) END)
+                  """)
+              .bind("referenceId", referenceId)
+              .bind("collectionId", collectionId)
+              .bind("parentId", closeout ? darIds.get(original.key()) : null)
+              .bind("userId", userId)
+              .bind("hours", hoursAgo(dar.submittedDaysAgo(), DAR_HOURS))
+              .bind("submitted", dar.submittedDaysAgo() != null)
+              .bind("data", GsonUtil.getInstance().toJson(data))
+              .bind("institutionId", recordedInstitution)
+              .executeAndReturnGeneratedKeys("id")
+              .mapTo(Integer.class)
+              .one();
+      darIds.put(dar.key(), id);
+      darDAO.insertAllDarDatasets(ids.stream().map(i -> new DarDataset(referenceId, i)).toList());
+    }
+    return darIds;
+  }
+
+  /**
+   * The rules of {@link DarRow} for its rows, checked before any DAR is written. An original names
+   * one dataset or more and no signing official. A closeout names the datasets of its parent, is by
+   * the researcher of a submitted, uncanceled original, the only closeout of that collection, newer
+   * than its parent, uncanceled and without elections, and names a signing official at the
+   * researcher's institution (DataAccessRequestService.validateCloseoutSigningOfficial).
+   */
+  private static Map<String, DarRow> requireDarRules(
+      SearchCorpus corpus, Map<String, UserRow> users, Map<Integer, Integer> datasetIds) {
+    Map<String, DarRow> byKey = new HashMap<>();
+    for (DarRow dar : corpus.dars()) {
+      if (byKey.put(dar.key(), dar) != null) {
+        throw new IllegalArgumentException("Duplicate DAR key: " + dar.key());
+      }
+      require(users, dar.researcherKey(), "user");
+      dar.datasetAliases().forEach(a -> require(datasetIds, a, "dataset alias"));
+    }
+    Set<String> closedOut = new HashSet<>();
+    for (DarRow dar : corpus.dars()) {
+      if (dar.parentKey() == null) {
+        rule(!dar.datasetAliases().isEmpty(), dar, "names no dataset");
+        rule(
+            dar.signingOfficialKey() == null,
+            dar,
+            "is not a closeout but names a signing official");
+        continue;
+      }
+      DarRow parent = require(byKey, dar.parentKey(), "DAR");
+      UserRow official = require(users, dar.signingOfficialKey(), "user");
+      rule(parent.parentKey() == null, dar, "closes out a closeout");
+      rule(
+          parent.submittedDaysAgo() != null && !parent.canceled(),
+          dar,
+          "closes out a draft or a canceled DAR");
+      // DataAccessRequestService.expandCloseoutToCollectionDatasets: one original per collection.
+      rule(
+          Set.copyOf(dar.datasetAliases()).equals(Set.copyOf(parent.datasetAliases())),
+          dar,
+          "does not name each dataset of its collection");
+      rule(closedOut.add(parent.key()), dar, "is a second closeout of its collection");
+      rule(
+          dar.researcherKey().equals(parent.researcherKey()),
+          dar,
+          "is not by the researcher of its parent");
+      rule(
+          dar.submittedDaysAgo() != null && dar.submittedDaysAgo() < parent.submittedDaysAgo(),
+          dar,
+          "is not newer than its parent");
+      rule(!dar.canceled() && dar.approved() == null, dar, "is canceled or decided");
+      rule(
+          official.roles().contains(UserRoles.SIGNINGOFFICIAL)
+              && official.hasInstitution()
+              && users.get(dar.researcherKey()).hasInstitution(),
+          dar,
+          "names no signing official at the researcher's institution");
+    }
+    return byKey;
+  }
+
+  private static void rule(boolean holds, DarRow dar, String broken) {
+    if (!holds) {
+      throw new IllegalArgumentException("DAR %s %s".formatted(dar.key(), broken));
+    }
+  }
+
+  /** {@code days * 24 + hours}, or {@code hours} for a draft. */
+  private static int hoursAgo(Integer days, int hours) {
+    return (days == null ? 0 : days * 24) + hours;
+  }
+
+  /** The reference id of a DAR, the same for each load. */
+  static String referenceId(String darKey) {
+    return UUID.nameUUIDFromBytes(darKey.getBytes(StandardCharsets.UTF_8)).toString();
   }
 
   /**
@@ -419,8 +624,8 @@ public final class SearchCorpusLoader {
     }
   }
 
-  private static <K> Integer require(Map<K, Integer> ids, K key, String kind) {
-    Integer id = ids.get(key);
+  private static <K, V> V require(Map<K, V> ids, K key, String kind) {
+    V id = ids.get(key);
     if (id == null) {
       throw new IllegalArgumentException("Unknown %s key: %s".formatted(kind, key));
     }

@@ -197,8 +197,9 @@ public record SearchCorpus(
    * AssetKind#propertyKey()} (type {@code json}). For a kind with a table, StudyAssetRecordSync
    * then makes a row of each entry: an entry field goes to the column of the same name in snake
    * case ({@code postMortemInterval.value} to {@code post_mortem_interval_value}), and the sync
-   * writes the row id back into the entry. The order matters: the assets view keys an entry of a
-   * kind without a table by its position ({@code pos:<n>}).
+   * writes the row id back into the entry. The order matters: the planned assets view of the typed
+   * search (docs/plans/typed-search-contract.md) keys an entry of a kind without a table by its
+   * position ({@code pos:<n>}).
    *
    * @param entry the JSON object of the entry, with the field names of the asset schemas. A field
    *     without a value is absent. It holds no record id: the sync gives those out.
@@ -253,10 +254,10 @@ public record SearchCorpus(
    * One {@code data_access_request} row. A loader gives each submitted original DAR its own {@code
    * dar_collection}, and a closeout the collection of its parent; a draft has none. It writes a
    * {@code dar_dataset} row for each alias, for a draft too (DataAccessRequestService
-   * .insertDraftDataAccessRequest); a closeout, each dataset of the collection
-   * (DataAccessRequestService replaces the selection with findDatasetIdsByCollectionId). The
-   * researcher needs a library card to file a DAR, and the approval rules join {@code
-   * library_card}, so the loader gives each researcher one.
+   * .insertDraftDataAccessRequest). A closeout names each dataset of its parent, the one original
+   * of the collection (DataAccessRequestService replaces the selection with
+   * findDatasetIdsByCollectionId). The researcher needs a library card to file a DAR, and the
+   * approval rules join {@code library_card}, so the loader gives each researcher one.
    *
    * @param parentKey null for an original DAR; the DAR that a closeout closes
    * @param submittedDaysAgo null for a draft. The approval rules compare {@code submission_date}
@@ -288,7 +289,8 @@ public record SearchCorpus(
   /**
    * The state of each original DAR, by its key. A closeout has none of its own. As in
    * DarMetricsDAO.EXPIRATIONS, a closeout ends the access when it is filed before the term runs
-   * out; otherwise the term does. A closeout on the parent's own day counts.
+   * out; otherwise the term does. A closeout is a day or more newer than its parent: the loader
+   * rejects one that is not, since the election falls between the two.
    */
   public Map<String, DarState> darStates() {
     Map<String, DarRow> byKey =
