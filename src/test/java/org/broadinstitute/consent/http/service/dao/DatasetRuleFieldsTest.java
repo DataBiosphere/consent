@@ -214,10 +214,15 @@ class DatasetRuleFieldsTest extends DAOTestHelper {
     Integer otherDac =
         dacDAO.createDac("dac " + randomAlphabetic(10), "description", "email", user.getUserId());
     Integer other = insertPublished("{\"generalUse\": true}", otherDac);
+    String before = fullRow(other);
+    String beforeDate = rowUpdateDate(other);
     setRule(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL, true);
+    setRule(DACAutomationRuleType.GRU_V1, true);
 
     updateRuleFields();
 
+    assertEquals(before, fullRow(other));
+    assertEquals(beforeDate, rowUpdateDate(other));
     assertEquals(new Row(otherDac, "PRE_AUTHORIZED", false), row(other).orElseThrow());
   }
 
@@ -233,14 +238,20 @@ class DatasetRuleFieldsTest extends DAOTestHelper {
             insertPublished("{\"hmbResearch\": true}", dacId),
             insertPublished("{\"generalUse\": true, \"nonProfitUse\": true}", dacId),
             insertPublished("{\"diseaseRestrictions\": [\"DOID_162\"]}", dacId),
-            insertPublished("{}", dacId));
+            insertPublished("{}", dacId),
+            insertPublished(null, dacId),
+            insertPublished("not a data use", dacId));
     record Change(DACAutomationRuleType type, boolean enabled) {}
     List<Change> changes =
         List.of(
             new Change(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL, true),
             new Change(DACAutomationRuleType.GRU_V1, true),
             new Change(DACAutomationRuleType.HMB_V1, true),
+            new Change(DACAutomationRuleType.GRU_DSV1, true),
+            new Change(DACAutomationRuleType.HMB_DSV1, true),
             new Change(DACAutomationRuleType.GRU_V1, false),
+            new Change(DACAutomationRuleType.GRU_DSV1, false),
+            new Change(DACAutomationRuleType.HMB_DSV1, false),
             new Change(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL, false),
             new Change(DACAutomationRuleType.HMB_V1, false));
     for (Change change : changes) {

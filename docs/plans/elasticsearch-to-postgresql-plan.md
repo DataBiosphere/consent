@@ -560,7 +560,7 @@ commits alone. "Forced" means that the write does not check `indexed_date`.
 | 10 | `DatasetRegistrationService.updateStudyFromRegistration` | One transaction in `DatasetServiceDAO.updateStudy` | After the commit and after the emails, through `indexStudy`. Published datasets, and each dataset that the update adds. | Refresh for each dataset that exists. First publication for each dataset that the update adds. | The transaction of `DatasetServiceDAO.updateStudy` |
 | 11 | `DatasetRegistrationService.updateDataset` | One transaction in `DatasetServiceDAO.updateDataset` | After the commit. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.updateDataset` |
 | 12 | `DacService.convertDacDatasetsToExternal` | One transaction in `DacServiceDAO.convertDacDatasetsToExternal` | After the commit. Forced. The list of ids comes from a separate read before the transaction. | Refresh | The transaction of `DacServiceDAO.convertDacDatasetsToExternal`, for the ids that this transaction converts. A dry run writes nothing. |
-| 13 | `DACAutomationRuleService.toggleRule` | One transaction for the rule and its audit row, in `DACAutomationRuleDAO`. The method that disables a rule calls `handle.commit()` in the callback. | On an executor, after the commit. Forced, for each dataset that `DatasetDAO.findDatasetsAssociatedWithDac` returns: `dataset.dac_id` is the DAC, or the `dataAccessCommitteeId` property names it. | Refresh | A new transaction on the request thread: the rule, its audit row, and the refresh of each dataset of that query |
+| 13 | `DACAutomationRuleService.toggleRule` | One transaction for the rule and its audit row, in `DACAutomationRuleDAO`. The method that disables a rule calls `handle.commit()` in the callback. | On an executor, after the commit. Forced, for each dataset that `DatasetDAO.findDatasetsAssociatedWithDac` returns: `dataset.dac_id` is the DAC, or the `dataAccessCommitteeId` property names it. | Refresh | A new transaction on the request thread: the rule, its audit row, and the rule fields of the rows of the published datasets whose `dataset.dac_id` is the DAC (DT-4525). It is not a refresh, and it leaves a dataset that names the DAC only in the property |
 | 14 | `PATCH` of a dataset in `DatasetResource` | One transaction in `DatasetServiceDAO.patchDataset` | After the commit, in the resource. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.patchDataset`. The call in the resource goes. |
 | 15 | Admin: `POST /api/dataset/index` | No owner. One statement sets `indexed_date` for each dataset before the send. A second statement sets `index_confirmed_date` for each dataset that Elasticsearch accepts. No audit row. | Forced, for each row of `dataset` | Build all: a refresh for each dataset | One transaction for each dataset |
 | 16 | Admin: `POST /api/dataset/index/{datasetId}` | No owner. The same two statements as row 15, for one dataset. No audit row. | Forced | First publication, by an admin | A new transaction: the publish operation |
@@ -626,8 +626,10 @@ Notes for the map:
     without a lock, takes the share lock on that DAC, locks the dataset, and reads `dac_id`
     again. If the value changed, the transaction fails with a conflict.
     `DatasetServiceDAO.updateDataset` makes such a check today, through `lockDatasetDacId`.
-  - The toggle also refreshes a dataset that names the DAC only in the `dataAccessCommitteeId`
-    property (row 13). A write to such a dataset must take the share lock on that DAC too.
+  - The toggle does not change the row of a dataset that names the DAC only in the
+    `dataAccessCommitteeId` property (row 13, DT-4525). Such a dataset has no `dac_id`, and the
+    builder gives it fixed rule fields. The toggle thus needs no share lock on that DAC from a
+    write to such a dataset. `DatasetPublication.lockDacs` still takes that lock.
   - A transaction that needs more than one DAC locks them in the sequence of `dac_id`. Examples
     are a conversion that changes the DAC of a dataset (row 6) and a study with datasets of
     different DACs.
