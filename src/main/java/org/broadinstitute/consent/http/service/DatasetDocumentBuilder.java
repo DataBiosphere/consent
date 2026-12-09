@@ -237,13 +237,31 @@ public class DatasetDocumentBuilder implements ConsentLogger {
    * request for it. Only the dataset half of each rule applies; the request half is unknowable at
    * indexing time. Mirrors {@code DACAutomationRuleService.applyRule}, shape gate first.
    */
-  private boolean isInstantApprovalEligible(Dataset dataset, Set<DACAutomationRuleType> dacRules) {
+  private static boolean isInstantApprovalEligible(
+      Dataset dataset, Set<DACAutomationRuleType> dacRules) {
     if (!DataUsePrimaryClassifier.hasCanonicalSinglePrimary(dataset.getDataUse())) {
       return false;
     }
     return Rules.implementationList.stream()
         .filter(rule -> dacRules.contains(rule.getRuleType()))
         .anyMatch(rule -> rule.datasetQualifies(dataset));
+  }
+
+  /** The fields of a document that come from the enabled rules of the dataset's DAC. */
+  public record RuleFields(SoApprovalModel soApprovalModel, boolean instantApprovalEligible) {}
+
+  /**
+   * The rule fields of a dataset that has a DAC. Reads only the data use of the dataset, so a DAC
+   * rule toggle can compute them without the rest of the document.
+   *
+   * @param dacRules the enabled rules of the dataset's DAC
+   */
+  public static RuleFields ruleFields(Dataset dataset, Set<DACAutomationRuleType> dacRules) {
+    return new RuleFields(
+        dacRules.contains(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL)
+            ? SoApprovalModel.PER_REQUEST
+            : SoApprovalModel.PRE_AUTHORIZED,
+        isInstantApprovalEligible(dataset, dacRules));
   }
 
   /**
@@ -305,13 +323,10 @@ public class DatasetDocumentBuilder implements ConsentLogger {
       term.setSoApprovalModel(SoApprovalModel.PRE_AUTHORIZED);
       term.setInstantApprovalEligible(false);
     } else if (Objects.nonNull(enabledRulesByDacId)) {
-      Set<DACAutomationRuleType> dacRules =
-          enabledRulesByDacId.getOrDefault(dataset.getDacId(), Set.of());
-      term.setSoApprovalModel(
-          dacRules.contains(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL)
-              ? SoApprovalModel.PER_REQUEST
-              : SoApprovalModel.PRE_AUTHORIZED);
-      term.setInstantApprovalEligible(isInstantApprovalEligible(dataset, dacRules));
+      RuleFields fields =
+          ruleFields(dataset, enabledRulesByDacId.getOrDefault(dataset.getDacId(), Set.of()));
+      term.setSoApprovalModel(fields.soApprovalModel());
+      term.setInstantApprovalEligible(fields.instantApprovalEligible());
     }
 
     if (Objects.nonNull(dataset.getDataUse())) {

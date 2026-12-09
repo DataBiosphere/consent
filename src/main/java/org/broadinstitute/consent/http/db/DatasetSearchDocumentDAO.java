@@ -61,6 +61,51 @@ public interface DatasetSearchDocumentDAO {
       """)
   List<Integer> lockDacs(@Bind("dacIds") List<Integer> dacIds);
 
+  /** A dataset of a DAC, under its lock, with the data use that its rule fields depend on. */
+  record LockedDacDataset(int datasetId, boolean published, String dataUse) {}
+
+  /**
+   * Locks the datasets with this {@code dac_id}, in id order. A dataset that names the DAC only in
+   * a property is not one of them: its rule fields do not depend on the rules of the DAC.
+   */
+  @RegisterConstructorMapper(LockedDacDataset.class)
+  @SqlQuery(
+      """
+      SELECT dataset_id,
+             indexed_date IS NOT NULL AS published,
+             data_use
+      FROM dataset
+      WHERE dac_id = :dacId
+      ORDER BY dataset_id
+      FOR NO KEY UPDATE
+      """)
+  List<LockedDacDataset> lockDatasetsOfDac(@Bind("dacId") int dacId);
+
+  /**
+   * Sets the two rule fields of the rows that exist, in the columns and in the document, and leaves
+   * each other field. It creates no row.
+   *
+   * @param instantApprovalIds the datasets of {@code datasetIds} that are eligible
+   * @return the ids of the rows it changed
+   */
+  @SqlQuery(
+      """
+      UPDATE dataset_search_document
+      SET so_approval_model = :soApprovalModel,
+          instant_approval = dataset_id = ANY(CAST(:instantApprovalIds AS int[])),
+          document = jsonb_set(
+              jsonb_set(document, '{soApprovalModel}', to_jsonb(CAST(:soApprovalModel AS text))),
+              '{instantApprovalEligible}',
+              to_jsonb(dataset_id = ANY(CAST(:instantApprovalIds AS int[])))),
+          update_date = now()
+      WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))
+      RETURNING dataset_id
+      """)
+  List<Integer> updateRuleFields(
+      @Bind("datasetIds") List<Integer> datasetIds,
+      @Bind("instantApprovalIds") List<Integer> instantApprovalIds,
+      @Bind("soApprovalModel") String soApprovalModel);
+
   /**
    * The DACs of the datasets: each {@code dac_id} and each DAC a {@code dataAccessCommitteeId}
    * property names.
