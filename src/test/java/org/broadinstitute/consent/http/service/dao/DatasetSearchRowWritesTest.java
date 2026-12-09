@@ -278,22 +278,23 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
 
   @Test
   void anApprovalOfADeletedDatasetIsNotFound() {
-    serviceDAO.deleteDataset(datasetDAO.findDatasetById(datasetId), user.getUserId());
+    Integer userId = user.getUserId();
+    serviceDAO.deleteDataset(datasetDAO.findDatasetById(datasetId), userId);
 
     assertThrows(
         NotFoundException.class,
-        () -> serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId()));
+        () -> serviceDAO.updateDatasetApproval(datasetId, dacId, true, userId));
   }
 
   @Test
   void anApprovalAfterADacMoveIsNotFoundAndChangesNothing() {
-    Integer otherDacId =
-        dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    Integer userId = user.getUserId();
+    Integer otherDacId = dacDAO.createDac("dac " + UUID.randomUUID(), "description", userId);
     datasetDAO.updateDatasetDacId(datasetId, otherDacId);
 
     assertThrows(
         NotFoundException.class,
-        () -> serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId()));
+        () -> serviceDAO.updateDatasetApproval(datasetId, dacId, true, userId));
     assertNull(datasetDAO.findDatasetById(datasetId).getDacApproval());
   }
 
