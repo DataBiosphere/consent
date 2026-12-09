@@ -62,7 +62,7 @@
       "es": "library-studies-sort-total-participants",
       "typed": {"view": "studies", "scope": {"library": null}, "filters": [{"key": "dataType", "values": ["WGS"]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "totalParticipants", "order": "desc"}, "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-datasets-registry.md#1-keys", "expect": "a dataType, dataUse or dac filter matches a whole value; ES matches words inside the value", "status": "proposed"}]
     },
     {
       "id": "sort-dataset-count-admin",
