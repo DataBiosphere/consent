@@ -41,6 +41,15 @@
       "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by dataCustodianEmail; ES ignores this sort", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
     },
     {
+      "id": "studies-sort-custodian-email-desc",
+      "caller": "Submissions page",
+      "user": {"roles": ["DATASUBMITTER"], "userId": 21, "email": "dana@example.org"},
+      "es": "submissions-studies-custodian-sort",
+      "typed": {"view": "studies", "scope": {"ownedByMe": true}, "sort": {"key": "dataCustodianEmail", "order": "desc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by dataCustodianEmail; ES ignores this sort", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    },
+    {
       "id": "counts",
       "caller": "Submissions page",
       "user": {"roles": ["DATASUBMITTER"], "userId": 21, "email": "dana@example.org"},
