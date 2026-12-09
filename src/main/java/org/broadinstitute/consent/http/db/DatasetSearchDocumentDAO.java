@@ -137,6 +137,8 @@ public interface DatasetSearchDocumentDAO {
    * each other field. It creates no row.
    *
    * @param instantApprovalIds the datasets of {@code datasetIds} that are eligible
+   * @param soApprovalModel the value of the column: the name of the constant
+   * @param documentSoApprovalModel the value in the document: the serialized name of the constant
    * @return the ids of the rows it changed
    */
   @SqlQuery(
@@ -145,7 +147,8 @@ public interface DatasetSearchDocumentDAO {
       SET so_approval_model = :soApprovalModel,
           instant_approval = dataset_id = ANY(CAST(:instantApprovalIds AS int[])),
           document = jsonb_set(
-              jsonb_set(document, '{soApprovalModel}', to_jsonb(CAST(:soApprovalModel AS text))),
+              jsonb_set(
+                  document, '{soApprovalModel}', to_jsonb(CAST(:documentSoApprovalModel AS text))),
               '{instantApprovalEligible}',
               to_jsonb(dataset_id = ANY(CAST(:instantApprovalIds AS int[])))),
           update_date = now()
@@ -155,7 +158,8 @@ public interface DatasetSearchDocumentDAO {
   List<Integer> updateRuleFields(
       @Bind("datasetIds") List<Integer> datasetIds,
       @Bind("instantApprovalIds") List<Integer> instantApprovalIds,
-      @Bind("soApprovalModel") String soApprovalModel);
+      @Bind("soApprovalModel") String soApprovalModel,
+      @Bind("documentSoApprovalModel") String documentSoApprovalModel);
 
   /**
    * The DACs of the datasets: each {@code dac_id} and each DAC a {@code dataAccessCommitteeId}

@@ -41,8 +41,6 @@ import org.jdbi.v3.core.Handle;
  */
 public final class DatasetPublication {
 
-  private static final DataUseParser DATA_USE_PARSER = new DataUseParser();
-
   private DatasetPublication() {}
 
   /** Share-locks the DACs in id order. Call it first in the transaction. */
@@ -125,11 +123,13 @@ public final class DatasetPublication {
             .filter(assignment -> assignment.dacId() == dacId)
             .map(DACRuleAssignment::ruleType)
             .collect(Collectors.toUnmodifiableSet());
+    // A parser for this call only: it keeps each data use that it parses.
+    DataUseParser dataUseParser = new DataUseParser();
     SoApprovalModel soApprovalModel = null;
     List<Integer> instantApprovalIds = new ArrayList<>();
     for (LockedDacDataset locked : published) {
       Dataset dataset = new Dataset();
-      dataset.setDataUse(DATA_USE_PARSER.parseDataUse(locked.dataUse()));
+      dataset.setDataUse(dataUseParser.parseDataUse(locked.dataUse()));
       RuleFields fields = DatasetDocumentBuilder.ruleFields(dataset, dacRules);
       soApprovalModel = fields.soApprovalModel();
       if (fields.instantApprovalEligible()) {
@@ -137,7 +137,11 @@ public final class DatasetPublication {
       }
     }
     List<Integer> ids = published.stream().map(LockedDacDataset::datasetId).toList();
-    return dao.updateRuleFields(ids, instantApprovalIds, soApprovalModel.name()).stream()
+    // The document has the serialized name, as the full build writes it through Gson.
+    String serialized = GsonUtil.getInstance().toJsonTree(soApprovalModel).getAsString();
+    return dao
+        .updateRuleFields(ids, instantApprovalIds, soApprovalModel.name(), serialized)
+        .stream()
         .sorted()
         .toList();
   }
