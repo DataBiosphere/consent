@@ -782,16 +782,15 @@ public class DatasetService implements ConsentLogger {
     // resource)
     if (currentApprovalState == null || !currentApprovalState) {
       DatasetServiceDAO.ApprovalUpdate update =
-          datasetServiceDAO.updateDatasetApproval(datasetId, approval, user.getUserId());
+          datasetServiceDAO.updateDatasetApproval(
+              datasetId, dataset.getDacId(), approval, user.getUserId());
       currentApprovalState = update.previous();
       try {
         if (!update.indexIds().isEmpty()) {
           elasticSearchService.indexDatasets(update.indexIds());
         }
-      } catch (IOException ioException) {
-        logWarn(
-            "Error updating entry in ElasticSearch for dataset Id: %d".formatted(datasetId),
-            ioException);
+      } catch (IOException | RuntimeException e) {
+        logWarn("Error updating entry in ElasticSearch for dataset Id: %d".formatted(datasetId), e);
       }
       datasetReturn = datasetDAO.findDatasetWithoutFSOInformation(datasetId);
     } else {

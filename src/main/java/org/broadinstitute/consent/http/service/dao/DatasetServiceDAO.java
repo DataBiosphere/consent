@@ -799,7 +799,8 @@ public class DatasetServiceDAO implements ConsentLogger {
   /**
    * The approval of a dataset before an approval update, and the ids to send to Elasticsearch:
    * while the search row writes are on, only a dataset published at the commit. The send comes
-   * after the commit, so a removal in between can still reach Elasticsearch.
+   * after the commit, so a removal in between can still reach Elasticsearch, and that send stamps
+   * {@code indexed_date} again, which publishes the PostgreSQL row again.
    */
   public record ApprovalUpdate(Boolean previous, List<Integer> indexIds) {}
 
@@ -807,13 +808,18 @@ public class DatasetServiceDAO implements ConsentLogger {
    * Sets the DAC approval and refreshes the search row in one transaction. The prior approval is
    * read under the dataset lock, so two concurrent decisions apply one after the other.
    *
+   * @throws NotFoundException when the dataset is gone or no longer belongs to {@code dacId}
    * @throws IllegalArgumentException when the dataset is already approved and this is no approval
    */
-  public ApprovalUpdate updateDatasetApproval(Integer datasetId, Boolean approval, Integer userId) {
+  public ApprovalUpdate updateDatasetApproval(
+      Integer datasetId, Integer dacId, Boolean approval, Integer userId) {
     return jdbi.inTransaction(
         handle -> {
           List<Integer> datasetIds = List.of(datasetId);
           lockForSearchRows(handle, datasetIds);
+          if (!Objects.equals(datasetDAO.lockDatasetDacId(datasetId), dacId)) {
+            throw new NotFoundException("Dataset not found");
+          }
           Boolean previous = datasetDAO.lockDatasetDacApproval(datasetId);
           if (Boolean.TRUE.equals(previous)) {
             if (!Boolean.TRUE.equals(approval)) {

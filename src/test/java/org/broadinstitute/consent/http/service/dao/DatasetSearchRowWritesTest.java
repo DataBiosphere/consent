@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.ws.rs.NotFoundException;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -166,7 +167,7 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
   void anApprovalRefreshesThePublishedRow() {
     publish();
 
-    serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId());
+    serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId());
 
     assertTrue(datasetDAO.findDatasetById(datasetId).getDacApproval());
     assertTrue(document().contains("\"dacApproval\": true"));
@@ -175,7 +176,8 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
   @Test
   void anApprovalOfAnUnpublishedDatasetDoesNotPublishIt() {
     assertEquals(
-        List.of(), serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId()).indexIds());
+        List.of(),
+        serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId()).indexIds());
 
     assertTrue(datasetDAO.findDatasetById(datasetId).getDacApproval());
     assertNull(document());
@@ -239,18 +241,18 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
     assertEquals(
         List.of(datasetId),
         new DatasetServiceDAO(jdbi)
-            .updateDatasetApproval(datasetId, true, user.getUserId())
+            .updateDatasetApproval(datasetId, dacId, true, user.getUserId())
             .indexIds());
   }
 
   @Test
   void aSecondApprovalWritesNothing() {
     publish();
-    serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId());
+    serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId());
 
     assertEquals(
         new ApprovalUpdate(true, List.of()),
-        serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId()));
+        serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId()));
   }
 
   @Test
@@ -263,7 +265,7 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
       approver.execute("UPDATE dataset SET dac_approval = true WHERE dataset_id = ?", datasetId);
       denial =
           CompletableFuture.supplyAsync(
-              () -> writesOff.updateDatasetApproval(datasetId, false, userId));
+              () -> writesOff.updateDatasetApproval(datasetId, dacId, false, userId));
       DatasetPublicationTest.awaitABlockedSession(jdbi, approver);
       approver.commit();
     }
@@ -275,8 +277,30 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
   }
 
   @Test
+  void anApprovalOfADeletedDatasetIsNotFound() {
+    serviceDAO.deleteDataset(datasetDAO.findDatasetById(datasetId), user.getUserId());
+
+    assertThrows(
+        NotFoundException.class,
+        () -> serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId()));
+  }
+
+  @Test
+  void anApprovalAfterADacMoveIsNotFoundAndChangesNothing() {
+    Integer otherDacId =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    datasetDAO.updateDatasetDacId(datasetId, otherDacId);
+
+    assertThrows(
+        NotFoundException.class,
+        () -> serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId()));
+    assertNull(datasetDAO.findDatasetById(datasetId).getDacApproval());
+  }
+
+  @Test
   void aFailedRowWriteRollsBackAnApproval() {
-    assertRollsBack(() -> serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId()));
+    assertRollsBack(
+        () -> serviceDAO.updateDatasetApproval(datasetId, dacId, true, user.getUserId()));
   }
 
   @Test
