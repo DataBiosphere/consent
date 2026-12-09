@@ -499,6 +499,16 @@ class StudySearchRowWritesTest extends DAOTestHelper {
     assertSingleJsonCustodians("[\"new@example.com\"]");
   }
 
+  @Test
+  void aCustodianChangeCollapsesDuplicateCustodianProperties() {
+    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", "string", "old@example.com");
+    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", "json", "[\"older@example.com\"]");
+
+    serviceDAO.updateStudyCustodians(studyId, "[\"new@example.com\"]");
+
+    assertSingleJsonCustodians("[\"new@example.com\"]");
+  }
+
   private void assertSingleJsonCustodians(String expected) {
     List<StudyProperty> custodians =
         studyDAO.findStudyById(studyId).getProperties().stream()
