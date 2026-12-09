@@ -198,7 +198,7 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
 
   /** The toggle waits on the DAC lock of the delete, and must then see the DAC as deleted. */
   @Test
-  void aToggleThatWaitsForADacDeleteFails() throws Exception {
+  void aToggleThatWaitsForADacDeleteFails() {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try (Handle delete = jdbi.open()) {
       delete.begin();
