@@ -2,12 +2,16 @@ package org.broadinstitute.consent.http.service.dao;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.models.DataUse;
@@ -15,7 +19,9 @@ import org.broadinstitute.consent.http.models.DataUseBuilder;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetPatch;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.ApprovalUpdate;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetUpdate;
+import org.jdbi.v3.core.Handle;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -168,7 +174,8 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
 
   @Test
   void anApprovalOfAnUnpublishedDatasetDoesNotPublishIt() {
-    assertEquals(List.of(), serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId()));
+    assertEquals(
+        List.of(), serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId()).indexIds());
 
     assertTrue(datasetDAO.findDatasetById(datasetId).getDacApproval());
     assertNull(document());
@@ -231,7 +238,40 @@ class DatasetSearchRowWritesTest extends DAOTestHelper {
   void anApprovalWhileTheWritesAreOffStillGoesToElasticsearch() {
     assertEquals(
         List.of(datasetId),
-        new DatasetServiceDAO(jdbi).updateDatasetApproval(datasetId, true, user.getUserId()));
+        new DatasetServiceDAO(jdbi)
+            .updateDatasetApproval(datasetId, true, user.getUserId())
+            .indexIds());
+  }
+
+  @Test
+  void aSecondApprovalWritesNothing() {
+    publish();
+    serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId());
+
+    assertEquals(
+        new ApprovalUpdate(true, List.of()),
+        serviceDAO.updateDatasetApproval(datasetId, true, user.getUserId()));
+  }
+
+  @Test
+  void aDenialWaitingOnAnApprovalFailsAndKeepsTheApproval() {
+    DatasetServiceDAO writesOff = new DatasetServiceDAO(jdbi);
+    Integer userId = user.getUserId();
+    CompletableFuture<ApprovalUpdate> denial;
+    try (Handle approver = jdbi.open()) {
+      approver.begin();
+      approver.execute("UPDATE dataset SET dac_approval = true WHERE dataset_id = ?", datasetId);
+      denial =
+          CompletableFuture.supplyAsync(
+              () -> writesOff.updateDatasetApproval(datasetId, false, userId));
+      DatasetPublicationTest.awaitABlockedSession(jdbi, approver);
+      approver.commit();
+    }
+
+    ExecutionException e =
+        assertThrows(ExecutionException.class, () -> denial.get(10, TimeUnit.SECONDS));
+    assertInstanceOf(IllegalArgumentException.class, e.getCause());
+    assertTrue(datasetDAO.findDatasetById(datasetId).getDacApproval());
   }
 
   @Test

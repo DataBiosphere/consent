@@ -25,6 +25,7 @@ import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -357,7 +358,7 @@ class DatasetPublicationTest extends DAOTestHelper {
       write =
           CompletableFuture.runAsync(
               () -> jdbi.useTransaction(h -> DatasetPublication.lockForWrite(h, ids)));
-      awaitABlockedSession(mover);
+      awaitABlockedSession(jdbi, mover);
       mover.commit();
     }
 
@@ -375,7 +376,7 @@ class DatasetPublicationTest extends DAOTestHelper {
     verifyNoInteractions(handle);
   }
 
-  private void awaitABlockedSession(Handle blocker) {
+  static void awaitABlockedSession(Jdbi jdbi, Handle blocker) {
     int blockerPid = blocker.createQuery("SELECT pg_backend_pid()").mapTo(Integer.class).one();
     Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
     while (Instant.now().isBefore(deadline)) {

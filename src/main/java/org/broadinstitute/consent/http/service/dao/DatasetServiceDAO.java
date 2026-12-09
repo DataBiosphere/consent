@@ -797,19 +797,34 @@ public class DatasetServiceDAO implements ConsentLogger {
   }
 
   /**
-   * Sets the DAC approval and refreshes the search row in one transaction.
-   *
-   * @return the ids to send to Elasticsearch: while the search row writes are on, only a dataset
-   *     published at the commit. The send comes after the commit, so a removal in between can still
-   *     reach Elasticsearch.
+   * The approval of a dataset before an approval update, and the ids to send to Elasticsearch:
+   * while the search row writes are on, only a dataset published at the commit. The send comes
+   * after the commit, so a removal in between can still reach Elasticsearch.
    */
-  public List<Integer> updateDatasetApproval(Integer datasetId, Boolean approval, Integer userId) {
+  public record ApprovalUpdate(Boolean previous, List<Integer> indexIds) {}
+
+  /**
+   * Sets the DAC approval and refreshes the search row in one transaction. The prior approval is
+   * read under the dataset lock, so two concurrent decisions apply one after the other.
+   *
+   * @throws IllegalArgumentException when the dataset is already approved and this is no approval
+   */
+  public ApprovalUpdate updateDatasetApproval(Integer datasetId, Boolean approval, Integer userId) {
     return jdbi.inTransaction(
         handle -> {
           List<Integer> datasetIds = List.of(datasetId);
           lockForSearchRows(handle, datasetIds);
+          Boolean previous = datasetDAO.lockDatasetDacApproval(datasetId);
+          if (Boolean.TRUE.equals(previous)) {
+            if (!Boolean.TRUE.equals(approval)) {
+              throw new IllegalArgumentException("Dataset is already approved");
+            }
+            return new ApprovalUpdate(previous, List.of());
+          }
           datasetDAO.updateDatasetApproval(approval, userId, datasetId);
-          return searchRowWrites ? DatasetPublication.refresh(handle, datasetIds) : datasetIds;
+          List<Integer> indexIds =
+              searchRowWrites ? DatasetPublication.refresh(handle, datasetIds) : datasetIds;
+          return new ApprovalUpdate(previous, indexIds);
         });
   }
 

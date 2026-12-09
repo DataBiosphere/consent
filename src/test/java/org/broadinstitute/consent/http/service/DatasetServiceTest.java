@@ -87,6 +87,7 @@ import org.broadinstitute.consent.http.service.DatasetService.StudyPageAccess;
 import org.broadinstitute.consent.http.service.ElasticSearchService.Reindex;
 import org.broadinstitute.consent.http.service.dao.DatasetDeletionException;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
+import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.ApprovalUpdate;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.BeforeEach;
@@ -683,7 +684,8 @@ class DatasetServiceTest extends AbstractTestHelper {
     Dac dac = new Dac();
     dac.setName("DAC NAME");
     when(dacDAO.findById(3)).thenReturn(dac);
-    when(datasetServiceDAO.updateDatasetApproval(1, true, 1)).thenReturn(List.of(1));
+    when(datasetServiceDAO.updateDatasetApproval(1, true, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
@@ -700,12 +702,29 @@ class DatasetServiceTest extends AbstractTestHelper {
     dataset.setDatasetId(1);
     User user = new User();
     user.setUserId(1);
-    when(datasetServiceDAO.updateDatasetApproval(1, true, 1)).thenReturn(List.of());
+    when(datasetServiceDAO.updateDatasetApproval(1, true, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of()));
     when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
 
     datasetService.approveDataset(dataset, user, true);
 
     verify(elasticSearchService, never()).indexDatasets(any());
+  }
+
+  @Test
+  void testApproveDatasetSendsNoEmailWhenAnotherChairApprovedFirst() throws Exception {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    User user = new User();
+    user.setUserId(1);
+    when(datasetServiceDAO.updateDatasetApproval(1, true, 1))
+        .thenReturn(new ApprovalUpdate(true, List.of()));
+    when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
+
+    datasetService.approveDataset(dataset, user, true);
+
+    verify(elasticSearchService, never()).indexDatasets(any());
+    verify(emailService, never()).sendMessage(any(), any());
   }
 
   @Test
@@ -735,11 +754,12 @@ class DatasetServiceTest extends AbstractTestHelper {
     dac.setName("DAC NAME");
     dac.setEmail("dacEmail@gmail.com");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, false, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
     assertFalse(returnedDataset.getDacApproval());
-    verify(datasetServiceDAO).updateDatasetApproval(1, false, 1);
 
     // send denied email, naming the dataset in the body and referencing it by identifier.
     // Asserted against literals rather than dataset.getName()/getDatasetIdentifier() so the
@@ -772,6 +792,8 @@ class DatasetServiceTest extends AbstractTestHelper {
     Dac dac = new Dac();
     dac.setName("DAC NAME");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, false, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
