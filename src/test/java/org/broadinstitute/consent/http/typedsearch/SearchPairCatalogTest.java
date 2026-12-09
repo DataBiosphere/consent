@@ -152,7 +152,7 @@ class SearchPairCatalogTest {
     fields(node, PAIR_FIELDS, Set.of("id", "caller", "user", "es", "compare"), "pair", errors);
     fields(node.path("user"), USER_FIELDS, Set.of("roles"), "user", errors);
     if (node.has("browser")) {
-      fields(node.get("browser"), BROWSER_FIELDS, Set.of("assetType"), "browser", errors);
+      fields(node.get("browser"), BROWSER_FIELDS, Set.of(), "browser", errors);
     }
     Set<String> roles = TypedSearchFixtures.roles(node);
     Set<String> known =

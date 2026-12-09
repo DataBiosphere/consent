@@ -43,7 +43,9 @@ One file for each group of callers:
   `dacIds`, `institutionId`).
 - `typed` or `dashboard` (`method`, and `isChair` and `dacIds` for `getDacSearchCounts`).
 - `browser` (optional): what duos-ui does with the ES response before it shows it. The asset tabs
-  send the tab counts request and page, sort, and filter the rows in the browser.
+  send the tab counts request and page, sort, and filter the rows of `assetType` in the browser.
+  The tab counts take each asset total from the rows of its type after the browser applies the
+  row filters (`rowFilters`).
 - `eachSort` (optional): the pair stands for one pair for each key, which sorts ascending by it in
   `typed` and in `browser`. Its id ends with the key.
 - `compare`: what the replay compares: `ids`, `order`, `total`, `facets`, `totals` (the counts
