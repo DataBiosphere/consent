@@ -395,7 +395,7 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
     assertEquals(new Row(dacId, "PER_REQUEST", false), row());
   }
 
-  private void awaitALockWait() throws InterruptedException {
+  private void awaitALockWait() {
     for (int attempt = 0; attempt < 100; attempt++) {
       int waiting =
           jdbi.withHandle(
@@ -411,7 +411,8 @@ class DACAutomationRuleServiceDAOTest extends DAOTestHelper {
       if (waiting > 0) {
         return;
       }
-      Thread.sleep(50);
+      // The wait is in the database, so the test thread does not sleep.
+      jdbi.useHandle(handle -> handle.execute("SELECT pg_sleep(0.05)"));
     }
     fail("the toggle never waited on a lock");
   }
