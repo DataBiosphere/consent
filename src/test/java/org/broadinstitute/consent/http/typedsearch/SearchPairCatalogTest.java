@@ -297,8 +297,9 @@ class SearchPairCatalogTest {
       target
           .getValue()
           .forEach(f -> es.addAll(SearchPairs.clauseValues(pair.request().path("body"), f)));
-      if (!ids.isMissingNode()
-          && !(ids.isArray() ? strings(ids) : Set.of(ids.asText())).equals(es)) {
+      if (ids.isMissingNode()
+          ? !es.isEmpty()
+          : !(ids.isArray() ? strings(ids) : Set.of(ids.asText())).equals(es)) {
         errors.add("scope " + target.getKey() + " is not " + es + " of the ES body");
       }
     }
