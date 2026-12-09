@@ -186,6 +186,10 @@ public class DatasetServiceDAO implements ConsentLogger {
 
     jdbi.useTransaction(
         handle -> {
+          if (searchRowWrites) {
+            DatasetPublication.lockDacs(
+                handle, datasets.stream().map(DatasetInsert::dacId).toList());
+          }
           Integer studyId = null;
           if (Objects.nonNull(study)) {
             studyId = executeInsertStudy(handle, study);
@@ -205,6 +209,9 @@ public class DatasetServiceDAO implements ConsentLogger {
                     insert.files());
 
             createdDatasets.add(datasetId);
+          }
+          if (searchRowWrites && !datasets.isEmpty()) {
+            DatasetPublication.publish(handle, datasets.getFirst().userId(), createdDatasets);
           }
         });
     return createdDatasets;
