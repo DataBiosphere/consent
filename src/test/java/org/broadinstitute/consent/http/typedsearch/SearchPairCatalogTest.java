@@ -313,7 +313,10 @@ class SearchPairCatalogTest {
     assertEquals(List.of(), shape, pair + ": request");
   }
 
-  /** The typed scope names the ids that the ES body asks for, and only DACs of the user. */
+  /**
+   * The typed scope names the ids that the ES body asks for, only DACs of the user, and for
+   * ownedByMe the id and email of the user.
+   */
   @ParameterizedTest(name = "{0}")
   @MethodSource("typedPairs")
   void typedScopeIsTheTargetOfTheRequest(SearchPairs.Pair pair) {
@@ -338,6 +341,14 @@ class SearchPairCatalogTest {
         && !strings(pair.node().path("user").path("dacIds"))
             .containsAll(strings(scope.get("dacIds")))) {
       errors.add("scope dacIds names a DAC that is not a DAC of the user");
+    }
+    JsonNode user = pair.node().path("user");
+    if (scope.has("ownedByMe")
+        && (!SearchPairs.clauseValues(pair.request().path("body"), "createUserId")
+                .equals(Set.of(user.path("userId").asText()))
+            || !SearchPairs.clauseValues(pair.request().path("body"), "study.dataCustodianEmail")
+                .equals(user.has("email") ? Set.of(user.get("email").asText()) : Set.of()))) {
+      errors.add("an ownedByMe request names the id and email of the user");
     }
     assertEquals(List.of(), errors, pair.toString());
   }
