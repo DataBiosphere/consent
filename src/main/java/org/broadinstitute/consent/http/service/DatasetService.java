@@ -20,6 +20,7 @@ import jakarta.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,6 +36,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DaaDAO;
 import org.broadinstitute.consent.http.db.DacDAO;
 import org.broadinstitute.consent.http.db.DatasetAuthorizationReaderDAO;
@@ -44,6 +46,7 @@ import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.DataUseTranslationType;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.mail.message.DatasetApprovedMessage;
 import org.broadinstitute.consent.http.mail.message.DatasetDeniedMessage;
 import org.broadinstitute.consent.http.models.ApprovedDataset;
@@ -1281,6 +1284,10 @@ public class DatasetService implements ConsentLogger {
       // "PI institution 999999 does not exist" into an opaque 500.
       throw ex;
     } catch (Exception ex) {
+      if (ExceptionUtils.getThrowableList(ex).stream()
+          .anyMatch(t -> t instanceof SQLException e && "40P01".equals(e.getSQLState()))) {
+        throw new ConsentConflictException("Another change held the same data. Try again.");
+      }
       logException(ex);
       throw new InternalServerErrorException(
           "An error occurred patching study %s".formatted(studyId));

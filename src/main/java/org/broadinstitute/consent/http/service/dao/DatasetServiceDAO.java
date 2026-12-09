@@ -544,12 +544,20 @@ public class DatasetServiceDAO implements ConsentLogger {
   public Study patchStudy(Study study, User user, StudyPatch patch) {
     jdbi.useTransaction(
         handle -> {
+          List<Integer> datasetIds = lockStudyForWrite(handle, study.getStudyId());
+          // Fields the patch leaves out are written back, so take them as stored, not as read
+          // before the transaction.
+          Study current = handle.attach(StudyDAO.class).findStudyById(study.getStudyId());
+          if (current == null) {
+            throw new NotFoundException("Study not found");
+          }
           // Convert the patch to a StudyUpdate for reuse of existing methods
-          StudyUpdate studyUpdate = convertToStudyUpdate(study, user, patch);
+          StudyUpdate studyUpdate = convertToStudyUpdate(current, user, patch);
           executeUpdateStudyKeepProps(handle, studyUpdate);
           // Blank string signals intent to remove the property
           deleteBlankPatchedStudyProps(handle, study.getStudyId(), patch);
           retireLegacyPiInstitutionProp(handle, study.getStudyId(), patch);
+          refreshSearchRows(handle, datasetIds);
         });
     return studyDAO.findStudyById(study.getStudyId());
   }
@@ -867,6 +875,20 @@ public class DatasetServiceDAO implements ConsentLogger {
     if (searchRowWrites) {
       DatasetPublication.lockForWrite(handle, datasetIds);
     }
+  }
+
+  /**
+   * Locks the study for a write to it, and while the search row writes are on, its DACs and
+   * datasets as well.
+   *
+   * @return the ids of the datasets whose search rows the write refreshes
+   */
+  private List<Integer> lockStudyForWrite(Handle handle, Integer studyId) {
+    if (searchRowWrites) {
+      return DatasetPublication.lockForStudyWrite(handle, studyId, List.of());
+    }
+    handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId);
+    return List.of();
   }
 
   private void refreshSearchRows(Handle handle, List<Integer> datasetIds) {

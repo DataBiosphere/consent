@@ -37,6 +37,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -57,6 +58,7 @@ import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.DataUseTranslationType;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.mail.message.DatasetApprovedMessage;
 import org.broadinstitute.consent.http.mail.message.DatasetDeniedMessage;
 import org.broadinstitute.consent.http.models.ApprovedDataset;
@@ -2534,6 +2536,39 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(1)).thenReturn(study);
     when(datasetServiceDAO.patchStudy(any(), any(), any()))
         .thenThrow(new RuntimeException("DB error"));
+
+    assertThrows(
+        InternalServerErrorException.class, () -> datasetService.patchStudy(1, user, patch));
+  }
+
+  @Test
+  void testPatchStudy_DeadlockIsAConflict() {
+    Study study = new Study();
+    study.setStudyId(1);
+    User user = new User();
+    StudyPatch patch =
+        new StudyPatch(
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.patchStudy(any(), any(), any()))
+        .thenThrow(new RuntimeException(new SQLException("deadlock detected", "40P01")));
+
+    assertThrows(ConsentConflictException.class, () -> datasetService.patchStudy(1, user, patch));
+  }
+
+  @Test
+  void testPatchStudy_OtherDatabaseErrorIsAServerError() {
+    Study study = new Study();
+    study.setStudyId(1);
+    User user = new User();
+    StudyPatch patch =
+        new StudyPatch(
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.patchStudy(any(), any(), any()))
+        .thenThrow(new RuntimeException(new SQLException("disk full", "53100")));
 
     assertThrows(
         InternalServerErrorException.class, () -> datasetService.patchStudy(1, user, patch));

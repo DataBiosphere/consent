@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.ws.rs.NotFoundException;
 import java.util.List;
 import java.util.UUID;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -13,6 +14,7 @@ import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
 import org.broadinstitute.consent.http.models.Study;
+import org.broadinstitute.consent.http.models.StudyPatch;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetInsert;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetUpdate;
@@ -316,5 +318,99 @@ class StudySearchRowWritesTest extends DAOTestHelper {
 
   private DatasetUpdate datasetUpdate(String name) {
     return new DatasetUpdate(datasetId, name, user.getUserId(), dacId, List.of(), List.of());
+  }
+
+  private void patchStudy(DatasetServiceDAO dao, String name) {
+    StudyPatch patch =
+        new StudyPatch(
+            name, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+    dao.patchStudy(studyDAO.findStudyById(studyId), user, patch);
+  }
+
+  @Test
+  void aStudyPatchRefreshesThePublishedRows() {
+    publish(datasetId);
+
+    patchStudy(serviceDAO, "patched study");
+
+    assertTrue(document(datasetId).contains("patched study"));
+  }
+
+  @Test
+  void aStudyPatchWritesNoRowWhileTheWritesAreOff() {
+    publish(datasetId);
+
+    patchStudy(new DatasetServiceDAO(jdbi), "patched study");
+
+    assertFalse(document(datasetId).contains("patched study"));
+  }
+
+  @Test
+  void aFailedRowWriteRollsBackAStudyPatch() {
+    publish(datasetId);
+    String name = studyDAO.findStudyById(studyId).getName();
+
+    failingRowWrites(() -> patchStudy(serviceDAO, "patched study"));
+
+    assertEquals(name, studyDAO.findStudyById(studyId).getName());
+  }
+
+  @Test
+  void aStudyPatchKeepsTheStoredValuesOfTheFieldsItLeavesOut() {
+    Study readBeforeARename = studyDAO.findStudyById(studyId);
+    executeSql("UPDATE study SET name = 'renamed study' WHERE study_id = %d".formatted(studyId));
+    StudyPatch descriptionOnly =
+        new StudyPatch(
+            null,
+            null,
+            "new description",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    serviceDAO.patchStudy(readBeforeARename, user, descriptionOnly);
+
+    assertEquals("renamed study", studyDAO.findStudyById(studyId).getName());
+  }
+
+  @Test
+  void aPatchOfAStudyThatIsGoneIsNotFound() {
+    Study gone = studyDAO.findStudyById(studyId);
+    gone.setStudyId(-1);
+    StudyPatch patch =
+        new StudyPatch(
+            "patched study",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertThrows(NotFoundException.class, () -> serviceDAO.patchStudy(gone, user, patch));
   }
 }
