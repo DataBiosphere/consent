@@ -9,6 +9,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -20,7 +21,12 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.db.DarMetricsDAO;
+import org.broadinstitute.consent.http.db.DataAccessRequestDAO;
+import org.broadinstitute.consent.http.db.DatasetDAO;
+import org.broadinstitute.consent.http.enumeration.AccessEndReason;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.enumeration.VoteType;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -122,6 +128,12 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     assertEquals(
         CORPUS.dars().stream().map(DarRow::researcherKey).distinct().count(),
         count("library_card"));
+    assertEquals(
+        CORPUS.dars().stream()
+            .filter(d -> d.approved() != null)
+            .mapToInt(d -> d.datasetAliases().size())
+            .sum(),
+        count("election"));
   }
 
   /**
@@ -201,6 +213,147 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     assertEquals(List.of(String.valueOf(collections)), rows("SELECT count FROM counter"));
   }
 
+  /**
+   * The app's own rules give each original DAR the state that {@link SearchCorpus#darStates()}
+   * gives it: only an approved DAR grants access (DataAccessRequestDAO.findApprovedDARsByDatasetId,
+   * DatasetDAO.getApprovedDatasets), and the access of a closed-out or expired DAR has ended for
+   * that reason (DarMetricsDAO.findExpirations).
+   */
+  @Test
+  void theAppGivesEachDarItsState() {
+    LoadedCorpus loaded = load(CORPUS);
+    Map<String, DarRow> dars =
+        CORPUS.dars().stream().collect(Collectors.toMap(DarRow::key, d -> d));
+    Map<String, String> keyOfDarId = new HashMap<>();
+    loaded.darIds().forEach((key, id) -> keyOfDarId.put(String.valueOf(id), key));
+    Map<String, String> darOfCollection = new HashMap<>();
+    rows("SELECT collection_id, id FROM data_access_request WHERE parent_id IS NULL")
+        .forEach(r -> darOfCollection.put(r.split("\\|")[0], keyOfDarId.get(r.split("\\|")[1])));
+    Instant now = Instant.now();
+    Map<String, AccessEndReason> ends = new HashMap<>();
+    jdbi.onDemand(DarMetricsDAO.class)
+        .findExpirations(Instant.EPOCH, now, null, now, 100, 0)
+        .forEach(e -> ends.put(darOfCollection.get(String.valueOf(e.collectionId())), e.reason()));
+    DataAccessRequestDAO darDAO = jdbi.onDemand(DataAccessRequestDAO.class);
+    DatasetDAO datasetDAO = jdbi.onDemand(DatasetDAO.class);
+
+    CORPUS
+        .darStates()
+        .forEach(
+            (key, state) -> {
+              DarRow dar = dars.get(key);
+              boolean grants =
+                  dar.datasetAliases().stream()
+                      .allMatch(
+                          a ->
+                              darDAO
+                                  .findApprovedDARsByDatasetId(loaded.datasetIds().get(a))
+                                  .stream()
+                                  .anyMatch(d -> d.getId().equals(loaded.darIds().get(key))));
+              assertEquals(state == DarState.APPROVED, grants, key);
+              assertEquals(
+                  state == DarState.APPROVED,
+                  !datasetDAO
+                      .getApprovedDatasets(loaded.userIds().get(dar.researcherKey()))
+                      .isEmpty(),
+                  key);
+              AccessEndReason end =
+                  switch (state) {
+                    case CLOSED_OUT -> AccessEndReason.CLOSED_OUT;
+                    case EXPIRED -> AccessEndReason.EXPIRED;
+                    default -> null;
+                  };
+              assertEquals(end, ends.get(key), key);
+            });
+  }
+
+  /**
+   * Each dataset of a decided DAR has one Closed DataAccess election an hour after the DAR, with
+   * the votes the app opens: a DAC vote for each chair and member, and CHAIRPERSON, FINAL and
+   * AGREEMENT votes for each chair. Only the first chair's FINAL vote is cast, with the decision.
+   */
+  @Test
+  void opensEachElectionWithTheAppsVotes() {
+    assertVotes(CORPUS);
+  }
+
+  /** The decided DARs are in DAC A, which has no member: give it the members of DAC B. */
+  @Test
+  void opensADacVoteForEachMember() {
+    DacRow b =
+        CORPUS.dacs().stream()
+            .filter(d -> d.key().equals(SearchCorpusCore.DAC_B))
+            .findFirst()
+            .get();
+    assertVotes(
+        new SearchCorpus(
+            CORPUS.users(),
+            CORPUS.dacs().stream()
+                .map(
+                    d ->
+                        d.key().equals(SearchCorpusCore.DAC_A)
+                            ? new DacRow(d.key(), d.name(), d.chairKeys(), b.memberKeys())
+                            : d)
+                .toList(),
+            CORPUS.studies(),
+            CORPUS.datasets(),
+            CORPUS.assets(),
+            CORPUS.dars()));
+  }
+
+  private static void assertVotes(SearchCorpus corpus) {
+    LoadedCorpus loaded = load(corpus);
+    Map<String, DacRow> dacs =
+        corpus.dacs().stream().collect(Collectors.toMap(DacRow::key, d -> d));
+    Map<Integer, String> dacOfAlias = new HashMap<>();
+    corpus.datasets().forEach(d -> dacOfAlias.put(d.alias(), d.dacKey()));
+    Set<String> expected = new HashSet<>();
+    for (DarRow dar : corpus.dars().stream().filter(d -> d.approved() != null).toList()) {
+      for (Integer alias : dar.datasetAliases()) {
+        DacRow dac = dacs.get(dacOfAlias.get(alias));
+        String decider = dac.chairKeys().iterator().next();
+        String election =
+            "%s|%s|Closed|%d"
+                .formatted(
+                    loaded.darIds().get(dar.key()),
+                    loaded.datasetIds().get(alias),
+                    dar.submittedDaysAgo() * 24 + SearchCorpusLoader.DAR_HOURS - 1);
+        for (String chair : dac.chairKeys()) {
+          for (VoteType type :
+              List.of(VoteType.DAC, VoteType.CHAIRPERSON, VoteType.FINAL, VoteType.AGREEMENT)) {
+            String vote =
+                type == VoteType.FINAL && chair.equals(decider)
+                    ? (dar.approved() ? "t" : "f")
+                    : "null";
+            expected.add(
+                "%s|%s|%s|%s"
+                    .formatted(election, type.getValue(), loaded.userIds().get(chair), vote));
+          }
+        }
+        for (String member : dac.memberKeys()) {
+          expected.add("%s|DAC|%s|null".formatted(election, loaded.userIds().get(member)));
+        }
+      }
+    }
+
+    assertEquals(
+        expected,
+        Set.copyOf(
+            rows(
+                """
+                SELECT dar.id, e.dataset_id, e.status,
+                  ROUND(EXTRACT(EPOCH FROM now() - e.create_date) / 3600), v.type, v.user_id,
+                  v.vote
+                FROM election e
+                JOIN data_access_request dar ON dar.reference_id = e.reference_id
+                JOIN vote v ON v.election_id = e.election_id
+                WHERE e.election_type = 'DataAccess' AND v.create_date = e.create_date
+                  AND v.update_date IS NOT DISTINCT FROM
+                    CASE WHEN v.vote IS NOT NULL THEN e.create_date END
+                """)));
+    assertEquals(expected.size(), count("vote"));
+  }
+
   @Test
   void rejectsABrokenDarAndLeavesNoRow() {
     Map<String, DarRow> dars =
@@ -263,6 +416,23 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     assertRejects(
         "DAR d is canceled or decided",
         dar(dars.get(approved).researcherKey(), approved, aliases, 0, true, official));
+    String submitted = SearchCorpusCore.darKey(DarState.SUBMITTED);
+    assertRejects("DAR d is not by a researcher", dar(official, null, aliases, 1, false, null));
+    assertRejects(
+        "DAR d is submitted in the future", dar(researcher, null, aliases, -1, false, null));
+    assertRejects(
+        "DAR d is a draft but canceled or decided",
+        dar(researcher, null, aliases, null, true, null));
+    assertRejects(
+        "DAR d is a draft but canceled or decided",
+        new DarRow("d", researcher, null, aliases, null, false, true, null));
+    assertRejects(
+        "DAR d is canceled but decided",
+        new DarRow("d", researcher, null, aliases, 1, true, true, null));
+    assertRejects(
+        "DAR d is decided on a dataset whose DAC has no chair",
+        new DarRow(
+            "d", researcher, null, dars.get(submitted).datasetAliases(), 1, false, true, null));
     assertRejects(
         "DAR d names no signing official at the researcher's institution",
         dar(dars.get(approved).researcherKey(), approved, aliases, 0, false, researcher));

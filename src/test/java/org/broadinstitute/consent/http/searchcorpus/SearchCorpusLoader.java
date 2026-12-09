@@ -12,6 +12,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,9 +27,12 @@ import org.broadinstitute.consent.http.db.LibraryCardDAO;
 import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.db.UserRoleDAO;
+import org.broadinstitute.consent.http.enumeration.ElectionStatus;
+import org.broadinstitute.consent.http.enumeration.ElectionType;
 import org.broadinstitute.consent.http.enumeration.OrganizationType;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.enumeration.VoteType;
 import org.broadinstitute.consent.http.models.CloseoutSupplement;
 import org.broadinstitute.consent.http.models.DarDataset;
 import org.broadinstitute.consent.http.models.DataAccessRequestData;
@@ -363,8 +367,8 @@ public final class SearchCorpusLoader {
    * The DARs, after the checks of {@link #requireDarRules}, with the columns and data fields that
    * DataAccessRequestService sets on a draft, a submission and a closeout that the corpus models.
    * The DAO inserts write {@code NOW()}, so the rows are written here with dates {@code days * 24
-   * +} {@link #DAR_HOURS} hours before the database's {@code now()}. The elections and votes follow
-   * in a later change.
+   * +} {@link #DAR_HOURS} hours before the database's {@code now()}. Each decided original gets its
+   * elections and votes from {@link #insertElection}.
    */
   private static Map<String, Integer> insertDars(
       Handle handle,
@@ -375,7 +379,11 @@ public final class SearchCorpusLoader {
       Integer actor) {
     Map<String, UserRow> users = new HashMap<>();
     corpus.users().forEach(u -> users.put(u.key(), u));
-    Map<String, DarRow> byKey = requireDarRules(corpus, users, datasetIds);
+    Map<String, DacRow> dacs = new HashMap<>();
+    corpus.dacs().forEach(d -> dacs.put(d.key(), d));
+    Map<Integer, String> dacOfAlias = new HashMap<>();
+    corpus.datasets().forEach(d -> dacOfAlias.put(d.alias(), d.dacKey()));
+    Map<String, DarRow> byKey = requireDarRules(corpus, users, datasetIds, dacs, dacOfAlias);
     LibraryCardDAO libraryCardDAO = handle.attach(LibraryCardDAO.class);
     corpus.dars().stream()
         .map(DarRow::researcherKey)
@@ -458,19 +466,102 @@ public final class SearchCorpusLoader {
               .one();
       darIds.put(dar.key(), id);
       darDAO.insertAllDarDatasets(ids.stream().map(i -> new DarDataset(referenceId, i)).toList());
+      if (dar.approved() != null) {
+        for (Integer alias : dar.datasetAliases()) {
+          insertElection(
+              handle,
+              referenceId,
+              datasetIds.get(alias),
+              dacs.get(dacOfAlias.get(alias)),
+              dar,
+              userIds);
+        }
+      }
     }
     return darIds;
   }
 
   /**
-   * The rules of {@link DarRow} for its rows, checked before any DAR is written. An original names
-   * one dataset or more and no signing official. A closeout names the datasets of its parent, is by
-   * the researcher of a submitted, uncanceled original, the only closeout of that collection, newer
-   * than its parent, uncanceled and without elections, and names a signing official at the
-   * researcher's institution (DataAccessRequestService.validateCloseoutSigningOfficial).
+   * One Closed DataAccess election on a dataset of a decided DAR, an hour after the DAR, with the
+   * votes the app opens (DarCollectionServiceDAO.createElectionsForDarByUser, or
+   * DarCollectionService.createVotesForAllUsers when a DAC rule opens it): a DAC vote for each
+   * chair and member of the dataset's DAC, and a CHAIRPERSON, a FINAL and an AGREEMENT vote for
+   * each of its chairs (no corpus DAR requires manual review). As after
+   * VoteServiceDAO.updateVotesWithValue, the first chair's FINAL vote carries the decision; the
+   * other votes were never cast.
+   */
+  private static void insertElection(
+      Handle handle,
+      String referenceId,
+      Integer datasetId,
+      DacRow dac,
+      DarRow dar,
+      Map<String, Integer> userIds) {
+    int hours = hoursAgo(dar.submittedDaysAgo(), DAR_HOURS - 1);
+    Integer electionId =
+        handle
+            .createUpdate(
+                """
+                INSERT INTO election (election_type, status, create_date, reference_id, dataset_id)
+                VALUES (:type, :status, now() - make_interval(hours => :hours), :referenceId,
+                  :datasetId)
+                """)
+            .bind("type", ElectionType.DATA_ACCESS.getValue())
+            .bind("status", ElectionStatus.CLOSED.getValue())
+            .bind("hours", hours)
+            .bind("referenceId", referenceId)
+            .bind("datasetId", datasetId)
+            .executeAndReturnGeneratedKeys("election_id")
+            .mapTo(Integer.class)
+            .one();
+    String decider = dac.chairKeys().iterator().next();
+    PreparedBatch votes =
+        handle.prepareBatch(
+            """
+            INSERT INTO vote (user_id, election_id, type, vote, create_date, update_date,
+              reminder_sent)
+            VALUES (:userId, :electionId, :type, :vote, now() - make_interval(hours => :hours),
+              CASE WHEN CAST(:vote AS boolean) IS NOT NULL THEN now() - make_interval(hours => :hours) END, false)
+            """);
+    Set<String> voters = new LinkedHashSet<>(dac.chairKeys());
+    voters.addAll(dac.memberKeys());
+    for (String voter : voters) {
+      List<VoteType> types =
+          dac.chairKeys().contains(voter)
+              ? List.of(VoteType.DAC, VoteType.CHAIRPERSON, VoteType.FINAL, VoteType.AGREEMENT)
+              : List.of(VoteType.DAC);
+      for (VoteType type : types) {
+        votes
+            .bind("userId", userIds.get(voter))
+            .bind("electionId", electionId)
+            .bind("type", type.getValue())
+            .bindByType(
+                "vote",
+                type == VoteType.FINAL && voter.equals(decider) ? dar.approved() : null,
+                Boolean.class)
+            .bind("hours", hours)
+            .add();
+      }
+    }
+    votes.execute();
+  }
+
+  /**
+   * The rules of {@link DarRow}, checked before any DAR is written. Each DAR is by a researcher and
+   * submitted, if at all, in the past. An original names one dataset or more and no signing
+   * official; a draft is neither canceled nor decided, a canceled DAR is not decided, and each
+   * dataset of a decided DAR is in a DAC with a chair to cast the FINAL vote. A closeout names the
+   * datasets of its parent, is by the researcher of a submitted, uncanceled original, the only
+   * closeout of that collection, newer than its parent, uncanceled and without elections, and names
+   * a signing official at the researcher's institution
+   * (DataAccessRequestService.validateCloseoutSigningOfficial).
    */
   private static Map<String, DarRow> requireDarRules(
-      SearchCorpus corpus, Map<String, UserRow> users, Map<Integer, Integer> datasetIds) {
+      SearchCorpus corpus,
+      Map<String, UserRow> users,
+      Map<Integer, Integer> datasetIds,
+      Map<String, DacRow> dacs,
+      Map<Integer, String> dacOfAlias) {
     Map<String, DarRow> byKey = new HashMap<>();
     for (DarRow dar : corpus.dars()) {
       if (byKey.put(dar.key(), dar) != null) {
@@ -481,8 +572,28 @@ public final class SearchCorpusLoader {
     }
     Set<String> closedOut = new HashSet<>();
     for (DarRow dar : corpus.dars()) {
+      rule(
+          users.get(dar.researcherKey()).roles().contains(UserRoles.RESEARCHER),
+          dar,
+          "is not by a researcher");
+      rule(
+          dar.submittedDaysAgo() == null || dar.submittedDaysAgo() >= 0,
+          dar,
+          "is submitted in the future");
       if (dar.parentKey() == null) {
         rule(!dar.datasetAliases().isEmpty(), dar, "names no dataset");
+        rule(
+            dar.submittedDaysAgo() != null || (!dar.canceled() && dar.approved() == null),
+            dar,
+            "is a draft but canceled or decided");
+        rule(!dar.canceled() || dar.approved() == null, dar, "is canceled but decided");
+        rule(
+            dar.approved() == null
+                || dar.datasetAliases().stream()
+                    .map(a -> dacs.get(dacOfAlias.get(a)))
+                    .allMatch(d -> d != null && !d.chairKeys().isEmpty()),
+            dar,
+            "is decided on a dataset whose DAC has no chair");
         rule(
             dar.signingOfficialKey() == null,
             dar,
