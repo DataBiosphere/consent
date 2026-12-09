@@ -2464,6 +2464,34 @@ class DatasetServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testConvertDatasetToStudy_StudyPropWithANewValueIsUpdated() {
+    User admin = getAdmin();
+    Dataset dataset = buildDataset(10, 5);
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName("Study");
+    conversion.setNihAnvilUse("Yes");
+
+    int studyId = 42;
+    Study study = new Study();
+    study.setStudyId(studyId);
+    StudyProperty stored = new StudyProperty("nihAnvilUse", "No", PropertyType.String);
+    stored.setStudyPropertyId(7);
+    study.addProperties(stored);
+
+    when(studyDAO.findStudyByName("Study")).thenReturn(null);
+    when(studyDAO.insertStudy(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(studyId);
+    when(studyDAO.findStudyById(studyId)).thenReturn(study);
+    when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
+
+    runsConversionInATransaction();
+    datasetService.convertDatasetToStudy(admin, dataset, conversion);
+
+    verify(studyDAO).updateStudyProperty(studyId, "nihAnvilUse", "string", "Yes");
+    verify(studyDAO, never()).insertStudyProperty(any(), any(), any(), any());
+  }
+
+  @Test
   void testConvertDatasetToStudy_NullDatasetCreateUserIdFallsBackToAdminId() {
     User admin = getAdmin();
     Dataset dataset = buildDataset(10, null); // null createUserId → use admin's userId

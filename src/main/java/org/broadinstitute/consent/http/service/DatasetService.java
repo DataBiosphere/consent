@@ -1255,7 +1255,7 @@ public class DatasetService implements ConsentLogger {
       // Study props to update:
       studyConversion.getStudyProperties().stream()
           .filter(Objects::nonNull)
-          .filter(p -> existingProps.stream().anyMatch(ep -> ep.equals(p)))
+          .filter(p -> existingProps.stream().anyMatch(ep -> ep.getKey().equals(p.getKey())))
           .forEach(
               p ->
                   studyDAO.updateStudyProperty(
