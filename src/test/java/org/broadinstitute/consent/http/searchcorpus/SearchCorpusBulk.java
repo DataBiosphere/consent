@@ -134,7 +134,8 @@ public final class SearchCorpusBulk {
    *       (the publication check reports them as never published, for an admin to decide) and 1% in
    *       a state where the index and the two dates disagree.
    *   <li>Researchers: one for each {@value #DARS_PER_RESEARCHER} DARs, with the Researcher role
-   *       only and an institution, and a signing official there, if the bulk has DARs.
+   *       only and an institution, and a signing official there, if the bulk has DARs. Each DAR
+   *       draws its researcher at random, so a researcher may have no DAR.
    *   <li>DARs, drawn after each other row, so they change none: a researcher at random, and one
    *       dataset in seven of ten, two in two, three in one, drawn from the requestable datasets
    *       (controlled, approved, published, of a public study or of none), more often the first
@@ -146,8 +147,9 @@ public final class SearchCorpusBulk {
    *       inside the parent's term; half the closed-out parents are {@link SearchCorpus#TERM_DAYS}
    *       days old or older, as each expired DAR is, and each other DAR is younger. One non-draft
    *       DAR in ten names datasets of private studies instead: the study was hidden after the
-   *       submission, which the app allows (DataAccessRequestService checks visibility only on
-   *       submit), and which the DAR grant of docs/plans/typed-search-contract.md section 3 is for.
+   *       submission, which the app allows (DataAccessRequestService checks visibility when a
+   *       researcher creates a draft, adds datasets to one, or submits, and never after), and which
+   *       the DAR grant of docs/plans/typed-search-contract.md section 3 is for.
    * </ul>
    */
   public static SearchCorpus generate(Parameters parameters) {
@@ -288,7 +290,8 @@ public final class SearchCorpusBulk {
         }
       }
       aliases = List.copyOf(aliases);
-      // Each age below the term, but an expired DAR's: 1 to 364 days, or 365 to 729.
+      // Each age is below the term but those of an expired DAR (365 to 729 days) and of half the
+      // closed-out parents (365 to 728, below): 1 to 364 days.
       int recent = 1 + random.nextInt(term - 1);
       int expired = term + random.nextInt(term);
       if (state < 2) {

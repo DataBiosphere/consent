@@ -93,6 +93,34 @@ class SearchCorpusBulkTest {
         Arrays.stream(DarState.values()).map(s -> states.getOrDefault(s, 0L)).toList());
   }
 
+  /**
+   * The original bulk DARs that name a dataset of a private study, pinned: about one in ten of the
+   * DARs that are not drafts. SearchCorpusCoreTest lets a submitted bulk DAR name such a dataset,
+   * so this count is what shows a generator that names them more often.
+   */
+  @ParameterizedTest
+  @CsvSource({"SMALL, 2", "LARGE, 354", "EXTRA_LARGE, 1734"})
+  void eachPresetHasItsDarsOnHiddenStudies(Preset preset, long count) {
+    SearchCorpus bulk = SearchCorpusBulk.generate(preset.parameters());
+    Set<String> hidden =
+        bulk.studies().stream()
+            .filter(s -> !s.publicVisibility())
+            .map(StudyRow::key)
+            .collect(Collectors.toSet());
+    Set<Integer> onHiddenStudies =
+        bulk.datasets().stream()
+            .filter(d -> hidden.contains(d.studyKey()))
+            .map(DatasetRow::alias)
+            .collect(Collectors.toSet());
+
+    assertEquals(
+        count,
+        bulk.dars().stream()
+            .filter(d -> d.parentKey() == null)
+            .filter(d -> d.datasetAliases().stream().anyMatch(onHiddenStudies::contains))
+            .count());
+  }
+
   /** The largest DAC has its size, and no other DAC ties it, so one DAC is the widest scope. */
   @ParameterizedTest
   @EnumSource(Preset.class)

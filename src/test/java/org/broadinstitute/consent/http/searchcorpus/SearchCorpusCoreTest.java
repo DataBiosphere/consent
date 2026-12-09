@@ -382,7 +382,8 @@ class SearchCorpusCoreTest {
    * A researcher may name only a dataset that they can see and that its DAC approved: a controlled,
    * approved dataset of a public study or of none. It is published, so a search finds it. A bulk
    * DAR submitted before its study was hidden may name a dataset of a private study: the app checks
-   * visibility only when a DAR is submitted.
+   * visibility when a researcher creates a draft, adds datasets to one, or submits, and never
+   * after.
    */
   @Test
   void eachDarNamesRequestableDatasets() {
