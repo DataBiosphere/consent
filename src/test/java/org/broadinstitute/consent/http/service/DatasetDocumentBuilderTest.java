@@ -13,6 +13,7 @@ import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
@@ -27,6 +28,9 @@ import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class DatasetDocumentBuilderTest extends DAOTestHelper {
 
@@ -279,47 +283,23 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
     assertNull(built.get(0).getStudy());
   }
 
-  @Test
-  void skipsANullDataCustodianEmail() {
-    studyDAO.insertStudyProperty(
-        studyId, "dataCustodianEmail", "json", "[\"custodian@example.com\", null]");
-
-    List<DatasetTerm> built =
-        jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId)));
-
-    assertEquals(List.of("custodian@example.com"), built.get(0).getStudy().getDataCustodianEmail());
+  static Stream<Arguments> dataCustodianEmails() {
+    return Stream.of(
+        Arguments.of("json", "[\"custodian@example.com\", null]", List.of("custodian@example.com")),
+        Arguments.of("string", "custodian@example.com", List.of("custodian@example.com")),
+        Arguments.of("json", "\"custodian@example.com\"", List.of("custodian@example.com")),
+        Arguments.of("json", "{\"email\": \"custodian@example.com\"}", List.of()));
   }
 
-  @Test
-  void readsAPlainStringDataCustodianEmailAsOneEmail() {
-    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", "string", "custodian@example.com");
+  @ParameterizedTest
+  @MethodSource("dataCustodianEmails")
+  void readsTheDataCustodianEmails(String type, String value, List<String> expected) {
+    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", type, value);
 
     List<DatasetTerm> built =
         jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId)));
 
-    assertEquals(List.of("custodian@example.com"), built.get(0).getStudy().getDataCustodianEmail());
-  }
-
-  @Test
-  void readsAJsonStringDataCustodianEmailAsOneEmail() {
-    studyDAO.insertStudyProperty(
-        studyId, "dataCustodianEmail", "json", "\"custodian@example.com\"");
-
-    List<DatasetTerm> built =
-        jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId)));
-
-    assertEquals(List.of("custodian@example.com"), built.get(0).getStudy().getDataCustodianEmail());
-  }
-
-  @Test
-  void readsNoEmailFromAJsonObjectDataCustodianEmail() {
-    studyDAO.insertStudyProperty(
-        studyId, "dataCustodianEmail", "json", "{\"email\": \"custodian@example.com\"}");
-
-    List<DatasetTerm> built =
-        jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId)));
-
-    assertEquals(List.of(), built.get(0).getStudy().getDataCustodianEmail());
+    assertEquals(expected, built.get(0).getStudy().getDataCustodianEmail());
   }
 
   @Test
