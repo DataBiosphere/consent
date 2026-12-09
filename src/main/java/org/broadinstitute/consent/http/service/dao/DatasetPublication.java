@@ -1,5 +1,6 @@
 package org.broadinstitute.consent.http.service.dao;
 
+import jakarta.ws.rs.NotFoundException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -68,6 +69,7 @@ public final class DatasetPublication {
    * conflict.
    *
    * @return the ids of the study's datasets, in id order
+   * @throws NotFoundException when the study is gone
    */
   public static List<Integer> lockForStudyWrite(
       Handle handle, Integer studyId, Collection<Integer> writtenDacIds) {
@@ -76,7 +78,9 @@ public final class DatasetPublication {
     List<Integer> ids = sorted(studyDAO.findDatasetIdsByStudyId(studyId));
     List<Integer> dacIds = ids.isEmpty() ? List.of() : dao.findDacIds(ids);
     lockDacs(handle, Stream.concat(dacIds.stream(), writtenDacIds.stream()).toList());
-    handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId);
+    if (handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId).isEmpty()) {
+      throw new NotFoundException("Study not found");
+    }
     if (!ids.isEmpty()) {
       dao.lockDatasets(ids);
     }

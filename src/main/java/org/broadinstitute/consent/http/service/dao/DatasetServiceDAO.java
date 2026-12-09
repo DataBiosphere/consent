@@ -49,7 +49,7 @@ import org.jdbi.v3.core.statement.Update;
 public class DatasetServiceDAO implements ConsentLogger {
 
   static final String SYNC_LOCK_TIMEOUT = "5s";
-  private static final String LOCK_NOT_AVAILABLE = "55P03";
+  private static final Set<String> LOCK_FAILURES = Set.of("55P03", "40P01");
 
   private final Jdbi jdbi;
   private final DatasetAuthorizationReaderDAO datasetAuthorizationReaderDAO;
@@ -70,13 +70,18 @@ public class DatasetServiceDAO implements ConsentLogger {
     this.studyDAO = jdbi.onDemand(StudyDAO.class);
   }
 
-  /** A study locked by another write fails with a 409 instead of stalling the caller. */
+  /**
+   * A study locked by another write, or one whose datasets or their DACs another write changed,
+   * fails with a 409 instead of stalling the caller.
+   */
   public void syncStudyAssets(Integer studyId) {
     try {
       jdbi.useTransaction(
           handle -> {
             handle.execute("SET LOCAL lock_timeout = '%s'".formatted(SYNC_LOCK_TIMEOUT));
+            List<Integer> datasetIds = lockStudyForWrite(handle, studyId);
             assetRecordSync.syncStudy(handle, studyId);
+            refreshSearchRows(handle, datasetIds);
           });
     } catch (JdbiException e) {
       if (isLockTimeout(e)) {
@@ -89,7 +94,7 @@ public class DatasetServiceDAO implements ConsentLogger {
 
   private static boolean isLockTimeout(Throwable e) {
     for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-      if (cause instanceof SQLException sql && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
+      if (cause instanceof SQLException sql && LOCK_FAILURES.contains(sql.getSQLState())) {
         return true;
       }
     }

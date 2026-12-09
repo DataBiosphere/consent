@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.db.StudyAssetRecordDAO;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
@@ -535,6 +536,42 @@ class StudySearchRowWritesTest extends DAOTestHelper {
     assertTrue(
         studyDAO.findStudyById(studyId).getProperties().stream()
             .noneMatch(p -> p.getKey().equals("dataCustodianEmail")));
+  }
+
+  @Test
+  void anAssetResyncRefreshesThePublishedRows() {
+    publish(datasetId);
+    executeSql("UPDATE study SET name = 'renamed study' WHERE study_id = %d".formatted(studyId));
+
+    serviceDAO.syncStudyAssets(studyId);
+
+    assertTrue(document(datasetId).contains("renamed study"));
+  }
+
+  @Test
+  void anAssetResyncWritesNoRowWhileTheWritesAreOff() {
+    publish(datasetId);
+    executeSql("UPDATE study SET name = 'renamed study' WHERE study_id = %d".formatted(studyId));
+
+    new DatasetServiceDAO(jdbi).syncStudyAssets(studyId);
+
+    assertFalse(document(datasetId).contains("renamed study"));
+  }
+
+  @Test
+  void aFailedRowWriteRollsBackTheAssetResync() {
+    publish(datasetId);
+    studyDAO.insertStudyProperty(
+        studyId, "workspaces", PropertyType.Json.toString(), "[{\"workspaceId\": \"w-1\"}]");
+
+    failingRowWrites(() -> serviceDAO.syncStudyAssets(studyId));
+
+    assertTrue(jdbi.onDemand(StudyAssetRecordDAO.class).findWorkspacesByStudyId(studyId).isEmpty());
+  }
+
+  @Test
+  void anAssetResyncOfAStudyThatIsGoneIsNotFound() {
+    assertThrows(NotFoundException.class, () -> serviceDAO.syncStudyAssets(-1));
   }
 
   @Test
