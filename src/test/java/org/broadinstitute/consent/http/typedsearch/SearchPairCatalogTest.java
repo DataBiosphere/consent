@@ -410,8 +410,8 @@ class SearchPairCatalogTest {
   }
 
   /**
-   * Each key of the registry is in a typed request: each scope, projection, facet and sort of each
-   * view and asset type, each filter key, and the Studies tab without a sort.
+   * Each key of the registry is in a typed request: each scope, projection, filter, facet and sort
+   * of each view and asset type, and the library Studies tab without a sort.
    */
   @Test
   void typedRequestsCoverEveryKeyOfTheRegistry() throws Exception {
@@ -427,7 +427,7 @@ class SearchPairCatalogTest {
                       .forEach(k -> expected.add(name + " projection " + k.asText())));
       view.path("facets").forEach(k -> expected.add(name + " facet " + k.asText()));
       view.path("sorts").forEach(k -> expected.add(name + " sort " + k.asText()));
-      view.path("filters").fieldNames().forEachRemaining(k -> expected.add("filter " + k));
+      view.path("filters").fieldNames().forEachRemaining(k -> expected.add(name + " filter " + k));
       for (Map.Entry<String, JsonNode> type : view.path("assetTypes").properties()) {
         String prefix = name + " " + type.getKey();
         expected.add(prefix);
@@ -436,10 +436,10 @@ class SearchPairCatalogTest {
         type.getValue()
             .path("filters")
             .fieldNames()
-            .forEachRemaining(k -> expected.add("filter " + k));
+            .forEachRemaining(k -> expected.add(prefix + " filter " + k));
       }
     }
-    expected.add("studies sort none");
+    expected.add("studies library sort none");
 
     Set<String> used = new TreeSet<>();
     for (SearchPairs.Pair pair : typedPairs().toList()) {
@@ -447,9 +447,12 @@ class SearchPairCatalogTest {
       String name = typed.path("view").asText();
       String prefix = typed.has("assetType") ? name + " " + typed.get("assetType").asText() : name;
       used.add(prefix);
+      JsonNode view = registry.get(name);
+      if (view == null || typed.path("scope").isEmpty()) {
+        continue;
+      }
       String scope = typed.path("scope").fieldNames().next();
       used.add(name + " scope " + scope);
-      JsonNode view = registry.get(name);
       if (view.has("scopeProjections")) {
         used.add(
             name
@@ -462,8 +465,11 @@ class SearchPairCatalogTest {
                     TypedSearchFixtures.chairDacIds(pair.node())));
       }
       typed.path("facets").forEach(f -> used.add(prefix + " facet " + f.path("key").asText()));
-      typed.path("filters").forEach(f -> used.add("filter " + f.path("key").asText()));
-      used.add(prefix + " sort " + typed.path("sort").path("key").asText("none"));
+      typed.path("filters").forEach(f -> used.add(prefix + " filter " + f.path("key").asText()));
+      used.add(
+          typed.has("sort")
+              ? prefix + " sort " + typed.path("sort").path("key").asText()
+              : prefix + " " + scope + " sort none");
     }
     expected.removeAll(used);
     assertEquals(Set.of(), expected, "registry keys that no pair covers");
