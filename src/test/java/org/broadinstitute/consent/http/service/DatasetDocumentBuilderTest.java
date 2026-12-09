@@ -291,6 +291,16 @@ class DatasetDocumentBuilderTest extends DAOTestHelper {
   }
 
   @Test
+  void readsAPlainStringDataCustodianEmailAsOneEmail() {
+    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", "string", "custodian@example.com");
+
+    List<DatasetTerm> built =
+        jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId)));
+
+    assertEquals(List.of("custodian@example.com"), built.get(0).getStudy().getDataCustodianEmail());
+  }
+
+  @Test
   void buildsTheStudyTermOncePerStudy() {
     Integer siblingId =
         datasetDAO.insertDataset(
