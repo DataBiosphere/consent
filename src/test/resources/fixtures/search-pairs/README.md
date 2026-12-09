@@ -54,10 +54,13 @@ One file for each group of callers:
 - `eachSort` (optional): the pair stands for one pair for each key, which sorts ascending by it in
   `typed` and in `browser`. Its id ends with the key.
 - `compare`: what the replay compares: `ids`, `order`, `total`, `facets`, `totals` (the counts
-  view), or `counts` (a dashboard).
+  view), or `counts` (a dashboard). A `studies` request against an ES body of dataset hits takes
+  its study id from the `study_details` aggregation, not the hits.
 - `changes` (optional): a difference from today, with the design document section that records it
   (`source`), the difference to expect, and `status`: `decided`, or `proposed` while that document
   is a proposal. A pair without `changes` expects the same result.
 - The replay breaks ties on the ES side as the typed search does (contract section 5), so that the
   pages of the two sides can agree: `datasetId` for dataset hits, `studyId` for study buckets, and
-  `studyId` then the asset key for asset rows, in the browser step where the browser sorts.
+  `studyId` then the asset key for asset rows, in the browser step where the browser sorts. Where
+  the ES body has no sort and the typed request sorts, the replay first adds the typed sort to the
+  ES body, so that a result over one page gives the same ids.

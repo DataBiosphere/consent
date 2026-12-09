@@ -19,7 +19,7 @@
       "es": "study-page-grid",
       "typed": {"view": "datasets", "scope": {"studyId": 7}, "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#12-the-study-page", "expect": "404 for a study that is not public, unless a grant applies; ES returns its rows", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#12-the-study-page", "expect": "404 for a study that is not public, unless a grant applies; ES returns its rows", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
     },
     {
       "id": "header",
