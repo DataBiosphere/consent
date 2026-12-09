@@ -69,6 +69,8 @@ class SearchPairCatalogTest {
           "changes");
   private static final Set<String> USER_FIELDS =
       Set.of("roles", "chairDacIds", "userId", "email", "dacIds", "institutionId");
+  private static final Set<String> BROWSER_FIELDS =
+      Set.of("assetType", "page", "sort", "rowFilters", "options");
   private static final Map<String, List<String>> SCOPE_FIELDS =
       Map.of(
           "dacIds", List.of("dacId"),
@@ -97,8 +99,14 @@ class SearchPairCatalogTest {
       root.path("pairs").forEach(p -> used.add(p.path("es").asText()));
       for (JsonNode pair : root.path("pairs")) {
         boolean ownSort = pair.path("typed").has("sort") || pair.path("browser").has("sort");
-        if (pair.has("eachSort") && (ownSort || !strings(pair.path("compare")).contains("order"))) {
-          errors.add(pair.path("id").asText() + ": eachSort compares order and sets the sort");
+        if (pair.has("eachSort")
+            && (ownSort
+                || !pair.get("eachSort").isArray()
+                || !pair.has("browser")
+                || !strings(pair.path("compare")).contains("order"))) {
+          errors.add(
+              pair.path("id").asText()
+                  + ": eachSort is a list, compares order, and sets the typed and browser sort");
         }
       }
       for (Map.Entry<String, JsonNode> request : root.path("requests").properties()) {
@@ -140,6 +148,9 @@ class SearchPairCatalogTest {
     List<String> errors = new ArrayList<>();
     fields(node, PAIR_FIELDS, Set.of("id", "caller", "user", "es", "compare"), "pair", errors);
     fields(node.path("user"), USER_FIELDS, Set.of("roles"), "user", errors);
+    if (node.has("browser")) {
+      fields(node.get("browser"), BROWSER_FIELDS, Set.of("assetType"), "browser", errors);
+    }
     Set<String> roles = TypedSearchFixtures.roles(node);
     Set<String> known =
         Arrays.stream(UserRoles.values()).map(Enum::name).collect(Collectors.toSet());
@@ -188,6 +199,9 @@ class SearchPairCatalogTest {
         pair.request() != null && "dashboard".equals(pair.request().path("endpoint").asText());
     if (node.has("dashboard") != dashboardRequest) {
       errors.add("a dashboard pair, and only a dashboard pair, names a dashboard request");
+    }
+    if (node.has("changes") && (!node.get("changes").isArray() || node.get("changes").isEmpty())) {
+      errors.add("changes must be a list of one or more changes");
     }
     for (JsonNode change : node.path("changes")) {
       Set<String> changeFields = Set.of("source", "expect", "status");

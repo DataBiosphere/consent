@@ -67,7 +67,9 @@ final class SearchPairs {
       for (JsonNode node : file.getValue().path("pairs")) {
         JsonNode request = file.getValue().path("requests").get(node.path("es").asText());
         String id = node.path("id").asText();
-        if (node.path("eachSort").isEmpty() || !(node.get("typed") instanceof ObjectNode)) {
+        if (!node.path("eachSort").isArray()
+            || node.path("eachSort").isEmpty()
+            || !(node.get("typed") instanceof ObjectNode)) {
           pairs.add(new Pair(file.getKey(), id, request, node));
           continue;
         }
