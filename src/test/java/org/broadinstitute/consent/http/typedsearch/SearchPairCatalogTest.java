@@ -11,8 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -236,16 +238,19 @@ class SearchPairCatalogTest {
 
   private static Set<String> anchors(String document) {
     Set<String> anchors = new HashSet<>();
+    Map<String, Integer> seen = new HashMap<>();
     boolean fenced = false;
     for (String line : document.lines().toList()) {
       if (line.startsWith("```")) {
         fenced = !fenced;
       } else if (!fenced && line.startsWith("#")) {
-        anchors.add(
+        String anchor =
             line.replaceFirst("^#+\\s*", "")
-                .toLowerCase()
+                .toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9 _-]", "")
-                .replace(' ', '-'));
+                .replace(' ', '-');
+        int before = seen.merge(anchor, 1, Integer::sum) - 1;
+        anchors.add(before == 0 ? anchor : anchor + "-" + before);
       }
     }
     return anchors;
