@@ -695,7 +695,7 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private UserServiceDAO providesUserServiceDAO(Jdbi jdbi) {
-    return new UserServiceDAO(jdbi);
+    return new UserServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides

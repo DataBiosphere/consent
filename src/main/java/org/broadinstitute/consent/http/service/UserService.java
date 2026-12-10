@@ -441,7 +441,8 @@ public class UserService implements ConsentLogger {
    * Redact PII from a user account. The database captures the original values atomically — no PII
    * is passed through the application layer. The user's email and display name are replaced with
    * anonymised placeholders, institution_id is nulled, and email_preference is disabled. An audit
-   * record is written in the same SQL statement.
+   * record is written in the same SQL statement. With search row writes on, the published search
+   * rows that hold the user are refreshed in the same transaction.
    *
    * @param adminUser the administrator performing the redaction
    * @param email the email address of the user to redact

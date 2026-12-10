@@ -1,6 +1,9 @@
 package org.broadinstitute.consent.http.service.dao;
 
 import com.google.inject.Inject;
+import java.util.List;
+import java.util.Set;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.LibraryCardDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.db.UserRedactionAuditDAO;
@@ -13,15 +16,39 @@ import org.jdbi.v3.core.Jdbi;
 public class UserServiceDAO {
 
   private final Jdbi jdbi;
+  private final boolean searchRowWrites;
 
   @Inject
   public UserServiceDAO(Jdbi jdbi) {
-    this.jdbi = jdbi;
+    this(jdbi, false);
   }
 
+  /**
+   * @param searchRowWrites whether a redaction also refreshes the search rows that hold the user
+   */
+  public UserServiceDAO(Jdbi jdbi, boolean searchRowWrites) {
+    this.jdbi = jdbi;
+    this.searchRowWrites = searchRowWrites;
+  }
+
+  /** Locks the user before the datasets: a concurrent updater either waits or deadlocks (409). */
   public void redactUser(Integer userId, Integer adminUserId) {
     jdbi.useTransaction(
-        handle -> handle.attach(UserRedactionAuditDAO.class).redactUser(userId, adminUserId));
+        handle -> {
+          handle.attach(UserRedactionAuditDAO.class).redactUser(userId, adminUserId);
+          if (searchRowWrites) {
+            List<Integer> datasetIds =
+                handle.attach(DatasetSearchDocumentDAO.class).findDatasetIdsWithUser(userId);
+            DatasetPublication.lockForWrite(handle, datasetIds);
+            Set<Integer> refreshed = Set.copyOf(DatasetPublication.refresh(handle, datasetIds));
+            // An index removal through updateDatasetIndex leaves the row of an unpublished dataset.
+            List<Integer> unpublished =
+                datasetIds.stream().filter(id -> !refreshed.contains(id)).toList();
+            if (!unpublished.isEmpty()) {
+              handle.attach(DatasetSearchDocumentDAO.class).deleteRows(unpublished);
+            }
+          }
+        });
   }
 
   public void insertRoleAndInstitutionTxn(UserRole role, Integer institutionId, Integer userId) {

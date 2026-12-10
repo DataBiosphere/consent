@@ -84,6 +84,22 @@ public interface DatasetSearchDocumentDAO {
       """)
   List<Integer> findDacIds(@Bind("datasetIds") List<Integer> datasetIds);
 
+  /**
+   * The datasets whose document holds the user's name, email or institution: as the dataset's
+   * creator or last updater, or as the creator of its study.
+   */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      LEFT JOIN study s ON s.study_id = d.study_id
+      WHERE d.create_user_id = :userId
+         OR d.update_user_id = :userId
+         OR s.create_user_id = :userId
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findDatasetIdsWithUser(@Bind("userId") Integer userId);
+
   /** Locks the datasets that exist, in id order. */
   @RegisterConstructorMapper(LockedDataset.class)
   @SqlQuery(
