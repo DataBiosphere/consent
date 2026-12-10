@@ -71,7 +71,23 @@ class SearchRowResourceTest extends AbstractTestHelper {
 
     try (var response = resource.rebuild(duosUser, "20", "3")) {
       assertEquals(200, response.getStatus());
-      assertEquals(page, response.getEntity());
+      assertEquals(
+          "{\"rebuilt\":3,\"skipped\":[],\"failed\":[],\"nextAfterDatasetId\":40}",
+          response.getEntity());
+    }
+  }
+
+  @Test
+  void theLastPageWritesANullCursor() {
+    User user = new User();
+    when(duosUser.getUser()).thenReturn(user);
+    when(service.rebuild(user, 0, SearchRowResource.DEFAULT_REBUILD_LIMIT))
+        .thenReturn(new SearchRowRebuild(1, List.of(), List.of(), null));
+
+    try (var response = resource.rebuild(duosUser, null, null)) {
+      assertEquals(
+          "{\"rebuilt\":1,\"skipped\":[],\"failed\":[],\"nextAfterDatasetId\":null}",
+          response.getEntity());
     }
   }
 

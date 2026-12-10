@@ -1,5 +1,6 @@
 package org.broadinstitute.consent.http.resources;
 
+import com.google.gson.Gson;
 import com.google.inject.Inject;
 import io.dropwizard.auth.Auth;
 import jakarta.annotation.security.RolesAllowed;
@@ -12,11 +13,16 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.broadinstitute.consent.http.models.DuosUser;
+import org.broadinstitute.consent.http.models.SearchRowRebuild;
 import org.broadinstitute.consent.http.service.SearchRowService;
+import org.broadinstitute.consent.http.util.gson.GsonUtil;
 
 @Path("api/dataset/index/search-rows")
 @Produces(MediaType.APPLICATION_JSON)
 public class SearchRowResource extends Resource {
+
+  // The last page's null nextAfterDatasetId is part of the contract, so nulls are written.
+  private static final Gson NULL_SERIALIZING_GSON = GsonUtil.getNullSerializingInstance();
 
   static final int DEFAULT_REBUILD_LIMIT = 20;
   static final int MAX_REBUILD_LIMIT = 100;
@@ -50,10 +56,10 @@ public class SearchRowResource extends Resource {
       if (pageSize < 1 || pageSize > MAX_REBUILD_LIMIT) {
         throw new BadRequestException("limit must be from 1 to %d".formatted(MAX_REBUILD_LIMIT));
       }
-      return Response.ok(
-              service.rebuild(
-                  duosUser.getUser(), parseInt("afterDatasetId", afterDatasetId, 0), pageSize))
-          .build();
+      SearchRowRebuild page =
+          service.rebuild(
+              duosUser.getUser(), parseInt("afterDatasetId", afterDatasetId, 0), pageSize);
+      return Response.ok(NULL_SERIALIZING_GSON.toJson(page), MediaType.APPLICATION_JSON).build();
     } catch (Exception e) {
       return createExceptionResponse(e);
     }

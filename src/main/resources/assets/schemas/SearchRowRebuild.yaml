@@ -22,6 +22,5 @@ properties:
         message:
           type: string
   nextAfterDatasetId:
-    type: integer
-    nullable: true
+    type: [integer, 'null']
     description: The afterDatasetId of the next page; null on the last page.

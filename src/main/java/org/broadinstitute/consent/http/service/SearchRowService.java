@@ -4,6 +4,7 @@ import jakarta.ws.rs.WebApplicationException;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
@@ -75,7 +76,10 @@ public class SearchRowService implements ConsentLogger {
           skipped.add(datasetId);
         }
       } catch (RuntimeException e) {
-        logWarn("Search row rebuild of dataset %d failed".formatted(datasetId), e);
+        // The exception can hold the bound document, and with it user emails, so only its kind.
+        logWarn(
+            "Search row rebuild of dataset %d failed: %s, SQL states %s"
+                .formatted(datasetId, e.getClass().getSimpleName(), sqlStates(e)));
         failed.add(failure(datasetId, e));
       }
     }
@@ -90,12 +94,18 @@ public class SearchRowService implements ConsentLogger {
     if (e instanceof WebApplicationException w) {
       return new SearchRowRebuild.Failure(datasetId, w.getResponse().getStatus(), w.getMessage());
     }
-    boolean deadlock =
-        ExceptionUtils.getThrowableList(e).stream()
-            .anyMatch(t -> t instanceof SQLException sql && DEADLOCK.equals(sql.getSQLState()));
-    return deadlock
+    return sqlStates(e).contains(DEADLOCK)
         ? new SearchRowRebuild.Failure(
             datasetId, 409, "Another change held the same data; run the page again")
         : new SearchRowRebuild.Failure(datasetId, 500, "Unexpected error; see the server log");
+  }
+
+  private static List<String> sqlStates(Throwable e) {
+    return ExceptionUtils.getThrowableList(e).stream()
+        .filter(SQLException.class::isInstance)
+        .map(t -> ((SQLException) t).getSQLState())
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
   }
 }
