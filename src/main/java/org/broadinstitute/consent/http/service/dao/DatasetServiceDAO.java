@@ -3,7 +3,6 @@ package org.broadinstitute.consent.http.service.dao;
 import static org.broadinstitute.consent.http.models.StudyPatch.DATA_CUSTODIAN_EMAIL;
 import static org.broadinstitute.consent.http.models.StudyPatch.STUDY_TYPE;
 
-import com.google.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.NotFoundException;
 import java.sql.SQLException;
@@ -55,10 +54,15 @@ public class DatasetServiceDAO implements ConsentLogger {
   private final DatasetDAO datasetDAO;
   private final StudyDAO studyDAO;
   private final StudyAssetRecordSync assetRecordSync = new StudyAssetRecordSync();
+  private final boolean searchRowWrites;
 
-  @Inject
   public DatasetServiceDAO(Jdbi jdbi) {
+    this(jdbi, false);
+  }
+
+  public DatasetServiceDAO(Jdbi jdbi, boolean searchRowWrites) {
     this.jdbi = jdbi;
+    this.searchRowWrites = searchRowWrites;
     this.datasetAuthorizationReaderDAO = jdbi.onDemand(DatasetAuthorizationReaderDAO.class);
     this.datasetDAO = jdbi.onDemand(DatasetDAO.class);
     this.studyDAO = jdbi.onDemand(StudyDAO.class);
@@ -432,6 +436,8 @@ public class DatasetServiceDAO implements ConsentLogger {
   public void updateDataset(DatasetUpdate updates) {
     jdbi.useTransaction(
         handle -> {
+          List<Integer> datasetIds = List.of(updates.datasetId());
+          lockForSearchRows(handle, datasetIds);
           Integer currentDacId = datasetDAO.lockDatasetDacId(updates.datasetId());
           if (!Objects.equals(currentDacId, updates.dacId())) {
             throw new ConsentConflictException("Dataset DAC changed during the update");
@@ -445,6 +451,7 @@ public class DatasetServiceDAO implements ConsentLogger {
               updates.props(),
               updates.files(),
               true);
+          refreshSearchRows(handle, datasetIds);
         });
   }
 
@@ -474,9 +481,13 @@ public class DatasetServiceDAO implements ConsentLogger {
 
   public void patchDataset(Integer datasetId, User user, DatasetPatch patch) {
     jdbi.useTransaction(
-        handle ->
-            executePatchDataset(
-                handle, datasetId, patch.name(), user.getUserId(), patch.properties()));
+        handle -> {
+          List<Integer> datasetIds = List.of(datasetId);
+          lockForSearchRows(handle, datasetIds);
+          executePatchDataset(
+              handle, datasetId, patch.name(), user.getUserId(), patch.properties());
+          refreshSearchRows(handle, datasetIds);
+        });
   }
 
   public void executePatchDataset(
@@ -771,7 +782,9 @@ public class DatasetServiceDAO implements ConsentLogger {
   public void updateDatasetDataUse(
       User user, Dataset dataset, DataUse dataUse, String translation) {
     jdbi.useTransaction(
-        _ -> {
+        handle -> {
+          List<Integer> datasetIds = List.of(dataset.getDatasetId());
+          lockForSearchRows(handle, datasetIds);
           datasetDAO.updateDatasetDataUse(
               dataset.getDatasetId(), dataUse.toString(), translation, user.getUserId());
           addAuditRecord(
@@ -779,7 +792,20 @@ public class DatasetServiceDAO implements ConsentLogger {
               dataset.getDatasetName(),
               user.getUserId(),
               AuditActions.UPDATE);
+          refreshSearchRows(handle, datasetIds);
         });
+  }
+
+  private void lockForSearchRows(Handle handle, List<Integer> datasetIds) {
+    if (searchRowWrites) {
+      DatasetPublication.lockForWrite(handle, datasetIds);
+    }
+  }
+
+  private void refreshSearchRows(Handle handle, List<Integer> datasetIds) {
+    if (searchRowWrites) {
+      DatasetPublication.refresh(handle, datasetIds);
+    }
   }
 
   // Helper methods to generate DatasetProperty updates

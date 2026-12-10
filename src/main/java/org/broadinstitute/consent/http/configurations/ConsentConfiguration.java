@@ -59,6 +59,9 @@ public class ConsentConfiguration extends Configuration {
   @Valid @NotNull @JsonProperty
   private final DashboardSearchConfiguration dashboardSearch = new DashboardSearchConfiguration();
 
+  @Valid @NotNull @JsonProperty
+  private final SearchRowsConfiguration searchRows = new SearchRowsConfiguration();
+
   public DataSourceFactory getDataSourceFactory() {
     return database;
   }
@@ -105,6 +108,10 @@ public class ConsentConfiguration extends Configuration {
 
   public DashboardSearchConfiguration getDashboardSearchConfiguration() {
     return dashboardSearch;
+  }
+
+  public SearchRowsConfiguration getSearchRowsConfiguration() {
+    return searchRows;
   }
 
   /**
