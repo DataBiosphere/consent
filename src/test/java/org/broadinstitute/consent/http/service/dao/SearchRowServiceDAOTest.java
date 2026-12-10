@@ -102,7 +102,7 @@ class SearchRowServiceDAOTest extends DAOTestHelper {
   }
 
   @Test
-  void aDacChangeDuringTheRebuildIsAConflict() throws Exception {
+  void aDacChangeDuringTheRebuildIsAConflict() {
     Integer otherDacId =
         dacDAO.createDac("dac " + UUID.randomUUID(), "description", admin.getUserId());
     CompletableFuture<Boolean> rebuild;
