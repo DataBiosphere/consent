@@ -8,7 +8,9 @@ post:
     `DELETE /api/dataset/index/{datasetId}` does not delete the search row yet: the check lists
     such a row as extra. A failed dataset is reported and the page goes on. While datasets
     remain, call again with afterDatasetId set to nextAfterDatasetId. A rebuild is repeatable.
-    Then check the table with `GET /api/dataset/index/search-rows/check`.
+    Then check the table with `GET /api/dataset/index/search-rows/check`. The rebuild takes
+    `indexed_date` as the published set, so run it only after
+    `GET /api/dataset/index/publication-check` shows no disagreement, or each one has a decision.
   operationId: apiDatasetIndexSearchRowsPost
   tags:
     - Admin
@@ -45,10 +47,12 @@ post:
     409:
       description: The search row writes are off; a row rebuilt now would not follow later changes. Nothing was rebuilt.
     429:
-      description: Too Many Requests - rate limit exceeded
-      content:
-        application/json:
+      description: |
+        Too many requests; no body. The page did not start, so it is safe to retry after
+        `Retry-After` seconds.
+      headers:
+        Retry-After:
           schema:
-            $ref: '../schemas/ErrorResponse.yaml'
+            type: integer
     500:
       description: The datasets to rebuild could not be listed; nothing was rebuilt
