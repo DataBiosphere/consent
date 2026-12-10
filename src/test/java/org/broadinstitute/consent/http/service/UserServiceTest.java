@@ -36,7 +36,6 @@ import org.broadinstitute.consent.http.db.DaaDAO;
 import org.broadinstitute.consent.http.db.InstitutionDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.db.UserPropertyDAO;
-import org.broadinstitute.consent.http.db.UserRedactionAuditDAO;
 import org.broadinstitute.consent.http.db.UserRoleDAO;
 import org.broadinstitute.consent.http.enumeration.UserFields;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
@@ -79,7 +78,6 @@ class UserServiceTest extends AbstractTestHelper {
   @Mock private DaaDAO daaDAO;
   @Mock private InstitutionService institutionService;
   @Mock private InstitutionAndLibraryCardEnforcement institutionAndLibraryCardEnforcement;
-  @Mock private UserRedactionAuditDAO userRedactionAuditDAO;
 
   private UserService service;
 
@@ -105,7 +103,6 @@ class UserServiceTest extends AbstractTestHelper {
     when(jdbi.onDemand(UserRoleDAO.class)).thenReturn(userRoleDAO);
     when(jdbi.onDemand(InstitutionDAO.class)).thenReturn(institutionDAO);
     when(jdbi.onDemand(DaaDAO.class)).thenReturn(daaDAO);
-    when(jdbi.onDemand(UserRedactionAuditDAO.class)).thenReturn(userRedactionAuditDAO);
     service =
         new UserService(
             jdbi, userServiceDAO, institutionService, institutionAndLibraryCardEnforcement);
@@ -1026,7 +1023,7 @@ class UserServiceTest extends AbstractTestHelper {
 
     assertDoesNotThrow(() -> service.redactUser(admin, target.getEmail()));
 
-    verify(userRedactionAuditDAO).redactUser(target.getUserId(), admin.getUserId());
+    verify(userServiceDAO).redactUser(target.getUserId(), admin.getUserId());
   }
 
   @Test
@@ -1037,6 +1034,7 @@ class UserServiceTest extends AbstractTestHelper {
     when(userDAO.findUserByEmail(unknownEmail)).thenReturn(null);
 
     assertThrows(NotFoundException.class, () -> service.redactUser(admin, unknownEmail));
+    verifyNoInteractions(userServiceDAO);
   }
 
   @Test

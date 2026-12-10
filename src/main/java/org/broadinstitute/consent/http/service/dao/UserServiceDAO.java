@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.service.dao;
 import com.google.inject.Inject;
 import org.broadinstitute.consent.http.db.LibraryCardDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
+import org.broadinstitute.consent.http.db.UserRedactionAuditDAO;
 import org.broadinstitute.consent.http.db.UserRoleDAO;
 import org.broadinstitute.consent.http.models.LibraryCard;
 import org.broadinstitute.consent.http.models.User;
@@ -16,6 +17,11 @@ public class UserServiceDAO {
   @Inject
   public UserServiceDAO(Jdbi jdbi) {
     this.jdbi = jdbi;
+  }
+
+  public void redactUser(Integer userId, Integer adminUserId) {
+    jdbi.useTransaction(
+        handle -> handle.attach(UserRedactionAuditDAO.class).redactUser(userId, adminUserId));
   }
 
   public void insertRoleAndInstitutionTxn(UserRole role, Integer institutionId, Integer userId) {
