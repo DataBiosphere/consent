@@ -79,6 +79,24 @@ class SearchRowServiceDAOTest extends DAOTestHelper {
     assertNull(datasetDAO.findDatasetById(datasetId).getIndexedDate());
   }
 
+  /** A delete that commits while the rebuild waits for the dataset lock leaves nothing to build. */
+  @Test
+  void aDatasetDeletedDuringTheRebuildIsSkipped() throws Exception {
+    CompletableFuture<Boolean> rebuild;
+    try (Handle deleter = jdbi.open()) {
+      deleter.begin();
+      deleter.execute("SELECT 1 FROM dataset WHERE dataset_id = ? FOR UPDATE", datasetId);
+      rebuild = CompletableFuture.supplyAsync(() -> serviceDAO.rebuild(datasetId));
+      awaitABlockedSession(deleter);
+      deleter.execute("DELETE FROM dataset_audit WHERE dataset_id = ?", datasetId);
+      deleter.execute("DELETE FROM dataset WHERE dataset_id = ?", datasetId);
+      deleter.commit();
+    }
+
+    assertFalse(rebuild.get(10, TimeUnit.SECONDS));
+    assertNull(document());
+  }
+
   /** The rebuild takes the DAC lock before the dataset lock, as a live write does. */
   @Test
   void aRebuildWaitsForItsDac() throws Exception {
