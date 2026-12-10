@@ -44,6 +44,7 @@ import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.elasticsearch.client.Request;
+import org.elasticsearch.client.ResponseException;
 import org.elasticsearch.client.RestClient;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.JdbiException;
@@ -90,8 +91,46 @@ public class ElasticSearchService implements ConsentLogger {
       { "query": { "bool": { "must": [ { "match": { "_index": "dataset" } }, { "match": { "_id": "%d" } } ] } } }
       """;
 
+  /**
+   * Sends a request to Elasticsearch. The client's exceptions carry the cluster host and, for a
+   * refused request, the request URI and Elasticsearch's error body, so that detail goes only to
+   * the log. When Elasticsearch rejects a caller's query with a 400, the caller gets a generic
+   * IOException, which {@code Resource} returns as a 400. A failure to reach Elasticsearch becomes
+   * an {@link ElasticSearchUnavailableException}, which no handler maps, so it is a generic 500.
+   * Any other refusal, such as a 403 for an expired key or a 400 for a request Consent built, is
+   * thrown unchanged and is also a generic 500.
+   *
+   * @param callersQuery whether the request carries a query the caller wrote
+   */
+  private org.elasticsearch.client.Response send(Request request, boolean callersQuery)
+      throws IOException {
+    try {
+      return esClient.performRequest(request);
+    } catch (ResponseException e) {
+      if (callersQuery && e.getResponse().getStatusLine().getStatusCode() == 400) {
+        logWarn("Elasticsearch rejected a query: " + e.getMessage());
+        throw new IOException("Invalid Elasticsearch query");
+      }
+      throw e;
+    } catch (IOException e) {
+      logWarn("Elasticsearch could not be reached", e);
+      throw new ElasticSearchUnavailableException(e);
+    }
+  }
+
+  /** Elasticsearch could not be reached. Its message names no host; the cause keeps the detail. */
+  static class ElasticSearchUnavailableException extends IOException {
+    ElasticSearchUnavailableException(IOException cause) {
+      super("Elasticsearch could not be reached", cause);
+    }
+  }
+
   private Response performRequest(Request request) throws IOException {
-    var response = esClient.performRequest(request);
+    return performRequest(request, false);
+  }
+
+  private Response performRequest(Request request, boolean callersQuery) throws IOException {
+    var response = send(request, callersQuery);
     var status = response.getStatusLine().getStatusCode();
     if (status != 200) {
       throw new IOException("Invalid Elasticsearch query");
@@ -375,7 +414,7 @@ public class ElasticSearchService implements ConsentLogger {
     try {
       Request clear = new Request(HttpMethod.DELETE, "/_search/scroll");
       clear.setJsonEntity(GsonUtil.getInstance().toJson(Map.of("scroll_id", List.of(scrollId))));
-      EntityUtils.consume(esClient.performRequest(clear).getEntity());
+      EntityUtils.consume(send(clear, false).getEntity());
     } catch (IOException | RuntimeException e) {
       logWarn("Unable to clear the scroll of the dataset index scan", e);
     }
@@ -414,7 +453,7 @@ public class ElasticSearchService implements ConsentLogger {
     Request validateRequest =
         new Request(HttpMethod.GET, "/" + esConfig.getDatasetIndexName() + "/_validate/query");
     validateRequest.setEntity(new NStringEntity(modifiedQuery, ContentType.APPLICATION_JSON));
-    Response response = performRequest(validateRequest);
+    Response response = performRequest(validateRequest, true);
 
     var entity = response.getEntity().toString();
     var json = GsonUtil.getInstance().fromJson(entity, Map.class);
@@ -431,7 +470,7 @@ public class ElasticSearchService implements ConsentLogger {
         new Request(HttpMethod.GET, "/" + esConfig.getDatasetIndexName() + "/_search");
     searchRequest.setEntity(new NStringEntity(query, ContentType.APPLICATION_JSON));
 
-    Response response = performRequest(searchRequest);
+    Response response = performRequest(searchRequest, true);
 
     var entity = response.getEntity().toString();
     var json = GsonUtil.getInstance().fromJson(entity, ElasticSearchHits.class);
@@ -447,7 +486,7 @@ public class ElasticSearchService implements ConsentLogger {
     Request searchRequest =
         new Request(HttpMethod.GET, "/" + esConfig.getDatasetIndexName() + "/_search");
     searchRequest.setEntity(new NStringEntity(query, ContentType.APPLICATION_JSON));
-    var response = esClient.performRequest(searchRequest);
+    var response = send(searchRequest, true);
     var status = response.getStatusLine().getStatusCode();
     if (status != 200) {
       throw new IOException("Invalid Elasticsearch query");
