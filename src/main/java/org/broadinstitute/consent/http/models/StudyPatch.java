@@ -397,17 +397,17 @@ public record StudyPatch(
   }
 
   private boolean checkTargetDate(Study study) {
-    return checkStringProperty(
+    return checkDateProperty(
         study,
         ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
-        comparableDate(alternativeDataSharingPlanTargetDeliveryDate()));
+        alternativeDataSharingPlanTargetDeliveryDate());
   }
 
   private boolean checkTargetReleaseDate(Study study) {
-    return checkStringProperty(
+    return checkDateProperty(
         study,
         ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE,
-        comparableDate(alternativeDataSharingPlanTargetPublicReleaseDate()));
+        alternativeDataSharingPlanTargetPublicReleaseDate());
   }
 
   /** A date value as registration stores it, so a resent date compares equal. */
@@ -415,15 +415,21 @@ public record StudyPatch(
     return PropertyType.coerceToDate(value).toString();
   }
 
-  // A value that is not a date still counts as a change, so the write rejects it.
-  private static String comparableDate(String value) {
-    if (value == null || value.isBlank()) {
-      return value;
+  // A stored String row or a value that is not a date counts as a change, so the write replaces
+  // the row with a Date row or rejects the value.
+  private boolean checkDateProperty(Study study, String key, String patchValue) {
+    if (patchValue == null) return false;
+    List<StudyProperty> props = propertiesWithKey(study, key);
+    if (patchValue.isBlank()) return !props.isEmpty();
+    if (props.size() != 1
+        || props.getFirst().getType() != PropertyType.Date
+        || props.getFirst().getValue() == null) {
+      return true;
     }
     try {
-      return normalizeDate(value);
+      return !normalizeDate(patchValue).equals(props.getFirst().getValue().toString());
     } catch (IllegalArgumentException _) {
-      return value;
+      return true;
     }
   }
 

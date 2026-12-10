@@ -1846,6 +1846,11 @@ class DatasetServiceDAOTest extends DAOTestHelper {
     assertEquals(1, rows.size());
     assertEquals(PropertyType.Date, rows.getFirst().getType());
     assertEquals("2025-06-01T00:00:00Z", rows.getFirst().getValue().toString());
+    assertFalse(
+        patch()
+            .targetDeliveryDate("2025-06-01")
+            .build()
+            .isPatchable(studyDAO.findStudyById(study.getStudyId())));
   }
 
   @Test
