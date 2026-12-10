@@ -61,6 +61,29 @@ public interface DatasetSearchDocumentDAO {
       """)
   List<Integer> lockDacs(@Bind("dacIds") List<Integer> dacIds);
 
+  /**
+   * The DACs of the datasets: each {@code dac_id} and each DAC a {@code dataAccessCommitteeId}
+   * property names.
+   */
+  @SqlQuery(
+      """
+      SELECT dac_id
+      FROM (
+          SELECT dac_id
+          FROM dataset
+          WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))
+            AND dac_id IS NOT NULL
+          UNION
+          SELECT CAST(property_value AS int)
+          FROM dataset_property
+          WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))
+            AND schema_property = 'dataAccessCommitteeId'
+            AND property_value ~ '^[0-9]{1,9}$'
+      ) dacs
+      ORDER BY dac_id
+      """)
+  List<Integer> findDacIds(@Bind("datasetIds") List<Integer> datasetIds);
+
   /** Locks the datasets that exist, in id order. */
   @RegisterConstructorMapper(LockedDataset.class)
   @SqlQuery(

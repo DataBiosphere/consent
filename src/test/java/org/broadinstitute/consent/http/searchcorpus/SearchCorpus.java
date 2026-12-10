@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -20,12 +21,23 @@ public record SearchCorpus(
     List<DacRow> dacs,
     List<StudyRow> studies,
     List<DatasetRow> datasets,
-    List<AssetRow> assets) {
+    List<AssetRow> assets,
+    List<DarRow> dars) {
+
+  /** A corpus without data access requests, for tests that load none. */
+  public SearchCorpus(
+      List<UserRow> users,
+      List<DacRow> dacs,
+      List<StudyRow> studies,
+      List<DatasetRow> datasets,
+      List<AssetRow> assets) {
+    this(users, dacs, studies, datasets, assets, List.of());
+  }
 
   /** A corpus without study assets, for tests that load no assets. */
   public SearchCorpus(
       List<UserRow> users, List<DacRow> dacs, List<StudyRow> studies, List<DatasetRow> datasets) {
-    this(users, dacs, studies, datasets, List.of());
+    this(users, dacs, studies, datasets, List.of(), List.of());
   }
 
   /** The email domain of each corpus user. No message can reach a {@code .invalid} address. */
@@ -192,6 +204,130 @@ public record SearchCorpus(
    *     without a value is absent. It holds no record id: the sync gives those out.
    */
   public record AssetRow(String key, String studyKey, AssetKind kind, String entry) {}
+
+  /**
+   * The days of access that an approval gives, from the submission of its own DAR
+   * (DataAccessRequest.EXPIRATION_DURATION_MILLIS; 8760 hours in DataAccessRequestDAO and
+   * DatasetDAO).
+   */
+  public static final int TERM_DAYS = 365;
+
+  /**
+   * Where the collection of an original DAR stands (docs/ai/dar-lifecycle.md). No column holds it:
+   * {@link #darStates()} derives it from the fields of {@link DarRow}, as the app does.
+   */
+  public enum DarState {
+    /**
+     * {@code submission_date} is null, the one reliable draft marker
+     * (DataAccessRequest.setSubmissionDate).
+     */
+    DRAFT,
+    /** Submitted, with no election: DarCollectionService.determineCollectionStatus. */
+    SUBMITTED,
+    /**
+     * The final vote of each DataAccess election is yes, and the term has not run out: the rule of
+     * DataAccessRequestDAO.findApprovedDARsByDatasetId and DatasetDAO.getApprovedDatasets.
+     */
+    APPROVED,
+    /**
+     * The final vote of each DataAccess election is no (VoteServiceDAO.updateVotesWithValue), so
+     * the approval rules, which need the last final vote to be yes, drop it.
+     */
+    DENIED,
+    /** {@code data.status} is {@code Canceled}: DataAccessRequestDAO.cancelByReferenceIds. */
+    CANCELED,
+    /**
+     * Approved, and a closeout names it as its parent before the term runs out. The approval rules
+     * drop the whole collection, and DarMetricsDAO.EXPIRATIONS gives the reason CLOSED_OUT.
+     */
+    CLOSED_OUT,
+    /**
+     * Approved, and submitted {@link #TERM_DAYS} or more days ago. No column marks it: the approval
+     * rules compare {@code submission_date} with {@code now()}, and
+     * DataAccessRequest.setSubmissionDate with the clock.
+     */
+    EXPIRED
+  }
+
+  /**
+   * One {@code data_access_request} row. A loader gives each submitted original DAR its own {@code
+   * dar_collection}, and a closeout the collection of its parent; a draft has none. It writes a
+   * {@code dar_dataset} row for each alias, for a draft too (DataAccessRequestService
+   * .insertDraftDataAccessRequest); a closeout, each dataset of the collection
+   * (DataAccessRequestService replaces the selection with findDatasetIdsByCollectionId). The
+   * researcher needs a library card to file a DAR, and the approval rules join {@code
+   * library_card}, so the loader gives each researcher one.
+   *
+   * @param parentKey null for an original DAR; the DAR that a closeout closes
+   * @param submittedDaysAgo null for a draft. The approval rules compare {@code submission_date}
+   *     with {@code now()}, so a fixed date would expire with time: the loader writes {@code now()}
+   *     less this many days.
+   * @param canceled true for {@code data.status} {@code Canceled}. A researcher cannot cancel a DAR
+   *     with elections (DarCollectionService.cancelDarCollectionAsResearcher), so it has none.
+   * @param approved null for a DAR without elections. Otherwise each dataset of the DAR has one
+   *     DataAccess election with status {@code Closed} and one FINAL vote with this value, as
+   *     VoteServiceDAO.updateVotesWithValue leaves them. Only a chair has a FINAL vote
+   *     (VoteService.createVotesForUser), so the voter is a chair of the dataset's DAC. The loader
+   *     dates the election and vote after the submission (DarCollectionService.hasCurrentElection)
+   *     and before any closeout of the collection, since VoteService rejects a later vote.
+   * @param signingOfficialKey for a closeout only: the signing official of {@code
+   *     data.closeoutSupplement}, at the institution of the researcher
+   *     (DataAccessRequestService.validateCloseoutSigningOfficial). The supplement also needs
+   *     reasons (DataAccessRequest.getIsCloseoutProgressReport). A closeout has no election.
+   */
+  public record DarRow(
+      String key,
+      String researcherKey,
+      String parentKey,
+      List<Integer> datasetAliases,
+      Integer submittedDaysAgo,
+      boolean canceled,
+      Boolean approved,
+      String signingOfficialKey) {}
+
+  /**
+   * The state of each original DAR, by its key. A closeout has none of its own. As in
+   * DarMetricsDAO.EXPIRATIONS, a closeout ends the access when it is filed before the term runs
+   * out; otherwise the term does. A closeout on the parent's own day counts.
+   */
+  public Map<String, DarState> darStates() {
+    Map<String, DarRow> byKey =
+        dars.stream().collect(Collectors.toUnmodifiableMap(DarRow::key, d -> d));
+    Set<String> closedOut =
+        dars.stream()
+            .filter(c -> c.parentKey() != null && c.signingOfficialKey() != null)
+            .filter(c -> c.submittedDaysAgo() != null)
+            .filter(
+                c -> {
+                  Integer parentAge = byKey.get(c.parentKey()).submittedDaysAgo();
+                  return parentAge != null && parentAge - c.submittedDaysAgo() < TERM_DAYS;
+                })
+            .map(DarRow::parentKey)
+            .collect(Collectors.toUnmodifiableSet());
+    return dars.stream()
+        .filter(d -> d.parentKey() == null)
+        .collect(
+            Collectors.toUnmodifiableMap(DarRow::key, d -> state(d, closedOut.contains(d.key()))));
+  }
+
+  private static DarState state(DarRow dar, boolean closedOut) {
+    if (dar.submittedDaysAgo() == null) {
+      return DarState.DRAFT;
+    }
+    if (dar.canceled()) {
+      return DarState.CANCELED;
+    }
+    if (dar.approved() == null) {
+      return DarState.SUBMITTED;
+    }
+    if (!dar.approved()) {
+      return DarState.DENIED;
+    }
+    if (closedOut) {
+      return DarState.CLOSED_OUT;
+    }
+    return dar.submittedDaysAgo() >= TERM_DAYS ? DarState.EXPIRED : DarState.APPROVED;
+  }
 
   /** The aliases of the datasets with a document in Elasticsearch. */
   public Set<Integer> aliasesWithDocument() {

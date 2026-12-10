@@ -639,7 +639,7 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private DatasetServiceDAO providesDatasetServiceDAO(Jdbi jdbi) {
-    return new DatasetServiceDAO(jdbi);
+    return new DatasetServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides

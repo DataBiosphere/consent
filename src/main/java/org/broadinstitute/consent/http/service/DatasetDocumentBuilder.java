@@ -138,7 +138,12 @@ public class DatasetDocumentBuilder implements ConsentLogger {
             prop -> {
               JsonArray jsonArray = (JsonArray) prop.getValue();
               List<String> dataCustodianEmail = new ArrayList<>();
-              jsonArray.forEach(email -> dataCustodianEmail.add(email.getAsString()));
+              jsonArray.forEach(
+                  email -> {
+                    if (!email.isJsonNull()) {
+                      dataCustodianEmail.add(email.getAsString());
+                    }
+                  });
               term.setDataCustodianEmail(dataCustodianEmail);
             });
 
