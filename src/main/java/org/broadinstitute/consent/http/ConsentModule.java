@@ -86,6 +86,7 @@ import org.broadinstitute.consent.http.service.OidcService;
 import org.broadinstitute.consent.http.service.OntologyService;
 import org.broadinstitute.consent.http.service.PostgresDashboardSearchService;
 import org.broadinstitute.consent.http.service.ResearcherDashboardService;
+import org.broadinstitute.consent.http.service.SearchRowService;
 import org.broadinstitute.consent.http.service.SigningOfficialDashboardService;
 import org.broadinstitute.consent.http.service.StudyAssetService;
 import org.broadinstitute.consent.http.service.StudyCommentService;
@@ -676,6 +677,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private NihServiceDAO providesNIHServiceDAO(Jdbi jdbi) {
     return new NihServiceDAO(jdbi);
+  }
+
+  @Provides
+  @Singleton
+  private SearchRowService providesSearchRowService(Jdbi jdbi) {
+    return new SearchRowService(jdbi);
   }
 
   @Provides

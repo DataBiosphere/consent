@@ -88,6 +88,7 @@ import org.broadinstitute.consent.http.resources.PublicFeatureFlagResource;
 import org.broadinstitute.consent.http.resources.PublicShowcaseCatalogResource;
 import org.broadinstitute.consent.http.resources.ResearcherDashboardResource;
 import org.broadinstitute.consent.http.resources.SamResource;
+import org.broadinstitute.consent.http.resources.SearchRowResource;
 import org.broadinstitute.consent.http.resources.ShowcaseCatalogResource;
 import org.broadinstitute.consent.http.resources.SignedInSupportResource;
 import org.broadinstitute.consent.http.resources.SigningOfficialDashboardResource;
@@ -222,6 +223,7 @@ public class ConsentApplication extends Application<ConsentConfiguration> {
     env.jersey().register(injector.getInstance(StudyDatasetTemplateResource.class));
     env.jersey().register(injector.getInstance(StudyResource.class));
     env.jersey().register(injector.getInstance(StudyAssetResource.class));
+    env.jersey().register(injector.getInstance(SearchRowResource.class));
     env.jersey().register(injector.getInstance(StudyCommentResource.class));
     env.jersey().register(injector.getInstance(SupportResource.class));
     env.jersey().register(injector.getInstance(SignedInSupportResource.class));
