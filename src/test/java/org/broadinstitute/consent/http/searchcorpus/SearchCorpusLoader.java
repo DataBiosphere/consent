@@ -129,7 +129,8 @@ public final class SearchCorpusLoader {
   private SearchCorpusLoader() {}
 
   /**
-   * Loads the corpus in one transaction, so a corpus that fails a check leaves no row.
+   * Loads the corpus in one transaction, so a corpus that fails a check leaves no row, then
+   * analyzes the database, as autovacuum would in time.
    *
    * @param handle a handle with no open transaction: Jdbi would join one, and a failed load could
    *     then not roll back its own rows
@@ -143,7 +144,11 @@ public final class SearchCorpusLoader {
     if (handle.isInTransaction()) {
       throw new IllegalStateException("Load the corpus on a handle with no open transaction");
     }
-    return handle.inTransaction(h -> loadRows(h, corpus));
+    LoadedCorpus loaded = handle.inTransaction(h -> loadRows(h, corpus));
+    // Without fresh statistics the planner takes a large load for empty tables, and a query over
+    // it can then nest loops over every row.
+    handle.execute("ANALYZE");
+    return loaded;
   }
 
   /**

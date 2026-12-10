@@ -530,6 +530,9 @@ that GitHub Actions sets in every job — feeds that tag to surefire's
 `excludedGroups`, so they do not run in CI. They start up to three Elasticsearch
 containers and exist to qualify a local Elasticsearch version rather than to
 gate the build; see "Upgrading the local Elastic Search version" above.
+The profile also excludes the `large-search-corpus` tag: the tests that load the
+large and extra large search corpus presets into Postgres, which take tens of
+seconds. CI still loads the small preset.
 
 To run them in CI anyway (a workflow edit, or a `workflow_dispatch` job), pass an
 empty value on the command line, which overrides the profile:
@@ -552,8 +555,9 @@ empty value on the command line, which overrides the profile:
 ./mvnw clean test
 ```
 
-Note that locally this *also* runs the Elasticsearch container tests, which CI
-skips. To match CI exactly, add `-DexcludedTestGroups=elasticsearch`.
+Note that locally this *also* runs the Elasticsearch container tests and the
+large search corpus loads, which CI skips. To match CI exactly, add
+`-DexcludedTestGroups=elasticsearch,large-search-corpus`.
 
 To use more cores, add `-DforkCount=<n>` (for example `-DforkCount=4`). Each fork is a JVM with
 up to 1 GB of heap, plus up to two Postgres containers. A fork that runs Elasticsearch tests also
