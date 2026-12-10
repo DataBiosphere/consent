@@ -1,7 +1,9 @@
 package org.broadinstitute.consent.http.service.dao;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
@@ -9,8 +11,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.User;
 import org.jdbi.v3.core.Handle;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,6 +99,25 @@ class SearchRowServiceDAOTest extends DAOTestHelper {
 
     assertFalse(rebuild.get(10, TimeUnit.SECONDS));
     assertNull(document());
+  }
+
+  @Test
+  void aDacChangeDuringTheRebuildIsAConflict() throws Exception {
+    Integer otherDacId =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", admin.getUserId());
+    CompletableFuture<Boolean> rebuild;
+    try (Handle mover = jdbi.open()) {
+      mover.begin();
+      mover.execute("SELECT 1 FROM dataset WHERE dataset_id = ? FOR UPDATE", datasetId);
+      rebuild = CompletableFuture.supplyAsync(() -> serviceDAO.rebuild(datasetId));
+      awaitABlockedSession(mover);
+      mover.execute("UPDATE dataset SET dac_id = ? WHERE dataset_id = ?", otherDacId, datasetId);
+      mover.commit();
+    }
+
+    ExecutionException e =
+        assertThrows(ExecutionException.class, () -> rebuild.get(10, TimeUnit.SECONDS));
+    assertInstanceOf(ConsentConflictException.class, e.getCause());
   }
 
   /** The rebuild takes the DAC lock before the dataset lock, as a live write does. */
