@@ -7,6 +7,8 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.models.PublicationCheck;
+import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
 import org.broadinstitute.consent.http.models.StudyAssets;
 
 /**
@@ -44,43 +46,66 @@ public record SearchCorpus(
   public static final String EMAIL_DOMAIN = "corpus.invalid";
 
   /**
-   * Where a dataset is published. Only {@link #PUBLISHED} and {@link #UNPUBLISHED} are consistent;
-   * the others are the differences of the publication check (design section 9.4).
+   * Where a dataset is published: whether it has a document in Elasticsearch, {@code indexed_date}
+   * and {@code index_confirmed_date} (design section 9.4). {@link #disagreement()} is what the
+   * publication check ({@link PublicationCheck}) reports for the dataset. Some names here and there
+   * differ: each constant names its own three sets, and the check names fewer cases.
+   *
+   * <p>Only {@link #PUBLISHED} passes the check. The corpus records no removal from the index (a
+   * {@code DEINDEXED} audit row), so the check reports {@link #UNPUBLISHED} as {@link
+   * Disagreement#NEVER_PUBLISHED}: a dataset an admin may publish, not a broken one. The corpus has
+   * no case of {@link Disagreement#DOCUMENT_WITHOUT_DATASET}, a document of no dataset.
    */
   public enum Publication {
-    PUBLISHED(true, true, true),
-    UNPUBLISHED(false, false, false),
+    PUBLISHED(true, true, true, null),
+    UNPUBLISHED(false, false, false, Disagreement.NEVER_PUBLISHED),
     /** Elasticsearch rejected the write: the date is set and no document exists. */
-    INDEXED_WITHOUT_DOCUMENT(false, true, false),
+    INDEXED_WITHOUT_DOCUMENT(false, true, false, Disagreement.INDEXED_WITHOUT_DOCUMENT),
     /** An old document that no row claims. */
-    DOCUMENT_WITHOUT_INDEXED_DATE(true, false, false),
+    DOCUMENT_WITHOUT_INDEXED_DATE(true, false, false, Disagreement.DOCUMENT_WITHOUT_INDEXED_DATE),
     /**
      * A delete from Elasticsearch failed: {@code deleteIndex} clears {@code indexed_date} first and
-     * {@code index_confirmed_date} only after a clean delete.
+     * {@code index_confirmed_date} only after a clean delete. The check reports the document first.
      */
-    CONFIRMED_WITHOUT_INDEXED_DATE(true, false, true),
-    /** The write was before {@code index_confirmed_date} existed, or was not confirmed. */
-    INDEXED_UNCONFIRMED(true, true, false),
+    CONFIRMED_WITHOUT_INDEXED_DATE(true, false, true, Disagreement.DOCUMENT_WITHOUT_INDEXED_DATE),
+    /**
+     * The write was before {@code index_confirmed_date} existed, or was not confirmed. The check
+     * names it for the document that it has.
+     */
+    INDEXED_UNCONFIRMED(true, true, false, Disagreement.DOCUMENT_NOT_CONFIRMED),
     /**
      * A delete removed the document, but {@code deleteIndex} could not read the database time or
-     * clear {@code index_confirmed_date}: it logs the error and goes on.
+     * clear {@code index_confirmed_date}: it logs the error and goes on. The check names the date
+     * it lacks, not the document.
      */
-    CONFIRMED_WITHOUT_DOCUMENT(false, false, true),
+    CONFIRMED_WITHOUT_DOCUMENT(false, false, true, Disagreement.CONFIRMED_WITHOUT_INDEXED_DATE),
     /**
      * A delete removed the document and left both dates: a reindex set {@code indexed_date} and
      * confirmed after the delete cleared the date, or {@code deleteIndex} could clear neither date
-     * (it logs each database error and goes on).
+     * (it logs each database error and goes on). The check calls it {@link
+     * Disagreement#CONFIRMED_WITHOUT_DOCUMENT}, which is not the corpus constant of that name.
      */
-    DATES_WITHOUT_DOCUMENT(false, true, true);
+    DATES_WITHOUT_DOCUMENT(false, true, true, Disagreement.CONFIRMED_WITHOUT_DOCUMENT);
 
     private final boolean document;
     private final boolean indexedDate;
     private final boolean indexConfirmedDate;
+    private final Disagreement disagreement;
 
-    Publication(boolean document, boolean indexedDate, boolean indexConfirmedDate) {
+    Publication(
+        boolean document,
+        boolean indexedDate,
+        boolean indexConfirmedDate,
+        Disagreement disagreement) {
       this.document = document;
       this.indexedDate = indexedDate;
       this.indexConfirmedDate = indexConfirmedDate;
+      this.disagreement = disagreement;
+    }
+
+    /** What the publication check reports for a dataset of this state, or null for nothing. */
+    public Disagreement disagreement() {
+      return disagreement;
     }
   }
 
