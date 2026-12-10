@@ -11,6 +11,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,6 +29,9 @@ import org.broadinstitute.consent.http.enumeration.AccessEndReason;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.enumeration.VoteType;
 import org.broadinstitute.consent.http.models.ApprovedDataset;
+import org.broadinstitute.consent.http.models.PublicationCheck;
+import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
+import org.broadinstitute.consent.http.models.PublicationCheck.DocumentScan;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -838,6 +842,36 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
                     .bind("date", SearchCorpusLoader.DATASET_DATE)
                     .mapTo(String.class)
                     .one()));
+  }
+
+  /**
+   * The publication check of production, reading the loaded rows with DatasetDAO.findIndexStates,
+   * reports each dataset as its {@link Publication} says. The loader writes no Elasticsearch
+   * document, so the scan is the corpus's own list of datasets with one.
+   */
+  @Test
+  void theCheckReportsEachLoadedPublicationAsItSays() {
+    LoadedCorpus loaded = load(CORPUS);
+    List<String> documentIds =
+        CORPUS.aliasesWithDocument().stream()
+            .map(a -> String.valueOf(loaded.datasetIds().get(a)))
+            .toList();
+    Map<Disagreement, List<Integer>> expected = new EnumMap<>(Disagreement.class);
+    CORPUS.datasets().stream()
+        .filter(d -> d.publication().disagreement() != null)
+        .sorted(Comparator.comparing(d -> loaded.datasetIds().get(d.alias())))
+        .forEach(
+            d ->
+                expected
+                    .computeIfAbsent(d.publication().disagreement(), k -> new ArrayList<>())
+                    .add(loaded.datasetIds().get(d.alias())));
+
+    PublicationCheck check =
+        PublicationCheck.of(
+            new DocumentScan(documentIds, null), jdbi.onDemand(DatasetDAO.class).findIndexStates());
+
+    assertTrue(check.complete());
+    assertEquals(expected, check.disagreements());
   }
 
   @Test
