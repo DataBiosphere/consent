@@ -1,19 +1,35 @@
 package org.broadinstitute.consent.http.service;
 
-import com.google.inject.Inject;
+import jakarta.ws.rs.WebApplicationException;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.SearchRowCheck;
+import org.broadinstitute.consent.http.models.SearchRowRebuild;
+import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.service.dao.SearchRowServiceDAO;
+import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.transaction.TransactionIsolationLevel;
 
 /** Admin operations on the whole search table (design section 9.4, second gate). */
-public class SearchRowService {
+public class SearchRowService implements ConsentLogger {
+
+  private static final String DEADLOCK = "40P01";
 
   private final Jdbi jdbi;
+  private final DatasetSearchDocumentDAO searchDocumentDAO;
+  private final SearchRowServiceDAO serviceDAO;
+  private final boolean searchRowWrites;
 
-  @Inject
-  public SearchRowService(Jdbi jdbi) {
+  public SearchRowService(Jdbi jdbi, SearchRowServiceDAO serviceDAO, boolean searchRowWrites) {
     this.jdbi = jdbi;
+    this.searchDocumentDAO = jdbi.onDemand(DatasetSearchDocumentDAO.class);
+    this.serviceDAO = serviceDAO;
+    this.searchRowWrites = searchRowWrites;
   }
 
   /** Read-only. Both lists come from one snapshot, so they agree with each other. */
@@ -25,5 +41,61 @@ public class SearchRowService {
           return new SearchRowCheck(
               dao.findPublishedWithoutRow(), dao.findRowsWithoutPublication());
         });
+  }
+
+  /**
+   * Builds again the rows of up to {@code limit} published datasets after {@code afterDatasetId},
+   * one transaction each, for the first fill and after a change to the document shape. It publishes
+   * nothing. A failed dataset is reported and the page goes on.
+   *
+   * @throws ConsentConflictException while the search row writes are off: a row built then would
+   *     not follow later changes
+   */
+  public SearchRowRebuild rebuild(User admin, int afterDatasetId, int limit) {
+    if (limit < 1) {
+      throw new IllegalArgumentException("limit must be 1 or more");
+    }
+    if (!searchRowWrites) {
+      throw new ConsentConflictException(
+          "Search row writes are off; turn them on before the rows are rebuilt");
+    }
+    List<Integer> found = searchDocumentDAO.findPublishedDatasetIds(afterDatasetId, limit + 1);
+    List<Integer> datasetIds = found.subList(0, Math.min(limit, found.size()));
+    logInfo(
+        "User %d rebuilds the search rows of %d datasets after dataset %d"
+            .formatted(admin.getUserId(), datasetIds.size(), afterDatasetId));
+    int rebuilt = 0;
+    List<Integer> skipped = new ArrayList<>();
+    List<SearchRowRebuild.Failure> failed = new ArrayList<>();
+    for (Integer datasetId : datasetIds) {
+      try {
+        if (serviceDAO.rebuild(datasetId)) {
+          rebuilt++;
+        } else {
+          skipped.add(datasetId);
+        }
+      } catch (RuntimeException e) {
+        logWarn("Search row rebuild of dataset %d failed".formatted(datasetId), e);
+        failed.add(failure(datasetId, e));
+      }
+    }
+    SearchRowRebuild result =
+        new SearchRowRebuild(
+            rebuilt, skipped, failed, found.size() > limit ? datasetIds.getLast() : null);
+    logInfo("Search row rebuild finished: %s".formatted(result));
+    return result;
+  }
+
+  private static SearchRowRebuild.Failure failure(Integer datasetId, RuntimeException e) {
+    if (e instanceof WebApplicationException w) {
+      return new SearchRowRebuild.Failure(datasetId, w.getResponse().getStatus(), w.getMessage());
+    }
+    boolean deadlock =
+        ExceptionUtils.getThrowableList(e).stream()
+            .anyMatch(t -> t instanceof SQLException sql && DEADLOCK.equals(sql.getSQLState()));
+    return deadlock
+        ? new SearchRowRebuild.Failure(
+            datasetId, 409, "Another change held the same data; run the page again")
+        : new SearchRowRebuild.Failure(datasetId, 500, "Unexpected error; see the server log");
   }
 }
