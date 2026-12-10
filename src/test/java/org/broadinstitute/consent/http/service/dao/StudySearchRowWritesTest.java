@@ -550,6 +550,18 @@ class StudySearchRowWritesTest extends DAOTestHelper {
   }
 
   @Test
+  void anAssetResyncRefreshesTheRowsAfterTheSync() {
+    publish(datasetId);
+    // Stored directly, so only the sync gives the model the id its identifier comes from
+    studyDAO.insertStudyProperty(
+        studyId, "models", PropertyType.Json.toString(), "[{\"name\": \"A\"}]");
+
+    serviceDAO.syncStudyAssets(studyId);
+
+    assertTrue(document(datasetId).contains("DUOS-M-"));
+  }
+
+  @Test
   void anAssetResyncWritesNoRowWhileTheWritesAreOff() {
     publish(datasetId);
     executeSql("UPDATE study SET name = 'renamed study' WHERE study_id = %d".formatted(studyId));
