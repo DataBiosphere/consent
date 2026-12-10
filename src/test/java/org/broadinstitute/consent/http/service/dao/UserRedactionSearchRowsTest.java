@@ -140,6 +140,20 @@ class UserRedactionSearchRowsTest extends DAOTestHelper {
     assertNull(datasetDAO.findDatasetById(createdByTarget).getIndexedDate());
   }
 
+  /** The row was left by an index removal, then another user became the dataset's updater. */
+  @Test
+  void aRedactionDeletesALeftRowWhoseLinkToTheUserChanged() {
+    executeSql("UPDATE dataset SET indexed_date = NULL WHERE dataset_id = " + updatedByTarget);
+    executeSql(
+        "UPDATE dataset SET update_user_id = %d WHERE dataset_id = %d"
+            .formatted(other.getUserId(), updatedByTarget));
+    assertTrue(holdsTarget(updatedByTarget));
+
+    redact(new UserServiceDAO(jdbi, true));
+
+    assertNull(document(updatedByTarget));
+  }
+
   @Test
   void aRedactionWritesNoRowWhileTheWritesAreOff() {
     redact(new UserServiceDAO(jdbi));

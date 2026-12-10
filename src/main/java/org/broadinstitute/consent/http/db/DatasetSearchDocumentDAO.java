@@ -85,8 +85,9 @@ public interface DatasetSearchDocumentDAO {
   List<Integer> findDacIds(@Bind("datasetIds") List<Integer> datasetIds);
 
   /**
-   * The datasets whose document holds the user's name, email or institution: as the dataset's
-   * creator or last updater, or as the creator of its study.
+   * The datasets whose document holds, or would hold, the user's name, email or institution: as the
+   * dataset's creator or last updater or its study's creator, now or in a row written before that
+   * link changed.
    */
   @SqlQuery(
       """
@@ -96,7 +97,14 @@ public interface DatasetSearchDocumentDAO {
       WHERE d.create_user_id = :userId
          OR d.update_user_id = :userId
          OR s.create_user_id = :userId
-      ORDER BY d.dataset_id
+      UNION
+      SELECT r.dataset_id
+      FROM dataset_search_document r
+      WHERE r.document ->> 'createUserId' = CAST(:userId AS text)
+         OR r.document -> 'submitter' ->> 'userId' = CAST(:userId AS text)
+         OR r.document -> 'updateUser' ->> 'userId' = CAST(:userId AS text)
+         OR r.document -> 'study' ->> 'dataSubmitterId' = CAST(:userId AS text)
+      ORDER BY dataset_id
       """)
   List<Integer> findDatasetIdsWithUser(@Bind("userId") Integer userId);
 

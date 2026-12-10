@@ -4,8 +4,8 @@ post:
   description: |
     Replaces a user's email and display name with anonymised placeholders and writes
     an audit record preserving the original values. With search row writes on, it also rebuilds
-    the published search rows that hold the account's name, email or institution, and deletes any
-    left for an unpublished dataset, in the same transaction.
+    the published search rows that hold the account's name, email or institution, and deletes the
+    search rows left for unpublished datasets, in the same transaction.
     Only administrators may call this endpoint.
   tags:
     - Admin
