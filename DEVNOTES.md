@@ -509,7 +509,7 @@ local Postgres is needed in any environment.
 The GitHub Actions workflow at `.github/workflows/coverage.yaml` runs
 `./mvnw clean jacoco:prepare-agent test jacoco:report` on every push/PR to `develop`, which
 exercises unit and integration tests together via Testcontainers — no additional CI configuration
-is needed. It passes `-DforkCount=4`, so the test classes run in four JVMs at once. Each JVM starts
+is needed. It passes `-DforkCount=2`, so the test classes run in two JVMs at once. Each JVM starts
 its own Postgres, application and WireMock instances for the DAO tests, and a second set when it
 runs integration tests.
 
