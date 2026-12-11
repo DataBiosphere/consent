@@ -73,19 +73,41 @@ public final class DatasetPublication {
    */
   public static List<Integer> lockForStudyWrite(
       Handle handle, Integer studyId, Collection<Integer> writtenDacIds) {
+    return lockForStudyWrite(handle, studyId, List.of(), writtenDacIds);
+  }
+
+  /**
+   * As {@link #lockForStudyWrite(Handle, Integer, Collection)}, for a write that also moves the
+   * {@code joiningDatasetIds} into the study. A null {@code studyId} stands for a study the write
+   * creates: only the joining datasets and their DACs are locked.
+   *
+   * @return the ids of the study's datasets and of the joining datasets, in id order
+   * @throws NotFoundException when the study or a joining dataset is gone
+   */
+  public static List<Integer> lockForStudyWrite(
+      Handle handle,
+      Integer studyId,
+      Collection<Integer> joiningDatasetIds,
+      Collection<Integer> writtenDacIds) {
     DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
     StudyDAO studyDAO = handle.attach(StudyDAO.class);
-    List<Integer> ids = sorted(studyDAO.findDatasetIdsByStudyId(studyId));
+    List<Integer> members =
+        studyId == null ? List.of() : sorted(studyDAO.findDatasetIdsByStudyId(studyId));
+    List<Integer> ids =
+        sorted(Stream.concat(members.stream(), joiningDatasetIds.stream()).toList());
     List<Integer> dacIds = ids.isEmpty() ? List.of() : dao.findDacIds(ids);
     lockDacs(handle, Stream.concat(dacIds.stream(), writtenDacIds.stream()).toList());
-    if (handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId).isEmpty()) {
+    if (studyId != null && handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId).isEmpty()) {
       throw new NotFoundException("Study not found");
     }
     if (!ids.isEmpty()) {
-      dao.lockDatasets(ids);
+      List<Integer> lockedIds = ids(dao.lockDatasets(ids));
+      if (!lockedIds.containsAll(joiningDatasetIds)) {
+        throw new NotFoundException("Dataset not found");
+      }
     }
     // Checked once the datasets are locked: until then one can still leave the study.
-    if (!ids.equals(sorted(studyDAO.findDatasetIdsByStudyId(studyId)))) {
+    if (studyId != null && !members.equals(sorted(studyDAO.findDatasetIdsByStudyId(studyId)))) {
       throw new ConsentConflictException("The datasets of the study changed during the update");
     }
     if (!ids.isEmpty() && !dacIds.equals(dao.findDacIds(ids))) {

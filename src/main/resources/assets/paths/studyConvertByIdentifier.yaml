@@ -34,6 +34,8 @@ put:
       description: Bad Request (invalid JSON, JSON null, or inconsistent primary Data Use)
     404:
       description: Not Found
+    409:
+      description: Another write renamed the target study, created a study with the new study's name, or deadlocked with the conversion; or, while search row writes are on, moved a dataset into or out of the target study or changed a dataset's DAC; retry.
     429:
       description: Too Many Requests - rate limit exceeded
       content:
