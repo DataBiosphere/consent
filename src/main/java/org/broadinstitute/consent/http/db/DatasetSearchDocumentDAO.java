@@ -166,4 +166,17 @@ public interface DatasetSearchDocumentDAO {
       ORDER BY r.dataset_id
       """)
   List<Integer> findRowsWithoutPublication();
+
+  /** Up to {@code limit} published datasets after {@code afterDatasetId}, in id order. */
+  @SqlQuery(
+      """
+      SELECT dataset_id
+      FROM dataset
+      WHERE indexed_date IS NOT NULL
+        AND dataset_id > :afterDatasetId
+      ORDER BY dataset_id
+      LIMIT :limit
+      """)
+  List<Integer> findPublishedDatasetIds(
+      @Bind("afterDatasetId") int afterDatasetId, @Bind("limit") int limit);
 }

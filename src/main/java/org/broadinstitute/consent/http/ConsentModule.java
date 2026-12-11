@@ -104,6 +104,7 @@ import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DraftFileStorageServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DraftServiceDAO;
 import org.broadinstitute.consent.http.service.dao.NihServiceDAO;
+import org.broadinstitute.consent.http.service.dao.SearchRowServiceDAO;
 import org.broadinstitute.consent.http.service.dao.UserServiceDAO;
 import org.broadinstitute.consent.http.service.dao.VoteServiceDAO;
 import org.broadinstitute.consent.http.service.feature.InstitutionAndLibraryCardEnforcement;
@@ -681,8 +682,14 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
-  private SearchRowService providesSearchRowService(Jdbi jdbi) {
-    return new SearchRowService(jdbi);
+  private SearchRowServiceDAO providesSearchRowServiceDAO(Jdbi jdbi) {
+    return new SearchRowServiceDAO(jdbi);
+  }
+
+  @Provides
+  @Singleton
+  private SearchRowService providesSearchRowService(Jdbi jdbi, SearchRowServiceDAO serviceDAO) {
+    return new SearchRowService(jdbi, serviceDAO, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides
