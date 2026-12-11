@@ -24,6 +24,17 @@ localhost. Ensure that your test environment supports that.  Command line docker
 Docker Desktop have all worked to run these tests.  Podman was observed to perform better when running tests,
 however docker is the tool of choice for other developers and the CI/CD environment.
 
+The Maven, Coverage, and image packaging workflows use `.github/actions/setup-maven` as the sole
+owner of both Maven caches; `setup-java` only caches the JDK. The shared action caches
+`~/.m2/wrapper/dists` separately from Maven dependencies. The distribution is saved immediately
+after setup, so a later build or test failure does not prevent caching. Cache keys rotate daily
+(UTC) and include the runner OS, architecture, and `maven-wrapper.properties` hash. A previous
+day's cache is reused when the wrapper properties match; changing Maven's version or checksum
+creates a new cache. Changes to `pom.xml` do not force another Maven distribution download.
+Dependencies in `~/.m2/repository` retain setup-java's existing cache key and path. Maven and
+Coverage save dependencies after successful jobs; image packaging only restores them. Its
+`dependency-cache-read-only` input does not prevent saving the wrapper distribution.
+
 ### Docker
 
 CI pushes Consent docker images to Artifact Registry:

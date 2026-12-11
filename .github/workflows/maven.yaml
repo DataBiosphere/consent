@@ -13,23 +13,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: 25
-          cache: 'maven'
-      - name: Install Maven wrapper distribution
-        env:
-          # Print the wget error when the download fails.
-          MVNW_VERBOSE: true
-        # setup-java restores ~/.m2/wrapper/dists. Do not delete it: Maven Central
-        # limits the download rate for each runner address (HTTP 429).
-        # mvnw downloads and checks the SHA-256 only when the cache has no entry.
-        # The cache key is the hash of maven-wrapper.properties.
-        # Maven Central refuses the download at times, and mvnw tries one time only.
-        run: |
-          for attempt in 1 2 3 4; do
-            ./mvnw -v --batch-mode && exit 0
-            echo "Maven wrapper download failed on attempt ${attempt}."
-            [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
-          done
-          exit 1
+          cache-jdk: 'true'
+      - name: Set up Maven
+        uses: ./.github/actions/setup-maven
       - name: Spotless Check
         run: ./mvnw -q spotless:check --batch-mode
       - name: Package
