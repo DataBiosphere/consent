@@ -12,6 +12,11 @@ get:
     the submitter entered on the DAR, and the user account is that of the DUOS user with the
     same email, if there is one.
 
+    The response has one entry for each email, without regard to case. Two DUOS users can have
+    emails that differ only in case. Such an email does not identify one user, so its entry has
+    a `null` nihUsername. A `null` nihUsername is thus not proof that a person has no linked
+    NIH account.
+
     The caller must have the Admin role or the Service Account role.
 
     Accounts are compared without regard to case or surrounding spaces. A missing account is

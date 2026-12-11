@@ -24,6 +24,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -1388,6 +1389,16 @@ class DatasetResourceTest extends AbstractTestHelper {
             .getAsJsonObject()
             .get("nihUsername")
             .isJsonNull());
+  }
+
+  @Test
+  void testGetApprovedUsersV2AllowsOnlyAdminAndServiceAccount() throws Exception {
+    // The v1 endpoint allows a Researcher. The v2 response has NIH accounts, so it must not.
+    RolesAllowed roles =
+        DatasetResource.class
+            .getMethod("getApprovedUsersV2", DuosUser.class, String.class)
+            .getAnnotation(RolesAllowed.class);
+    assertEquals(List.of(Resource.ADMIN, Resource.SERVICE_ACCOUNT), List.of(roles.value()));
   }
 
   @Test
