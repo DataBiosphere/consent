@@ -1482,7 +1482,8 @@ one time in 30 days does not show.
 | --- | --- | --- | --- | --- |
 | TDR UI (`https://data.terra.bio`), about 35 users, some from other institutions | v1 | About 400. About 315 with status 200, and 91 with status 401. | Fixed. `must`: `match` on `_type` = `dataset`, `term` on `study.publicVisibility` = `true`, `term` on `dataLocation.keyword` = `TDR Location`. No `size`. | `datasetIdentifier` and `datasetName` |
 | Python script of one Broad user. The probable source is `broadinstitute/pyops-service-toolkit`. | v2 | 1,984. 1,961 with status 200, and 23 with status 429. | In the toolkit: `size: 0` with a `terms` aggregation on `study.studyId` (size 10000) and `top_hits` of `study.*`. Also `wildcard` on `study.phsId.keyword`. | `aggregations`: the study fields and `study.assets.workspaces` |
-| Notebooks in `broadinstitute/anvil_tdr_ingest` | v1 | Not seen in the 30 days | `size: 2000`, `match_phrase` on `study.data.tags` = `Platform: AnVIL` | `study.studyId` |
+| Notebooks in `broadinstitute/anvil_tdr_ingest`, fixed query | v1 | Not seen in the 30 days | `size: 2000`, `match_phrase` on `study.data.tags` = `Platform: AnVIL` | `study.studyId` |
+| Notebooks in `broadinstitute/anvil_tdr_ingest`, the `search_datasets` helper in `utility_duos_scripts.ipynb` | v1 | Not seen in the 30 days | Not fixed. `size: 2000` with a query that the user gives, or a `wildcard` or a `match_phrase` on a field that the user gives. | `datasetId`, `datasetIdentifier`, `datasetName`, `dacId`, `accessManagement`, `dataUse`, and more fields that the user names |
 | `repository-scoping-script` of one user at an external company | v2 | 2, with status 200 | Not known | Not known |
 
 - **TDR UI.** The call is `getDuosDatasets` in `src/sagas/repository.ts` of
@@ -1530,7 +1531,11 @@ one time in 30 days does not show.
    - TDR UI: the datasets registry has no filter on `dataLocation`. It is a search field and an
      output field only. A small endpoint that returns only the identifier and the name of each
      dataset is an alternative.
-   - The notebooks: no filter on a study tag. `study.data.tags` is a search field only.
+   - The notebooks, fixed query: no filter on a study tag. `study.data.tags` is a search field
+     only.
+   - The notebooks, `search_datasets` helper: the helper sends a raw query on a field that the
+     user gives, so no fixed set of filters replaces it. Ask the owner which fields the users
+     search, then decide.
    - The toolkit, studies by `phsId`: no filter on `phsId`. The toolkit matches the id without a
      version, and the id with each version.
    - The toolkit, workspaces: the `studies` view gives only a count of workspaces. The rows are in
