@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -503,6 +504,9 @@ class TDRServiceTest extends AbstractTestHelper {
                 null,
                 List.of(new DarNihAccount("DAR-1", "SUBMITTER")))),
         approvedUsers.approvedUsers());
+    // The service asks Sam only about the collaborators that have a library card.
+    verify(samDAO, never()).getV1UserByEmail(any(), eq("nocard@example.com"));
+    verify(samDAO, never()).getV1UserByEmail(any(), eq("submitter@example.com"));
   }
 
   @Test
