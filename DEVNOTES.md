@@ -487,8 +487,9 @@ manual Postgres setup is required.
 
 Each test class extends `ContainerTests`, which uses a JUnit 5
 `DropwizardAppExtension` to boot the full application in-process against the
-config at `src/test/resources/consent-ci.yaml`. A WireMock server on port 9999
-stands in for all external services (Sam, ECM, GCS, etc.).
+config at `src/test/resources/consent-ci.yaml`. A WireMock server on a free port
+stands in for all external services (Sam, ECM, GCS, etc.); `ContainerTests`
+overrides the service URLs in the config to point at it.
 
 Database seeding is performed programmatically in `ContainerTests.seedDatabase()`
 via typed DAO calls (`@BeforeAll`). The seed data is fully synthetic and
