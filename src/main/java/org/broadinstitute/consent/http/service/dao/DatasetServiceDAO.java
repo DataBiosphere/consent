@@ -10,13 +10,15 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.broadinstitute.consent.http.db.AssetCatalogDAO;
 import org.broadinstitute.consent.http.db.DatasetAuthorizationReaderDAO;
 import org.broadinstitute.consent.http.db.DatasetDAO;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.FileStorageObjectDAO;
 import org.broadinstitute.consent.http.db.InstitutionDAO;
 import org.broadinstitute.consent.http.db.StudyAssetRecordDAO;
@@ -47,7 +49,7 @@ import org.jdbi.v3.core.statement.Update;
 public class DatasetServiceDAO implements ConsentLogger {
 
   static final String SYNC_LOCK_TIMEOUT = "5s";
-  private static final String LOCK_NOT_AVAILABLE = "55P03";
+  private static final Set<String> LOCK_FAILURES = Set.of("55P03", "40P01");
 
   private final Jdbi jdbi;
   private final DatasetAuthorizationReaderDAO datasetAuthorizationReaderDAO;
@@ -68,26 +70,33 @@ public class DatasetServiceDAO implements ConsentLogger {
     this.studyDAO = jdbi.onDemand(StudyDAO.class);
   }
 
-  /** A study locked by another write fails with a 409 instead of stalling the caller. */
+  /**
+   * A study locked by another write, or one whose datasets or their DACs another write changed,
+   * fails with a 409 instead of stalling the caller.
+   */
   public void syncStudyAssets(Integer studyId) {
     try {
       jdbi.useTransaction(
           handle -> {
             handle.execute("SET LOCAL lock_timeout = '%s'".formatted(SYNC_LOCK_TIMEOUT));
+            List<Integer> datasetIds = lockStudyForWrite(handle, studyId);
             assetRecordSync.syncStudy(handle, studyId);
+            refreshSearchRows(handle, datasetIds);
           });
     } catch (JdbiException e) {
-      if (isLockTimeout(e)) {
+      if (isLockFailure(e)) {
         throw new ConsentConflictException(
-            "Study %d is locked by another write; retry it".formatted(studyId));
+            "Study %d is held or changed by another write; retry it".formatted(studyId));
       }
       throw e;
     }
   }
 
-  private static boolean isLockTimeout(Throwable e) {
+  static boolean isLockFailure(Throwable e) {
     for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-      if (cause instanceof SQLException sql && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
+      if (cause instanceof SQLException sql
+          && sql.getSQLState() != null
+          && LOCK_FAILURES.contains(sql.getSQLState())) {
         return true;
       }
     }
@@ -186,6 +195,10 @@ public class DatasetServiceDAO implements ConsentLogger {
 
     jdbi.useTransaction(
         handle -> {
+          if (searchRowWrites) {
+            DatasetPublication.lockDacs(
+                handle, datasets.stream().map(DatasetInsert::dacId).toList());
+          }
           Integer studyId = null;
           if (Objects.nonNull(study)) {
             studyId = executeInsertStudy(handle, study);
@@ -205,6 +218,9 @@ public class DatasetServiceDAO implements ConsentLogger {
                     insert.files());
 
             createdDatasets.add(datasetId);
+          }
+          if (searchRowWrites && !datasets.isEmpty()) {
+            DatasetPublication.publish(handle, datasets.getFirst().userId(), createdDatasets);
           }
         });
     return createdDatasets;
@@ -320,10 +336,27 @@ public class DatasetServiceDAO implements ConsentLogger {
     List<Integer> insertedDatasetIds = new ArrayList<>();
     return jdbi.inTransaction(
         handle -> {
+          List<Integer> existingDatasetIds =
+              searchRowWrites
+                  ? DatasetPublication.lockForStudyWrite(
+                      handle,
+                      studyUpdate.studyId(),
+                      Stream.concat(
+                              datasetUpdates.stream().map(DatasetUpdate::dacId),
+                              datasetInserts.stream().map(DatasetInsert::dacId))
+                          .toList())
+                  : List.of();
           executeUpdateStudyReplaceProps(handle, studyUpdate);
           // After the study row update, whose lock serializes concurrent edits of one study.
           assetRecordSync.syncRegistration(handle, studyUpdate.studyId(), studyUpdate.props());
           for (DatasetUpdate datasetUpdate : datasetUpdates) {
+            if (searchRowWrites && !existingDatasetIds.contains(datasetUpdate.datasetId)) {
+              throw new ConsentConflictException("A dataset left the study during the update");
+            }
+            if (!Objects.equals(
+                datasetDAO.lockDatasetDacId(datasetUpdate.datasetId), datasetUpdate.dacId)) {
+              throw new ConsentConflictException("Dataset DAC changed during the update");
+            }
             executeUpdateDatasetWithFiles(
                 handle,
                 datasetUpdate.datasetId,
@@ -346,6 +379,10 @@ public class DatasetServiceDAO implements ConsentLogger {
                     insert.props,
                     insert.files);
             insertedDatasetIds.add(insertedId);
+          }
+          if (searchRowWrites) {
+            DatasetPublication.refresh(handle, existingDatasetIds);
+            DatasetPublication.publish(handle, studyUpdate.userId(), insertedDatasetIds);
           }
           // Read before commit, so a failed read cannot look like a failed write to the caller.
           return new StudyUpdateResult(
@@ -395,26 +432,10 @@ public class DatasetServiceDAO implements ConsentLogger {
               studyDAOLocal.insertStudyProperty(
                   update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString()));
     } else {
-      // Handle property inserts and updates
-      Set<StudyProperty> existingStudyProperties =
-          studyDAOLocal.findStudyById(update.studyId).getProperties();
       update.props.forEach(
-          p -> {
-            Optional<StudyProperty> existingProp =
-                existingStudyProperties.stream()
-                    .filter(
-                        ep -> p.getKey().equals(ep.getKey()) && p.getType().equals(ep.getType()))
-                    .findFirst();
-            if (existingProp.isPresent()) {
-              // Update existing study prop:
-              studyDAOLocal.updateStudyProperty(
-                  update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString());
-            } else {
-              // Add new study prop:
-              studyDAOLocal.insertStudyProperty(
-                  update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString());
-            }
-          });
+          p ->
+              studyDAOLocal.replaceStudyProperty(
+                  update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString()));
     }
     executeInsertFiles(handle, update.files, update.userId, study.getUuid().toString());
   }
@@ -515,14 +536,44 @@ public class DatasetServiceDAO implements ConsentLogger {
   public Study patchStudy(Study study, User user, StudyPatch patch) {
     jdbi.useTransaction(
         handle -> {
+          List<Integer> datasetIds = lockStudyForWrite(handle, study.getStudyId());
+          // Fields the patch leaves out are written back, so take them as stored, not as read
+          // before the transaction.
+          Study current = handle.attach(StudyDAO.class).findStudyById(study.getStudyId());
+          if (current == null) {
+            throw new NotFoundException("Study not found");
+          }
           // Convert the patch to a StudyUpdate for reuse of existing methods
-          StudyUpdate studyUpdate = convertToStudyUpdate(study, user, patch);
+          StudyUpdate studyUpdate = convertToStudyUpdate(current, user, patch);
           executeUpdateStudyKeepProps(handle, studyUpdate);
           // Blank string signals intent to remove the property
           deleteBlankPatchedStudyProps(handle, study.getStudyId(), patch);
           retireLegacyPiInstitutionProp(handle, study.getStudyId(), patch);
+          refreshSearchRows(handle, datasetIds);
         });
     return studyDAO.findStudyById(study.getStudyId());
+  }
+
+  /**
+   * Writes the data custodian emails of a study in one transaction, with the refresh of its
+   * datasets' search rows while those writes are on.
+   *
+   * @return the ids of the study's datasets, read under the study lock
+   */
+  public Set<Integer> updateStudyCustodians(Integer studyId, String custodians) {
+    return jdbi.inTransaction(
+        handle -> {
+          List<Integer> datasetIds = lockStudyForWrite(handle, studyId);
+          StudyDAO studyDAOLocal = handle.attach(StudyDAO.class);
+          Study study = studyDAOLocal.findStudyById(studyId);
+          if (study == null) {
+            throw new NotFoundException("Study not found");
+          }
+          studyDAOLocal.replaceStudyProperty(
+              studyId, DATA_CUSTODIAN_EMAIL, PropertyType.Json.toString(), custodians);
+          refreshSearchRows(handle, datasetIds);
+          return study.getDatasetIds();
+        });
   }
 
   /**
@@ -569,6 +620,17 @@ public class DatasetServiceDAO implements ConsentLogger {
   }
 
   // Helper method to convert StudyPatch to StudyUpdate
+  private static StudyProperty patchProperty(String key, String value) {
+    if (!StudyPatch.DATE_KEYS.contains(key)) {
+      return new StudyProperty(key, value, PropertyType.String);
+    }
+    try {
+      return new StudyProperty(key, StudyPatch.normalizeDate(value), PropertyType.Date);
+    } catch (IllegalArgumentException _) {
+      throw new BadRequestException("Could not parse %s as a date".formatted(key));
+    }
+  }
+
   private StudyUpdate convertToStudyUpdate(Study study, User user, StudyPatch patch) {
     StudyUpdate studyUpdate =
         new StudyUpdate(
@@ -600,7 +662,7 @@ public class DatasetServiceDAO implements ConsentLogger {
         .forEach(
             (key, value) -> {
               if (value != null && !value.isBlank()) {
-                studyUpdate.props.add(new StudyProperty(key, value, PropertyType.String));
+                studyUpdate.props.add(patchProperty(key, value));
               }
             });
     return studyUpdate;
@@ -779,6 +841,46 @@ public class DatasetServiceDAO implements ConsentLogger {
     return insert;
   }
 
+  /**
+   * Runs the writes of a dataset's conversion to a study in one transaction. The on-demand DAOs
+   * that {@code conversion} calls on this thread run on its handle, so a failed step rolls back all
+   * of them.
+   */
+  public <T> T convertDatasetToStudy(
+      Integer datasetId, Integer newDacId, Integer studyId, Supplier<T> conversion) {
+    return jdbi.inTransaction(
+        handle -> {
+          lockForConversion(handle, datasetId, newDacId, studyId);
+          return conversion.get();
+        });
+  }
+
+  /**
+   * Takes a conversion's locks up front in the documented order, DACs, study, then dataset, since
+   * its writes would otherwise lock the dataset before the DAC that its search row refresh locks.
+   */
+  private void lockForConversion(
+      Handle handle, Integer datasetId, Integer newDacId, Integer studyId) {
+    if (!searchRowWrites) {
+      return;
+    }
+    DatasetSearchDocumentDAO searchDAO = handle.attach(DatasetSearchDocumentDAO.class);
+    List<Integer> datasetIds = List.of(datasetId);
+    List<Integer> dacIds = searchDAO.findDacIds(datasetIds);
+    Set<Integer> dacsToLock = new HashSet<>(dacIds);
+    if (newDacId != null) {
+      dacsToLock.add(newDacId);
+    }
+    DatasetPublication.lockDacs(handle, dacsToLock);
+    if (studyId != null) {
+      handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId);
+    }
+    searchDAO.lockDatasets(datasetIds);
+    if (!dacIds.equals(searchDAO.findDacIds(datasetIds))) {
+      throw new ConsentConflictException("The DAC of the dataset changed during the conversion");
+    }
+  }
+
   public void updateDatasetDataUse(
       User user, Dataset dataset, DataUse dataUse, String translation) {
     jdbi.useTransaction(
@@ -796,10 +898,62 @@ public class DatasetServiceDAO implements ConsentLogger {
         });
   }
 
+  /**
+   * The approval of a dataset before an approval update, and the ids to send to Elasticsearch:
+   * while the search row writes are on, only a dataset published at the commit. The send comes
+   * after the commit, so a removal in between can still reach Elasticsearch, and that send stamps
+   * {@code indexed_date} again, which publishes the PostgreSQL row again.
+   */
+  public record ApprovalUpdate(Boolean previous, List<Integer> indexIds) {}
+
+  /**
+   * Sets the DAC approval and refreshes the search row in one transaction. The prior approval is
+   * read under the dataset lock, so two concurrent decisions apply one after the other.
+   *
+   * @throws NotFoundException when the dataset is gone or no longer belongs to {@code dacId}
+   * @throws IllegalArgumentException when the dataset is already approved and this is no approval
+   */
+  public ApprovalUpdate updateDatasetApproval(
+      Integer datasetId, Integer dacId, Boolean approval, Integer userId) {
+    return jdbi.inTransaction(
+        handle -> {
+          List<Integer> datasetIds = List.of(datasetId);
+          lockForSearchRows(handle, datasetIds);
+          if (!Objects.equals(datasetDAO.lockDatasetDacId(datasetId), dacId)) {
+            throw new NotFoundException("Dataset not found");
+          }
+          Boolean previous = datasetDAO.lockDatasetDacApproval(datasetId);
+          if (Boolean.TRUE.equals(previous)) {
+            if (!Boolean.TRUE.equals(approval)) {
+              throw new IllegalArgumentException("Dataset is already approved");
+            }
+            return new ApprovalUpdate(previous, List.of());
+          }
+          datasetDAO.updateDatasetApproval(approval, userId, datasetId);
+          List<Integer> indexIds =
+              searchRowWrites ? DatasetPublication.refresh(handle, datasetIds) : datasetIds;
+          return new ApprovalUpdate(previous, indexIds);
+        });
+  }
+
   private void lockForSearchRows(Handle handle, List<Integer> datasetIds) {
     if (searchRowWrites) {
       DatasetPublication.lockForWrite(handle, datasetIds);
     }
+  }
+
+  /**
+   * Locks the study for a write to it, and while the search row writes are on, its DACs and
+   * datasets as well.
+   *
+   * @return the ids of the datasets whose search rows the write refreshes
+   */
+  private List<Integer> lockStudyForWrite(Handle handle, Integer studyId) {
+    if (searchRowWrites) {
+      return DatasetPublication.lockForStudyWrite(handle, studyId, List.of());
+    }
+    handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId);
+    return List.of();
   }
 
   private void refreshSearchRows(Handle handle, List<Integer> datasetIds) {

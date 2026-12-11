@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import jakarta.ws.rs.NotFoundException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -25,6 +26,7 @@ import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,7 @@ class DatasetPublicationTest extends DAOTestHelper {
 
   private User user;
   private Integer dacId;
+  private Integer studyId;
   private Integer datasetId;
 
   /** An open dataset in a DAC, in a study with two data types, that is not published. */
@@ -40,7 +43,7 @@ class DatasetPublicationTest extends DAOTestHelper {
   void setUp() {
     user = createUser();
     dacId = dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
-    Integer studyId =
+    studyId =
         studyDAO.insertStudy(
             "study " + UUID.randomUUID(),
             "description",
@@ -357,7 +360,7 @@ class DatasetPublicationTest extends DAOTestHelper {
       write =
           CompletableFuture.runAsync(
               () -> jdbi.useTransaction(h -> DatasetPublication.lockForWrite(h, ids)));
-      awaitABlockedSession(mover);
+      awaitABlockedSession(jdbi, mover);
       mover.commit();
     }
 
@@ -375,7 +378,132 @@ class DatasetPublicationTest extends DAOTestHelper {
     verifyNoInteractions(handle);
   }
 
-  private void awaitABlockedSession(Handle blocker) {
+  @Test
+  void lockForStudyWriteLocksTheDacsTheStudyAndItsDatasets() {
+    Integer writtenDacId =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    try (Handle writer = jdbi.open();
+        Handle other = jdbi.open()) {
+      writer.begin();
+      assertEquals(
+          List.of(datasetId),
+          DatasetPublication.lockForStudyWrite(writer, studyId, List.of(writtenDacId)));
+
+      for (String lock :
+          List.of(
+              "SELECT 1 FROM dac WHERE dac_id = %d FOR NO KEY UPDATE".formatted(dacId),
+              "SELECT 1 FROM dac WHERE dac_id = %d FOR NO KEY UPDATE".formatted(writtenDacId),
+              "SELECT 1 FROM study WHERE study_id = %d FOR UPDATE".formatted(studyId),
+              "SELECT 1 FROM dataset WHERE dataset_id = %d FOR NO KEY UPDATE"
+                  .formatted(datasetId))) {
+        other.begin();
+        other.execute("SET LOCAL lock_timeout = '100ms'");
+        assertThrows(UnableToExecuteStatementException.class, () -> other.execute(lock));
+        other.rollback();
+      }
+      writer.rollback();
+    }
+  }
+
+  @Test
+  void lockForStudyWriteFailsWhenADatasetJoinsTheStudyBeforeTheStudyLock() {
+    Integer joining =
+        datasetDAO.insertDataset(
+            "joining " + UUID.randomUUID(), user.getUserId(), null, null, null);
+    CompletableFuture<List<Integer>> write;
+    try (Handle mover = jdbi.open()) {
+      mover.begin();
+      mover.execute("SELECT 1 FROM study WHERE study_id = ? FOR UPDATE", studyId);
+      mover.execute("UPDATE dataset SET study_id = ? WHERE dataset_id = ?", studyId, joining);
+      write =
+          CompletableFuture.supplyAsync(
+              () ->
+                  jdbi.inTransaction(
+                      h -> DatasetPublication.lockForStudyWrite(h, studyId, List.of())));
+      awaitABlockedSession(jdbi, mover);
+      mover.commit();
+    }
+
+    ExecutionException e =
+        assertThrows(ExecutionException.class, () -> write.get(10, TimeUnit.SECONDS));
+    assertInstanceOf(ConsentConflictException.class, e.getCause());
+  }
+
+  @Test
+  void lockForStudyWriteFailsWhenADatasetLeavesTheStudyBeforeItsLock() {
+    Integer otherStudyId =
+        studyDAO.insertStudy(
+            "study " + UUID.randomUUID(),
+            "description",
+            "pi",
+            null,
+            List.of("Genomic"),
+            true,
+            user.getUserId(),
+            UUID.randomUUID());
+    CompletableFuture<List<Integer>> write;
+    try (Handle mover = jdbi.open()) {
+      mover.begin();
+      mover.execute(
+          "UPDATE dataset SET study_id = ? WHERE dataset_id = ?", otherStudyId, datasetId);
+      write =
+          CompletableFuture.supplyAsync(
+              () ->
+                  jdbi.inTransaction(
+                      h -> DatasetPublication.lockForStudyWrite(h, studyId, List.of())));
+      awaitABlockedSession(jdbi, mover);
+      mover.commit();
+    }
+
+    ExecutionException e =
+        assertThrows(ExecutionException.class, () -> write.get(10, TimeUnit.SECONDS));
+    assertInstanceOf(ConsentConflictException.class, e.getCause());
+  }
+
+  @Test
+  void lockForStudyWriteIsNotFoundWhenTheStudyIsDeletedBeforeItsLock() {
+    CompletableFuture<List<Integer>> write;
+    try (Handle deleter = jdbi.open()) {
+      deleter.begin();
+      deleter.execute("UPDATE dataset SET study_id = NULL WHERE study_id = ?", studyId);
+      deleter.execute("DELETE FROM study WHERE study_id = ?", studyId);
+      write =
+          CompletableFuture.supplyAsync(
+              () ->
+                  jdbi.inTransaction(
+                      h -> DatasetPublication.lockForStudyWrite(h, studyId, List.of())));
+      awaitABlockedSession(jdbi, deleter);
+      deleter.commit();
+    }
+
+    ExecutionException e =
+        assertThrows(ExecutionException.class, () -> write.get(10, TimeUnit.SECONDS));
+    assertInstanceOf(NotFoundException.class, e.getCause());
+  }
+
+  @Test
+  void lockForStudyWriteFailsWhenADacChangesBeforeTheDatasetLock() {
+    Integer newDacId =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
+    CompletableFuture<List<Integer>> write;
+    try (Handle mover = jdbi.open()) {
+      mover.begin();
+      mover.execute("UPDATE dataset SET dac_id = ? WHERE dataset_id = ?", newDacId, datasetId);
+      write =
+          CompletableFuture.supplyAsync(
+              () ->
+                  jdbi.inTransaction(
+                      h -> DatasetPublication.lockForStudyWrite(h, studyId, List.of())));
+      awaitABlockedSession(jdbi, mover);
+      mover.commit();
+    }
+
+    ExecutionException e =
+        assertThrows(ExecutionException.class, () -> write.get(10, TimeUnit.SECONDS));
+    assertInstanceOf(ConsentConflictException.class, e.getCause());
+  }
+
+  static void awaitABlockedSession(Jdbi jdbi, Handle blocker) {
     int blockerPid = blocker.createQuery("SELECT pg_backend_pid()").mapTo(Integer.class).one();
     Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
     while (Instant.now().isBefore(deadline)) {

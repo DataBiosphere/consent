@@ -20,6 +20,7 @@ import jakarta.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,6 +36,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DaaDAO;
 import org.broadinstitute.consent.http.db.DacDAO;
 import org.broadinstitute.consent.http.db.DatasetAuthorizationReaderDAO;
@@ -44,6 +46,7 @@ import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.DataUseTranslationType;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.mail.message.DatasetApprovedMessage;
 import org.broadinstitute.consent.http.mail.message.DatasetDeniedMessage;
 import org.broadinstitute.consent.http.models.ApprovedDataset;
@@ -781,13 +784,16 @@ public class DatasetService implements ConsentLogger {
     // If it has, simply returned the dataset in the argument (which was already queried for in the
     // resource)
     if (currentApprovalState == null || !currentApprovalState) {
-      datasetDAO.updateDatasetApproval(approval, user.getUserId(), datasetId);
+      DatasetServiceDAO.ApprovalUpdate update =
+          datasetServiceDAO.updateDatasetApproval(
+              datasetId, dataset.getDacId(), approval, user.getUserId());
+      currentApprovalState = update.previous();
       try {
-        elasticSearchService.indexDatasets(List.of(datasetId));
-      } catch (IOException ioException) {
-        logWarn(
-            "Error updating entry in ElasticSearch for dataset Id: %d".formatted(datasetId),
-            ioException);
+        if (!update.indexIds().isEmpty()) {
+          elasticSearchService.indexDatasets(update.indexIds());
+        }
+      } catch (IOException | RuntimeException e) {
+        logWarn("Error updating entry in ElasticSearch for dataset Id: %d".formatted(datasetId), e);
       }
       datasetReturn = datasetDAO.findDatasetWithoutFSOInformation(datasetId);
     } else {
@@ -798,7 +804,7 @@ public class DatasetService implements ConsentLogger {
 
     try {
       // if approval state changed
-      if (currentApprovalState != datasetReturn.getDacApproval()) {
+      if (!Objects.equals(currentApprovalState, approval)) {
         User creatorUser = dataset.getCreateUser();
         sendDatasetApprovalNotificationEmail(dataset, creatorUser, approval);
       }
@@ -972,24 +978,43 @@ public class DatasetService implements ConsentLogger {
     if (studyConversion.getDataUse() != null) {
       DataUsePrimaryValidator.validate(studyConversion.getDataUse(), dataset.getAccessManagement());
     }
+    // Translated before the transaction: the streaming ontology read closes the handle it uses.
+    String translation =
+        studyConversion.getDataUse() == null
+            ? null
+            : ontologyService.translateDataUse(
+                studyConversion.getDataUse(), DataUseTranslationType.DATASET);
+    Study existingStudy = studyDAO.findStudyByName(studyConversion.getName());
+    Integer studyId =
+        datasetServiceDAO.convertDatasetToStudy(
+            dataset.getDatasetId(),
+            studyConversion.getDacId(),
+            existingStudy == null ? null : existingStudy.getStudyId(),
+            () -> writeConversion(user, dataset, studyConversion, translation));
+    elasticSearchService.synchronizeDatasetInESIndex(dataset, false);
+    return studyDAO.findStudyById(studyId);
+  }
+
+  private Integer writeConversion(
+      User user, Dataset dataset, StudyConversion studyConversion, String translation) {
+    User submitter =
+        studyConversion.getDataSubmitterEmail() == null
+            ? null
+            : userDAO.findUserByEmail(studyConversion.getDataSubmitterEmail());
     // Study updates:
-    Integer studyId = updateStudyFromConversion(user, dataset, studyConversion);
+    Integer studyId = updateStudyFromConversion(user, dataset, studyConversion, submitter);
 
     // Dataset updates
     if (studyConversion.getDacId() != null) {
       datasetDAO.updateDatasetDacId(dataset.getDatasetId(), studyConversion.getDacId());
     }
     if (studyConversion.getDataUse() != null) {
-      String translation =
-          ontologyService.translateDataUse(
-              studyConversion.getDataUse(), DataUseTranslationType.DATASET);
       datasetServiceDAO.updateDatasetDataUse(
           user, dataset, studyConversion.getDataUse(), translation);
     }
     if (studyConversion.getDatasetName() != null) {
       datasetDAO.updateDatasetName(dataset.getDatasetId(), studyConversion.getDatasetName());
     }
-    elasticSearchService.synchronizeDatasetInESIndex(dataset, false);
     List<Dictionary> dictionaries = datasetDAO.getDictionaryTerms();
     // Handle "Phenotype/Indication"
     if (studyConversion.getPhenotype() != null) {
@@ -1041,15 +1066,10 @@ public class DatasetService implements ConsentLogger {
           dictionaries, dataset, "URL", "url", PropertyType.String, studyConversion.getUrl());
     }
 
-    // Handle "Data Submitter User ID"
-    if (studyConversion.getDataSubmitterEmail() != null) {
-      User submitter = userDAO.findUserByEmail(studyConversion.getDataSubmitterEmail());
-      if (submitter != null) {
-        datasetDAO.updateDatasetCreateUserId(dataset.getDatasetId(), user.getUserId());
-      }
+    if (submitter != null) {
+      datasetDAO.updateDatasetCreateUserId(dataset.getDatasetId(), submitter.getUserId());
     }
-
-    return studyDAO.findStudyById(studyId);
+    return studyId;
   }
 
   public Study updateStudyCustodians(User user, Integer studyId, String custodians) {
@@ -1061,16 +1081,8 @@ public class DatasetService implements ConsentLogger {
     if (study == null) {
       throw new NotFoundException("Study not found");
     }
-    boolean propPresent =
-        study.getProperties().stream().anyMatch(prop -> prop.getKey().equals(dataCustodianEmail));
-    if (propPresent) {
-      studyDAO.updateStudyProperty(
-          studyId, dataCustodianEmail, PropertyType.Json.toString(), custodians);
-    } else {
-      studyDAO.insertStudyProperty(
-          studyId, dataCustodianEmail, PropertyType.Json.toString(), custodians);
-    }
-    List<Dataset> datasets = datasetDAO.findDatasetsByIdList(study.getDatasetIds());
+    Set<Integer> datasetIds = datasetServiceDAO.updateStudyCustodians(studyId, custodians);
+    List<Dataset> datasets = datasetDAO.findDatasetsByIdList(datasetIds);
     datasets.forEach(dataset -> elasticSearchService.synchronizeDatasetInESIndex(dataset, false));
     return studyDAO.findStudyById(studyId);
   }
@@ -1182,12 +1194,13 @@ public class DatasetService implements ConsentLogger {
   }
 
   private Integer updateStudyFromConversion(
-      User user, Dataset dataset, StudyConversion studyConversion) {
+      User user, Dataset dataset, StudyConversion studyConversion, User submitter) {
     // Ensure that we are not trying to create a new study with an existing name
     Study study = studyDAO.findStudyByName(studyConversion.getName());
     Integer studyId;
     Integer userId =
         (dataset.getCreateUserId() != null) ? dataset.getCreateUserId() : user.getUserId();
+    Integer creatorId = submitter != null ? submitter.getUserId() : userId;
     // Create or update the study:
     if (study == null) {
       study = studyConversion.createNewStudyStub();
@@ -1199,7 +1212,7 @@ public class DatasetService implements ConsentLogger {
               study.getPiEmail(),
               study.getDataTypes(),
               study.getPublicVisibility(),
-              userId,
+              creatorId,
               UUID.randomUUID());
       study.setStudyId(studyId);
     } else {
@@ -1243,7 +1256,7 @@ public class DatasetService implements ConsentLogger {
       // Study props to update:
       studyConversion.getStudyProperties().stream()
           .filter(Objects::nonNull)
-          .filter(p -> existingProps.stream().anyMatch(ep -> ep.equals(p)))
+          .filter(p -> existingProps.stream().anyMatch(ep -> ep.getKey().equals(p.getKey())))
           .forEach(
               p ->
                   studyDAO.updateStudyProperty(
@@ -1278,6 +1291,10 @@ public class DatasetService implements ConsentLogger {
       // "PI institution 999999 does not exist" into an opaque 500.
       throw ex;
     } catch (Exception ex) {
+      if (ExceptionUtils.getThrowableList(ex).stream()
+          .anyMatch(t -> t instanceof SQLException e && "40P01".equals(e.getSQLState()))) {
+        throw new ConsentConflictException("Another change held the same data. Try again.");
+      }
       logException(ex);
       throw new InternalServerErrorException(
           "An error occurred patching study %s".formatted(studyId));
