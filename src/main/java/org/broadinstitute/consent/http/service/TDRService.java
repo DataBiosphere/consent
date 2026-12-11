@@ -82,9 +82,16 @@ public class TDRService implements ConsentLogger {
     return new ApprovedUsers(approvedUsers);
   }
 
+  /**
+   * Sam answers with a user record only if the email is that of a user. An empty answer, which Sam
+   * can give for an email that is not a user, such as a group, does not count.
+   */
   private boolean existsInSam(AuthUser authUser, String email) {
     try {
-      samDAO.getV1UserByEmail(new DuosUser(authUser, null), email);
+      if (samDAO.getV1UserByEmail(new DuosUser(authUser, null), email) == null) {
+        logWarn("Collaborator: " + email + " is not a user in Sam");
+        return false;
+      }
       return true;
     } catch (NotAuthorizedException e) {
       logWarn("User " + authUser.getEmail() + " is not authorized to look for users in Sam");
