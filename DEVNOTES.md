@@ -487,8 +487,9 @@ manual Postgres setup is required.
 
 Each test class extends `ContainerTests`, which uses a JUnit 5
 `DropwizardAppExtension` to boot the full application in-process against the
-config at `src/test/resources/consent-ci.yaml`. A WireMock server on port 9999
-stands in for all external services (Sam, ECM, GCS, etc.).
+config at `src/test/resources/consent-ci.yaml`. A WireMock server on a free port
+stands in for all external services (Sam, ECM, GCS, etc.); `ContainerTests`
+overrides the service URLs in the config to point at it.
 
 Database seeding is performed programmatically in `ContainerTests.seedDatabase()`
 via typed DAO calls (`@BeforeAll`). The seed data is fully synthetic and
@@ -508,7 +509,9 @@ local Postgres is needed in any environment.
 The GitHub Actions workflow at `.github/workflows/coverage.yaml` runs
 `./mvnw clean jacoco:prepare-agent test jacoco:report` on every push/PR to `develop`, which
 exercises unit and integration tests together via Testcontainers — no additional CI configuration
-is needed.
+is needed. It passes `-DforkCount=4`, so the test classes run in four JVMs at once. Each JVM starts
+its own Postgres, application and WireMock instances for the DAO tests, and a second set when it
+runs integration tests.
 
 The exception is the Elasticsearch container tests. They are tagged
 `elasticsearch`, and the `ci` profile in `pom.xml` — activated by the `CI=true`
@@ -540,6 +543,11 @@ empty value on the command line, which overrides the profile:
 
 Note that locally this *also* runs the Elasticsearch container tests, which CI
 skips. To match CI exactly, add `-DexcludedTestGroups=elasticsearch`.
+
+To use more cores, add `-DforkCount=<n>` (for example `-DforkCount=4`). Each fork is a JVM with
+up to 1 GB of heap, plus up to two Postgres containers. A fork that runs Elasticsearch tests also
+starts its own Elasticsearch containers, so add `-DexcludedTestGroups=elasticsearch` unless you
+need them.
 
 **From the IDE:** run or debug any test class in the `integration` package
 directly — `DAOTestHelper` activates automatically and provides the database.

@@ -92,7 +92,7 @@ public class DAOTestHelper extends AbstractTestHelper implements TestExecutionLi
     // This became a necessary optimization because of command line generated output that could not
     // be properly handled by a CI/CD process. */
     try {
-      if (enableTestContainers()) {
+      if (enableTestContainers() && postgresContainer == null) {
         startUp();
       }
     } catch (Exception e) {
