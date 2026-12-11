@@ -54,23 +54,7 @@ public class TDRService implements ConsentLogger {
             .map(Collaborator::email)
             .filter(email -> !email.isBlank())
             // Sam has an endpoint for validating a single email at a time
-            .map(
-                email -> {
-                  try {
-                    samDAO.getV1UserByEmail(new DuosUser(authUser, null), email);
-                    return email;
-                  } catch (NotAuthorizedException e) {
-                    logWarn(
-                        "User "
-                            + authUser.getEmail()
-                            + " is not authorized to look for users in Sam");
-                    return null;
-                  } catch (Exception e) {
-                    logWarn("Collaborator: " + email + " does not exist in Sam");
-                    return null;
-                  }
-                })
-            .filter(Objects::nonNull)
+            .filter(email -> existsInSam(authUser, email))
             .toList();
     List<Integer> userIds = dars.stream().map(DataAccessRequest::getUserId).toList();
     Collection<User> users = userIds.isEmpty() ? List.of() : userDAO.findUsers(userIds);
@@ -96,6 +80,19 @@ public class TDRService implements ConsentLogger {
             approvedUsers.stream().map(ApprovedUser::email).toList()));
 
     return new ApprovedUsers(approvedUsers);
+  }
+
+  private boolean existsInSam(AuthUser authUser, String email) {
+    try {
+      samDAO.getV1UserByEmail(new DuosUser(authUser, null), email);
+      return true;
+    } catch (NotAuthorizedException e) {
+      logWarn("User " + authUser.getEmail() + " is not authorized to look for users in Sam");
+      return false;
+    } catch (Exception e) {
+      logWarn("Collaborator: " + email + " does not exist in Sam");
+      return false;
+    }
   }
 
   public List<Dataset> getDatasetsByIdentifier(List<Integer> aliases) {

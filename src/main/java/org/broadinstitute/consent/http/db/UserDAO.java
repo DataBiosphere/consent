@@ -10,8 +10,10 @@ import org.broadinstitute.consent.http.models.LibraryCard;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.UserProperty;
 import org.broadinstitute.consent.http.models.UserRole;
+import org.broadinstitute.consent.http.models.tdr.UserNihLink;
 import org.jdbi.v3.core.result.ResultIterable;
 import org.jdbi.v3.sqlobject.config.RegisterBeanMapper;
+import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.customizer.BindList;
 import org.jdbi.v3.sqlobject.customizer.BindList.EmptyHandling;
@@ -553,6 +555,29 @@ public interface UserDAO extends Transactional<UserDAO> {
   @SqlUpdate("UPDATE users SET email_preference = :emailPreference WHERE user_id = :userId")
   void updateEmailPreference(
       @Bind("userId") Integer userId, @Bind("emailPreference") Boolean emailPreference);
+
+  /**
+   * The NIH account and link expiration of each user with one of the given ids or one of the given
+   * emails. One statement reads both values, so an expiration always belongs to its account.
+   *
+   * @param userIds User ids
+   * @param emails Lower-case emails, matched exactly without regard to case
+   * @return One row per user found, ordered by user id
+   */
+  @RegisterConstructorMapper(UserNihLink.class)
+  @SqlQuery(
+      """
+      SELECT u.user_id, u.email, u.era_commons_id AS nih_username,
+          up.property_value AS link_expiration
+      FROM users u
+      LEFT JOIN user_property up
+          ON up.user_id = u.user_id AND up.property_key = 'eraExpiration'
+      WHERE u.user_id IN (<userIds>) OR LOWER(u.email) IN (<emails>)
+      ORDER BY u.user_id
+      """)
+  List<UserNihLink> findNihLinksByUserIdsOrEmails(
+      @BindList(value = "userIds", onEmpty = EmptyHandling.NULL_STRING) Collection<Integer> userIds,
+      @BindList(value = "emails", onEmpty = EmptyHandling.NULL_STRING) Collection<String> emails);
 
   @SqlUpdate("UPDATE users SET era_commons_id = :eraCommonsId WHERE user_id = :userId")
   void updateEraCommonsId(
