@@ -1,0 +1,51 @@
+get:
+  summary: Find approved users and their NIH accounts by dataset identifier
+  operationId: apiTdrV2IdentifierApprovedUsersGet
+  description: |
+    Finds all users who have been approved access to this dataset with an accepted DAR. The
+    users are the same as those of `/api/tdr/{identifier}/approved/users`. Each user also has
+    the NIH account linked to their DUOS user now, and the NIH accounts that their approved
+    DARs hold for them.
+
+    For the submitter of a DAR, the DAR account is the linked NIH account saved on the DAR at
+    submission. For a lab or internal collaborator, the DAR account is the eRA Commons ID that
+    the submitter entered on the DAR, and the user account is that of the DUOS user with the
+    same email, if there is one.
+
+    The caller must have the Admin role or the Service Account role.
+
+    Accounts are compared without regard to case or surrounding spaces. A missing account is
+    never the same as another account. Every field is always present; a field without a value
+    is `null`.
+  parameters:
+    - name: identifier
+      in: path
+      description: Dataset identifier, e.g. DUOS-123456
+      required: true
+      schema:
+        type: string
+  tags:
+    - TDR
+  responses:
+    200:
+      description: Returns the approved users with their NIH accounts, ordered by email.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ApprovedUsersWithNihAccounts.yaml'
+    400:
+      description: Invalid dataset identifier.
+    401:
+      description: Unauthorized.
+    403:
+      description: The caller has neither the Admin role nor the Service Account role.
+    404:
+      description: Could not find dataset with given identifier.
+    429:
+      description: Too Many Requests - rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+    500:
+      description: Server error.

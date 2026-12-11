@@ -1,0 +1,57 @@
+type: object
+required:
+  - approvedUsers
+properties:
+  approvedUsers:
+    type: array
+    items:
+      type: object
+      title: ApprovedUserWithNihAccounts
+      required:
+        - email
+        - nihUsername
+        - nihLinkExpiration
+        - darNihAccounts
+      properties:
+        email:
+          type: string
+          description: Approved user email
+        nihUsername:
+          type:
+            - string
+            - 'null'
+          description: |
+            The NIH account linked to the DUOS user with this email now. Null if there is no
+            DUOS user with this email, or the user has no linked NIH account.
+        nihLinkExpiration:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: |
+            When the user's NIH account link expires, as an ISO-8601 instant. Only set when
+            nihUsername is the same as one or more of darNihAccounts. It can be in the past.
+          example: '2027-01-15T10:00:00Z'
+        darNihAccounts:
+          type: array
+          description: |
+            The NIH accounts that this person's approved DARs for the dataset hold for them,
+            one entry for each DAR code and distinct account.
+          items:
+            type: object
+            title: DarNihAccount
+            required:
+              - darCode
+              - nihUsername
+            properties:
+              darCode:
+                type:
+                  - string
+                  - 'null'
+                description: The DAR code, e.g. DAR-123
+              nihUsername:
+                type:
+                  - string
+                  - 'null'
+                description: |
+                  The NIH account on this DAR for this person. Null if the DAR has none.

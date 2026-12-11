@@ -717,6 +717,8 @@ paths:
     $ref: './paths/supportRequestSignedIn.yaml'
   /api/tdr/{identifier}/approved/users:
     $ref: './paths/tdrDatasetApprovedUsers.yaml'
+  /api/tdr/v2/{identifier}/approved/users:
+    $ref: './paths/tdrDatasetApprovedUsersV2.yaml'
   /api/tdr/{identifier}:
     $ref: './paths/tdrDataset.yaml'
   /api/emailNotifier/reminderMessage/{voteId}:
