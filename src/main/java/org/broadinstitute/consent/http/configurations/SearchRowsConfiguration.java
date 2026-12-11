@@ -8,6 +8,8 @@ package org.broadinstitute.consent.http.configurations;
  * update, study patch, custodian and asset resync writes, of {@code DatasetServiceDAO}. An index
  * removal through {@code updateDatasetIndex(..., false)} leaves the row in place, and a dataset's
  * conversion to a study leaves the rows of its study's datasets stale.
+ *
+ * <p>It also covers a user's redaction, in {@code UserServiceDAO}.
  */
 public class SearchRowsConfiguration {
 
