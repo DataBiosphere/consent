@@ -472,7 +472,7 @@ class DatasetPublicationTest extends DAOTestHelper {
               () ->
                   jdbi.inTransaction(
                       h -> DatasetPublication.lockForStudyWrite(h, studyId, List.of())));
-      awaitABlockedSession(deleter);
+      awaitABlockedSession(jdbi, deleter);
       deleter.commit();
     }
 
