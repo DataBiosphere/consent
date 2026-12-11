@@ -138,8 +138,8 @@ today.
 
 | Path | Caller | What it does |
 | --- | --- | --- |
-| `POST /api/dataset/search/index` (v1) | duos-ui, 4 call sites. Also the Terra Data Repo (TDR) UI and the `anvil_tdr_ingest` notebooks (section 9.5). | Sends the client query to `_validate/query`, then to `_search`. Returns the list of `_source` documents. |
-| `POST /api/dataset/search/index/v2` | duos-ui Data Library, Submissions page, Study page. Also the `pyops-service-toolkit` library and one external script (section 9.5). | Sends the client query to `_search`. Returns the raw ES response, with `hits` and `aggregations`. |
+| `POST /api/dataset/search/index` (v1) | duos-ui, 4 call sites. Also the Terra Data Repo (TDR) UI. The `anvil_tdr_ingest` notebooks have a call in their code (section 9.5). | Sends the client query to `_validate/query`, then to `_search`. Returns the list of `_source` documents. |
+| `POST /api/dataset/search/index/v2` | duos-ui Data Library, Submissions page, Study page. Also one Python script, which is probably the `pyops-service-toolkit` library, and one external script (section 9.5). | Sends the client query to `_search`. Returns the raw ES response, with `hits` and `aggregations`. |
 | `ElasticSearchDashboardSearchService` | Researcher, DAC, and Signing Official dashboards | Builds aggregation queries on the server. Returns counts. |
 | `ElasticSearchCapabilityResource` | Admin only | Probes the security functions of the cluster. The `/capabilities` operations create and delete API keys and roles in the cluster. `GET /license` and `POST /license/trial` read the license and start a trial. Not a search path. The four operations and their OpenAPI files are part of the removal. |
 | `ElasticSearchHealthCheck` | `/status` | Reads the cluster health. A failure sets `degraded`, not `ok=false`. |
@@ -157,6 +157,11 @@ through `DatasetDAO`.
 
 This set of queries is the scope of the search functions that the replacement must supply. duos-ui
 commit `84fe8af4` is the source.
+
+The callers that are not duos-ui (section 9.5) send shapes that are not in this set: `match_all`
+with a `terms` and `top_hits` aggregation, `wildcard` on `study.phsId.keyword`, `match_phrase` on
+`study.data.tags`, and `term` on `dataLocation.keyword`. This section and the parity test of
+section 9.4 do not include them. Each one needs a decision first (section 9.5).
 
 The set is closed only in the browser. Both endpoints accept any ES query from any signed-in user.
 Thus this list is not the limit of what a caller can send today, and the security sections must
@@ -203,7 +208,7 @@ not use it as that limit.
 `match_all`, `match_none`, a `global` aggregation, and `track_total_hits`. These are not in the
 duos-ui set, but the replacement of the dashboard counts must supply the same results.
 
-**Not in use**
+**Not in use by duos-ui**
 
 Highlight, fuzzy match, wildcard, regular expression, `query_string`, scripts, `nested`,
 `search_after`, and score functions.
@@ -1482,16 +1487,22 @@ one time in 30 days does not show.
 
 - **TDR UI.** The call is `getDuosDatasets` in `src/sagas/repository.ts` of
   `DataBiosphere/jade-data-repo-ui`. It fills the "DUOS Dataset" selector on the Snapshot Overview
-  page, where a steward links a snapshot to a DUOS dataset. The UI ignores a failure of the call.
-  The Cypress tests of the TDR UI call the dev environment of consent. A user of TDR is not always
-  a user of DUOS: the 91 responses with status 401 have the email of a user, so the proxy accepted
-  the token and consent refused the user. The cause is not confirmed. The query has no `size`, so
-  it probably returns at most 10 datasets. This is not confirmed.
+  page, where a user links a snapshot to a DUOS dataset. When the call fails, the UI shows no
+  error and no selector. The log of the dev environment shows the same call from a Cypress run of
+  the TDR UI, with a TDR service account. A user of TDR is not always a user of DUOS: the 91
+  responses with status 401 have the email of a user, so the proxy accepted the token and consent
+  refused the user. Consent gives 401 to a user who has no DUOS account (`DuosUserAuthenticator`),
+  and the TDR code expects this condition. The log does not show that this is the cause of each
+  401. Two points about the result are not confirmed:
+  - The query has no `size`, so it returns at most 10 datasets.
+  - The query has a `match` on `_type`. If the cluster has no `_type` field, the query returns no
+    datasets. The size of the responses in the proxy log can answer this.
 - **The toolkit.** `ops_utils/duos_utils/duos_util.py` sends raw queries to v2 and reads
   `aggregations` from the raw response. The log does not show that the script of the Broad user is
   this toolkit. The user agent (`python-requests`) and the route agree with it.
-- **Requests that are not from a caller.** 21 requests had no token and got status 401. A DUOS team
-  member made 11 manual test requests. These need no migration.
+- **Requests that are not from a caller.** 21 requests had no user email in the log and got status
+  401. One of them had the user agent `repository-scoping-script`. A DUOS team member made 11
+  manual test requests. These need no migration.
 - **The limits of the code search.** The search covered the default branches of the `DataBiosphere`
   and `broadinstitute` organizations on GitHub. A caller in a different organization or in a
   private script does not show.
@@ -1502,25 +1513,40 @@ one time in 30 days does not show.
    that do not come from duos-ui.~~ **Done** (DT-4505). The table above gives the result.
 2. Ask the known external API users if they call these endpoints. Ask the owner of each script in
    the table for its query and its purpose, because the log does not contain the request body.
-3. Callers exist, so the deprecation in the OpenAPI document is not sufficient. A script does not
-   read the OpenAPI document. Decide if the two endpoints also return a `Deprecation` response
-   header (DT-3849), and record the decision.
+3. Mark the two endpoints as deprecated in the OpenAPI document when the transition is agreed.
+   Callers exist, so this is not sufficient: a script does not read the OpenAPI document. Decide
+   if the two endpoints also return a `Deprecation` response header (DT-3849), and record the
+   decision.
 4. For each caller in the table:
    - Give the caller the new typed endpoint and a date for the removal. Record a contact and a
      date for the change of the caller.
    - Do not keep ES for one client.
    - A narrow translator for the query shapes of that client is the last choice. It brings back
      the maintenance cost of option 2.
-5. Confirm that the typed request gives each caller its result. The typed search contract lists
-   only the duos-ui callers. The points to confirm:
-   - TDR UI: a filter on `dataLocation`. A small endpoint that returns only the identifier and the
-     name of each dataset is an alternative.
-   - The notebooks: an exact filter on a study tag.
-   - The toolkit: each study with its workspaces, and a study by the start of its `phsId`.
+5. The typed request does not give these callers their results today. The typed search contract
+   and its registries list only the duos-ui callers, and a request with a key that is not in a
+   registry gets a 400. Each point below is a change to the contract (DT-3848) or a separate
+   decision:
+   - TDR UI: the datasets registry has no filter on `dataLocation`. It is a search field and an
+     output field only. A small endpoint that returns only the identifier and the name of each
+     dataset is an alternative.
+   - The notebooks: no filter on a study tag. `study.data.tags` is a search field only.
+   - The toolkit, studies by `phsId`: no filter on `phsId`. The toolkit matches the id without a
+     version, and the id with each version.
+   - The toolkit, workspaces: the `studies` view gives only a count of workspaces. The rows are in
+     the `assets` view, which has no row for an entry without an integer record id (DT-4208), and
+     which names the access field `accessManagement`.
+   - The contract says that no current caller loses a request that works now (contract section
+     6). That statement must include these callers, or name them as exceptions.
 
-A caller that is not duos-ui gets the server-owned visibility rules too. A client that reads studies
-that are not public through a raw query today can lose those results. The TDR query asks only for
-studies that are public, so this rule does not change its result.
+A caller that is not duos-ui gets the server-owned visibility rules too, and its result changes:
+
+- The toolkit and the notebooks send no visibility clause, so they read studies that are not
+  public today. With the typed request they lose those results, unless the user has a grant.
+- The TDR query asks only for studies that are public. In the `library` scope the result still
+  changes: a user with a grant (for example the Chairperson, Data Submitter, Admin, or Signing
+  Official role) also gets studies that are not public, and a controlled dataset appears only with
+  `dacApproval = true`. The TDR query has no approval clause today.
 
 ## 10. Risks
 
@@ -1533,7 +1559,7 @@ studies that are public, so this rule does not change its result.
 | Result order | Order without a sort changes | Define a default sort. |
 | A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | **Accepted (DT-4504): the change fails** (section 4.1b). The builder reads only the database and makes no remote call, so the causes are a database error or a defect in the builder. The team must monitor these errors after the writes start in step 2 of the switch. The other behavior, a log entry and a repair later, was not selected: it needs a savepoint around the row write or a row write after the commit, it brings back a stale row, and it needs a content check. |
 | Two repositories | Releases must agree | New endpoint beside the old ones. Feature flag in duos-ui. |
-| External API clients | The access log found callers of the search endpoints that are not duos-ui: the TDR UI, two Python sources, and one script of an external user (section 9.5). Options 1 and 3 break a client that sends ES queries. The date of each change is not in the control of the team, and step 7 of the switch waits for each caller. | Give each caller the typed endpoint, a contact, and a date. Confirm that the typed request gives each caller its result. See section 9.5. |
+| External API clients | The access log found callers of the search endpoints that are not duos-ui: the TDR UI, two Python sources, and one script of an external user (section 9.5). Options 1 and 3 break a client that sends ES queries. The date of each change is not in the control of the team, and step 7 of the switch needs a decision for each caller. | Give each caller the typed endpoint, a contact, and a date. Confirm that the typed request gives each caller its result. See section 9.5. |
 
 ## 11. Open questions
 
