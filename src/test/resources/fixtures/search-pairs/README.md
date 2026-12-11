@@ -50,7 +50,11 @@ One file for each group of callers:
 - `browser` (optional): what duos-ui does with the ES response before it shows it. The asset tabs
   send the tab counts request and page, sort, and filter the rows of `assetType` in the browser.
   The tab counts take each asset total from the rows of its type after the browser applies the
-  row filters (`rowFilters`).
+  row filters (`rowFilters`). For the option corpus, `options` builds the option list of each key
+  from the rows as duos-ui does (`uniqueValues`): the values without counts, sorted by text. An
+  option pair compares the set of values of each facet key, not the counts or their order. With no
+  filters, duos-ui sends no option corpus request (`needsOwnCorpus` is false) and builds the options
+  from the tab counts rows, so those pairs use the tab counts request.
 - `eachSort` (optional): the pair stands for one pair for each key, which sorts ascending by it in
   `typed` and in `browser`. Its id ends with the key.
 - `compare`: what the replay compares: `ids`, `order`, `total`, `facets`, `totals` (the counts
