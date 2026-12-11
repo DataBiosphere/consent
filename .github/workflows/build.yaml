@@ -5,13 +5,106 @@ on:
     branches:
       - develop
   pull_request:
-    branches:
-      - develop
 env:
   REGISTRY_HOST: us-central1-docker.pkg.dev
   GOOGLE_PROJECT: dsp-artifact-registry
   SERVICE_NAME: ${{ github.event.repository.name }}
 jobs:
+  prepare-maven:
+    name: Prepare Maven
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      wrapper-cache-key: ${{ steps.prepare.outputs.wrapper-cache-key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: prepare
+        uses: ./.github/actions/prepare-maven
+  maven-package:
+    name: Package
+    if: github.event_name == 'pull_request'
+    needs: prepare-maven
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: 25
+          cache-jdk: 'true'
+      - name: Set up Maven
+        uses: ./.github/actions/setup-maven
+        with:
+          wrapper-cache-key: ${{ needs.prepare-maven.outputs.wrapper-cache-key }}
+      - name: Spotless Check
+        run: ./mvnw -q spotless:check --batch-mode
+      - name: Package
+        env:
+          MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn -Dmaven.test.skip=true -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
+        run: |
+          ./mvnw -v
+          ./mvnw clean package --batch-mode
+  # The Sonar token is maintained in Google Secrets Manager by DevOps.
+  coverage:
+    name: Coverage
+    if: github.event_name == 'push' || github.base_ref == 'develop'
+    needs: prepare-maven
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: 25
+          cache-jdk: 'true'
+      - name: Set up Maven
+        uses: ./.github/actions/setup-maven
+        with:
+          wrapper-cache-key: ${{ needs.prepare-maven.outputs.wrapper-cache-key }}
+      - name: Test Only
+        env:
+          MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
+        # The Package job validates the OpenAPI spec on each PR, so skip it here.
+        run: ./mvnw clean jacoco:prepare-agent test jacoco:report --batch-mode -Dcodegen.skip=true -DforkCount=4
+      # MAVEN_OPTS hides the per-class test times in the log, so publish them here instead.
+      - name: Slowest Test Classes
+        if: ${{ !cancelled() }}
+        run: |
+          ls target/surefire-reports/TEST-*.xml > /dev/null 2>&1 || exit 0
+          {
+            echo "### Slowest test classes"
+            echo "| Seconds | Tests | Class |"
+            echo "|---:|---:|---|"
+            grep -h -o '<testsuite [^>]*' target/surefire-reports/TEST-*.xml \
+              | awk -F'"' '{for(i=1;i<NF;i++){if($i~/ name=$/)n=$(i+1); if($i~/ time=$/)s=$(i+1); if($i~/ tests=$/)t=$(i+1)} gsub(",","",s); printf "%s|%s|%s\n",s,t,n}' \
+              | sort -t'|' -k1,1 -rn | head -25 \
+              | awk -F'|' '{printf "| %.1f | %s | `%s` |\n",$1,$2,$3}'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Test Reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 14
+      - name: Test Report
+        continue-on-error: true
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
+        run: |
+          ./mvnw -v
+          ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar --batch-mode
   # Build the jar here, not in "docker build": this job has the Maven repository cache, and
   # Maven Central limits the download rate for each runner address (HTTP 429).
   # This job has no "id-token" permission, so Maven and its plugins cannot get the token
@@ -19,6 +112,8 @@ jobs:
   package:
     # Not "Package": that is the name of a required check of the Maven workflow.
     name: Package jar
+    if: github.event_name == 'push' || github.base_ref == 'develop'
+    needs: prepare-maven
     runs-on: ubuntu-latest
     permissions:
       contents: 'read'
@@ -37,12 +132,13 @@ jobs:
       - name: Set up Maven
         uses: ./.github/actions/setup-maven
         with:
+          wrapper-cache-key: ${{ needs.prepare-maven.outputs.wrapper-cache-key }}
           # Coverage saves the dependencies, including the artifacts needed by tests.
           dependency-cache-read-only: 'true'
       - name: Package
         env:
           MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn
-        # The Maven workflow validates the OpenAPI spec on each PR, so skip it here.
+        # The Package job validates the OpenAPI spec on each PR, so skip it here.
         # A change to pom.xml gives a new cache key, and Maven then downloads from Maven Central.
         # Retry only when Maven Central limits the rate (HTTP 429).
         run: |

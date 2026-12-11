@@ -24,16 +24,16 @@ localhost. Ensure that your test environment supports that.  Command line docker
 Docker Desktop have all worked to run these tests.  Podman was observed to perform better when running tests,
 however docker is the tool of choice for other developers and the CI/CD environment.
 
-The Maven, Coverage, and image packaging workflows use `.github/actions/setup-maven` as the sole
-owner of both Maven caches; `setup-java` only caches the JDK. The shared action caches
-`~/.m2/wrapper/dists` separately from Maven dependencies. The distribution is saved immediately
-after setup, so a later build or test failure does not prevent caching. Cache keys rotate daily
-(UTC) and include the runner OS, architecture, and `maven-wrapper.properties` hash. A previous
-day's cache is reused when the wrapper properties match; changing Maven's version or checksum
-creates a new cache. Changes to `pom.xml` do not force another Maven distribution download.
-Dependencies in `~/.m2/repository` retain setup-java's existing cache key and path. Maven and
-Coverage save dependencies after successful jobs; image packaging only restores them. Its
-`dependency-cache-read-only` input does not prevent saving the wrapper distribution.
+The workflow in `.github/workflows/build.yaml` checks the Maven distribution cache in Prepare
+Maven before Package, Coverage, or Package jar starts. Prepare Maven restores the distribution
+in `~/.m2/wrapper/dists` or installs it on a cold cache. The daily UTC cache key includes the runner
+OS, architecture, and `maven-wrapper.properties` hash. A previous day's matching cache can seed
+the new key without downloading Maven. Each build job restores the exact key verified by Prepare
+Maven. The workflow stops if the distribution cache cannot be shared.
+
+The shared action independently caches dependencies under the existing `~/.m2/repository` key.
+Package and Coverage save dependencies after successful jobs. Image packaging only restores
+them. `setup-java` caches the JDK.
 
 ### Docker
 
@@ -517,7 +517,7 @@ local Postgres is needed in any environment.
 
 ### How they run in CI
 
-The GitHub Actions workflow at `.github/workflows/coverage.yaml` runs
+The Coverage job in `.github/workflows/build.yaml` runs
 `./mvnw clean jacoco:prepare-agent test jacoco:report` on every push/PR to `develop`, which
 exercises unit and integration tests together via Testcontainers — no additional CI configuration
 is needed. It passes `-DforkCount=4`, so the test classes run in four JVMs at once. Each JVM starts
