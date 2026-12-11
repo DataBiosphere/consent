@@ -879,41 +879,51 @@ public class DatasetServiceDAO implements ConsentLogger {
   /**
    * Runs the writes of a dataset's conversion to a study in one transaction. The on-demand DAOs
    * that {@code conversion} calls on this thread run on its handle, so a failed step rolls back all
-   * of them.
+   * of them. While the search row writes are on, it locks before the writes and refreshes the rows
+   * of each dataset of the study after them.
+   *
+   * @param targetStudyId the study the conversion writes into, or null for a new one
+   * @param newDacId the DAC the conversion gives the dataset, or null to keep its own
+   * @param conversion the writes; returns the id of the study
+   * @throws ConsentConflictException when the conversion wrote into a study it did not lock
    */
-  public <T> T convertDatasetToStudy(
-      Integer datasetId, Integer newDacId, Integer studyId, Supplier<T> conversion) {
+  public Integer convertDatasetToStudy(
+      Integer datasetId, Integer targetStudyId, Integer newDacId, Supplier<Integer> conversion) {
     return jdbi.inTransaction(
         handle -> {
-          lockForConversion(handle, datasetId, newDacId, studyId);
-          return conversion.get();
+          List<Integer> lockedIds = List.of();
+          if (searchRowWrites) {
+            lockedIds =
+                DatasetPublication.lockForStudyWrite(
+                    handle,
+                    targetStudyId,
+                    List.of(datasetId),
+                    Stream.ofNullable(newDacId).toList());
+          } else {
+            if (targetStudyId != null) {
+              // The conversion rewrites the study's columns, so they are read under this lock.
+              handle.attach(StudyAssetRecordDAO.class).lockStudy(targetStudyId);
+            }
+            if (handle
+                .attach(DatasetSearchDocumentDAO.class)
+                .lockDatasets(List.of(datasetId))
+                .isEmpty()) {
+              throw new NotFoundException("Dataset not found");
+            }
+          }
+          Integer studyId = conversion.get();
+          if (searchRowWrites) {
+            List<Integer> studyDatasetIds =
+                handle.attach(StudyDAO.class).findDatasetIdsByStudyId(studyId);
+            // The target check guards the supplier's contract; the member check guards the race.
+            if ((targetStudyId != null && !targetStudyId.equals(studyId))
+                || !Set.copyOf(lockedIds).containsAll(studyDatasetIds)) {
+              throw new ConsentConflictException("The study changed during the conversion");
+            }
+            DatasetPublication.refresh(handle, studyDatasetIds);
+          }
+          return studyId;
         });
-  }
-
-  /**
-   * Takes a conversion's locks up front in the documented order, DACs, study, then dataset, since
-   * its writes would otherwise lock the dataset before the DAC that its search row refresh locks.
-   */
-  private void lockForConversion(
-      Handle handle, Integer datasetId, Integer newDacId, Integer studyId) {
-    if (!searchRowWrites) {
-      return;
-    }
-    DatasetSearchDocumentDAO searchDAO = handle.attach(DatasetSearchDocumentDAO.class);
-    List<Integer> datasetIds = List.of(datasetId);
-    List<Integer> dacIds = searchDAO.findDacIds(datasetIds);
-    Set<Integer> dacsToLock = new HashSet<>(dacIds);
-    if (newDacId != null) {
-      dacsToLock.add(newDacId);
-    }
-    DatasetPublication.lockDacs(handle, dacsToLock);
-    if (studyId != null) {
-      handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId);
-    }
-    searchDAO.lockDatasets(datasetIds);
-    if (!dacIds.equals(searchDAO.findDacIds(datasetIds))) {
-      throw new ConsentConflictException("The DAC of the dataset changed during the conversion");
-    }
   }
 
   public void updateDatasetDataUse(
@@ -922,13 +932,7 @@ public class DatasetServiceDAO implements ConsentLogger {
         handle -> {
           List<Integer> datasetIds = List.of(dataset.getDatasetId());
           lockForSearchRows(handle, datasetIds);
-          datasetDAO.updateDatasetDataUse(
-              dataset.getDatasetId(), dataUse.toString(), translation, user.getUserId());
-          addAuditRecord(
-              dataset.getDatasetId(),
-              dataset.getDatasetName(),
-              user.getUserId(),
-              AuditActions.UPDATE);
+          writeDatasetDataUse(user, dataset, dataUse, translation);
           refreshSearchRows(handle, datasetIds);
         });
   }
@@ -969,6 +973,14 @@ public class DatasetServiceDAO implements ConsentLogger {
               searchRowWrites ? DatasetPublication.refresh(handle, datasetIds) : datasetIds;
           return new ApprovalUpdate(previous, indexIds);
         });
+  }
+
+  /** The data use write alone, for a caller whose transaction holds the locks and writes rows. */
+  public void writeDatasetDataUse(User user, Dataset dataset, DataUse dataUse, String translation) {
+    datasetDAO.updateDatasetDataUse(
+        dataset.getDatasetId(), dataUse.toString(), translation, user.getUserId());
+    addAuditRecord(
+        dataset.getDatasetId(), dataset.getDatasetName(), user.getUserId(), AuditActions.UPDATE);
   }
 
   private void lockForSearchRows(Handle handle, List<Integer> datasetIds) {

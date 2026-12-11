@@ -1003,32 +1003,40 @@ public class DatasetService implements ConsentLogger {
             ? null
             : ontologyService.translateDataUse(
                 studyConversion.getDataUse(), DataUseTranslationType.DATASET);
-    Study existingStudy = studyDAO.findStudyByName(studyConversion.getName());
+    Study target = studyDAO.findStudyByName(studyConversion.getName());
     Integer studyId =
         datasetServiceDAO.convertDatasetToStudy(
             dataset.getDatasetId(),
+            target == null ? null : target.getStudyId(),
             studyConversion.getDacId(),
-            existingStudy == null ? null : existingStudy.getStudyId(),
-            () -> writeConversion(user, dataset, studyConversion, translation));
-    elasticSearchService.synchronizeDatasetInESIndex(dataset, false);
+            () -> writeConversion(user, dataset, studyConversion, translation, target));
+    // The conversion can change the study, so each of its indexed datasets is sent again.
+    elasticSearchService.indexStudy(studyId);
     return studyDAO.findStudyById(studyId);
   }
 
   private Integer writeConversion(
-      User user, Dataset dataset, StudyConversion studyConversion, String translation) {
+      User user,
+      Dataset requested,
+      StudyConversion studyConversion,
+      String translation,
+      Study target) {
+    // Read again under the lock, so the property and data use writes see the committed dataset.
+    Dataset dataset = datasetDAO.findDatasetById(requested.getDatasetId());
     User submitter =
         studyConversion.getDataSubmitterEmail() == null
             ? null
             : userDAO.findUserByEmail(studyConversion.getDataSubmitterEmail());
     // Study updates:
-    Integer studyId = updateStudyFromConversion(user, dataset, studyConversion, submitter);
+    Integer studyId = updateStudyFromConversion(user, dataset, studyConversion, target, submitter);
 
     // Dataset updates
     if (studyConversion.getDacId() != null) {
       datasetDAO.updateDatasetDacId(dataset.getDatasetId(), studyConversion.getDacId());
     }
     if (studyConversion.getDataUse() != null) {
-      datasetServiceDAO.updateDatasetDataUse(
+      DataUsePrimaryValidator.validate(studyConversion.getDataUse(), dataset.getAccessManagement());
+      datasetServiceDAO.writeDatasetDataUse(
           user, dataset, studyConversion.getDataUse(), translation);
     }
     if (studyConversion.getDatasetName() != null) {
@@ -1212,10 +1220,22 @@ public class DatasetService implements ConsentLogger {
     }
   }
 
+  /**
+   * Writes into the {@code target} study, the one with the conversion's name before the transaction
+   * and the one it locked, read again here; a null target creates a new study.
+   */
   private Integer updateStudyFromConversion(
-      User user, Dataset dataset, StudyConversion studyConversion, User submitter) {
-    // Ensure that we are not trying to create a new study with an existing name
-    Study study = studyDAO.findStudyByName(studyConversion.getName());
+      User user, Dataset dataset, StudyConversion studyConversion, Study target, User submitter) {
+    Study study = null;
+    if (target != null) {
+      study = studyDAO.findStudyById(target.getStudyId());
+      if (study == null) {
+        throw new NotFoundException("Study not found");
+      }
+      if (!studyConversion.getName().equals(study.getName())) {
+        throw new ConsentConflictException("The study was renamed during the conversion; retry");
+      }
+    }
     Integer studyId;
     Integer userId =
         (dataset.getCreateUserId() != null) ? dataset.getCreateUserId() : user.getUserId();

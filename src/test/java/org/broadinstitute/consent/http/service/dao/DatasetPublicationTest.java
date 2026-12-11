@@ -482,6 +482,20 @@ class DatasetPublicationTest extends DAOTestHelper {
   }
 
   @Test
+  void lockForStudyWriteIsNotFoundForAJoiningDatasetThatIsGone() {
+    Handle handle = jdbi.open();
+    try (handle) {
+      handle.begin();
+      List<Integer> gone = List.of(-1);
+      List<Integer> noDacs = List.of();
+      assertThrows(
+          NotFoundException.class,
+          () -> DatasetPublication.lockForStudyWrite(handle, null, gone, noDacs));
+      handle.rollback();
+    }
+  }
+
+  @Test
   void lockForStudyWriteFailsWhenADacChangesBeforeTheDatasetLock() {
     Integer newDacId =
         dacDAO.createDac("dac " + UUID.randomUUID(), "description", user.getUserId());
