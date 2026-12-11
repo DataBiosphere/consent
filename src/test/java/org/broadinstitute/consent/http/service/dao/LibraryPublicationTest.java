@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -80,6 +81,7 @@ class LibraryPublicationTest extends DAOTestHelper {
 
   private List<String> audits() {
     return datasetDAO.findAuditsByDatasetId(datasetId).stream()
+        .sorted(Comparator.comparing(DatasetAudit::getDataSetAuditId))
         .map(DatasetAudit::getAction)
         .filter(a -> a.equals("INDEXED") || a.equals("DEINDEXED"))
         .toList();
