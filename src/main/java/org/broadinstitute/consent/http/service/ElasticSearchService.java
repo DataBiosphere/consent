@@ -224,6 +224,9 @@ public class ElasticSearchService implements ConsentLogger {
         .toList();
   }
 
+  /**
+   * With search row writes on, it clears no {@code indexed_date}: run the library removal first.
+   */
   public Response deleteIndex(Integer datasetId, Integer userId) throws IOException {
     Request deleteRequest =
         new Request(HttpMethod.POST, "/" + esConfig.getDatasetIndexName() + "/_delete_by_query");
