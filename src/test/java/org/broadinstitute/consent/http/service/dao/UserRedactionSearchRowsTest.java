@@ -154,6 +154,69 @@ class UserRedactionSearchRowsTest extends DAOTestHelper {
     assertNull(document(updatedByTarget));
   }
 
+  /** The document value at {@code path}, such as {@code {study,dataSubmitterId}}. */
+  private String field(Integer datasetId, String path) {
+    return jdbi.withHandle(
+        h ->
+            h.createQuery(
+                    "SELECT document #>> CAST(:path AS text[]) FROM dataset_search_document"
+                        + " WHERE dataset_id = :id")
+                .bind("path", path)
+                .bind("id", datasetId)
+                .mapTo(String.class)
+                .one());
+  }
+
+  private void stripFromDocument(Integer datasetId, String key) {
+    executeSql(
+        "UPDATE dataset_search_document SET document = document - '%s' WHERE dataset_id = %d"
+            .formatted(key, datasetId));
+  }
+
+  /** A row left by an index removal, whose dataset no longer links to the target. */
+  private void leaveRowAfterTheCreatorChanged(Integer datasetId) {
+    executeSql("UPDATE dataset SET indexed_date = NULL WHERE dataset_id = " + datasetId);
+    executeSql(
+        "UPDATE dataset SET create_user_id = %1$d, update_user_id = %1$d WHERE dataset_id = %2$d"
+            .formatted(other.getUserId(), datasetId));
+  }
+
+  @Test
+  void aRedactionFindsALeftRowByItsCreatorId() {
+    leaveRowAfterTheCreatorChanged(createdByTarget);
+    stripFromDocument(createdByTarget, "submitter");
+    stripFromDocument(createdByTarget, "updateUser");
+    assertEquals(String.valueOf(target.getUserId()), field(createdByTarget, "{createUserId}"));
+
+    redact(new UserServiceDAO(jdbi, true));
+
+    assertNull(document(createdByTarget));
+  }
+
+  @Test
+  void aRedactionFindsALeftRowByItsSubmitter() {
+    leaveRowAfterTheCreatorChanged(createdByTarget);
+    stripFromDocument(createdByTarget, "createUserId");
+    stripFromDocument(createdByTarget, "updateUser");
+    assertEquals(String.valueOf(target.getUserId()), field(createdByTarget, "{submitter,userId}"));
+
+    redact(new UserServiceDAO(jdbi, true));
+
+    assertNull(document(createdByTarget));
+  }
+
+  @Test
+  void aRedactionFindsALeftRowByItsStudySubmitter() {
+    executeSql("UPDATE dataset SET indexed_date = NULL WHERE dataset_id = " + inTargetsStudy);
+    datasetDAO.updateStudyId(inTargetsStudy, study(other));
+    assertEquals(
+        String.valueOf(target.getUserId()), field(inTargetsStudy, "{study,dataSubmitterId}"));
+
+    redact(new UserServiceDAO(jdbi, true));
+
+    assertNull(document(inTargetsStudy));
+  }
+
   @Test
   void aRedactionWritesNoRowWhileTheWritesAreOff() {
     redact(new UserServiceDAO(jdbi));
