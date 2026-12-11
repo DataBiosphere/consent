@@ -4,8 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +21,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
@@ -89,9 +97,15 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     assertEquals(1, count("institution"));
     assertEquals(CORPUS.dacs().size(), count("dac"));
     assertEquals(CORPUS.studies().size(), count("study"));
+    // A study property for each list of custodian emails, and for each asset list.
     assertEquals(
-        CORPUS.studies().stream().filter(s -> !s.custodianEmails().isEmpty()).count(),
+        CORPUS.studies().stream().filter(s -> !s.custodianEmails().isEmpty()).count()
+            + assetLists().values().stream().mapToInt(Map::size).sum(),
         count("study_property"));
+    // StudyAssetRecordSync gives each row of a kind with a table its DUOS identifier.
+    assertEquals(
+        CORPUS.assets().stream().filter(a -> a.kind().table() != null).count(),
+        count("asset_catalog"));
     assertEquals(CORPUS.datasets().size(), count("dataset"));
     assertEquals(
         CORPUS.datasets().stream().filter(d -> d.accessManagement() != null).count(),
@@ -408,13 +422,20 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
           assertEquals(0, count("users"));
           assertEquals(0, count("study"));
           assertEquals(0, count("dataset"));
+          // Datasets load after the asset sync, so its rows must roll back too.
+          assertEquals(0, count("study_property"));
+          assertEquals(0, count("study_model"));
+          assertEquals(0, count("study_workspace"));
+          assertEquals(0, count("study_biospecimen"));
+          assertEquals(0, count("asset_catalog"));
         });
   }
 
   private static SearchCorpus withDataset(DatasetRow dataset) {
     List<DatasetRow> datasets = new ArrayList<>(CORPUS.datasets());
     datasets.add(dataset);
-    return new SearchCorpus(CORPUS.users(), CORPUS.dacs(), CORPUS.studies(), datasets);
+    return new SearchCorpus(
+        CORPUS.users(), CORPUS.dacs(), CORPUS.studies(), datasets, CORPUS.assets());
   }
 
   private static SearchCorpus withStudy(StudyRow study) {
@@ -427,6 +448,157 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
   private static Map<String, String> byName(String sql) {
     return rows(sql).stream()
         .collect(Collectors.toMap(r -> r.substring(0, r.indexOf('|')), r -> r));
+  }
+
+  /**
+   * Each list keeps its entries in corpus order, since the planned assets view of the typed search
+   * keys an entry of a kind without a table by its position. For these entries the sync adds only
+   * the row id of a kind with a table. It would also drop a {@code duosIdentifier} and settle a
+   * biospecimen's {@code sampleId} (StudyAssetRecordSync.settleSampleId), but each corpus
+   * biospecimen has a text {@code sampleId} and no entry has a {@code duosIdentifier}.
+   */
+  @Test
+  void storesEachAssetListInCorpusOrder() {
+    LoadedCorpus loaded = load(CORPUS);
+
+    assetLists()
+        .forEach(
+            (studyKey, byKind) ->
+                byKind.forEach(
+                    (kind, assets) -> {
+                      Integer studyId = loaded.studyIds().get(studyKey);
+                      JsonArray stored =
+                          jdbi.withHandle(h -> SearchCorpusLoader.storedList(h, studyId, kind));
+                      String idField = SearchCorpusLoader.ROW_ID_FIELDS.get(kind);
+                      List<JsonElement> withoutIds =
+                          stored.asList().stream()
+                              .map(
+                                  e -> {
+                                    JsonObject entry = e.getAsJsonObject().deepCopy();
+                                    if (idField != null) {
+                                      assertTrue(entry.has(idField), studyKey + " " + kind);
+                                      entry.remove(idField);
+                                    }
+                                    return (JsonElement) entry;
+                                  })
+                              .toList();
+
+                      assertEquals(
+                          assets.stream().map(a -> JsonParser.parseString(a.entry())).toList(),
+                          withoutIds,
+                          studyKey + " " + kind);
+                    }));
+  }
+
+  /**
+   * StudyAssetRecordSync writes one live row for each asset of a kind with a table, and the id
+   * returned for each asset is the row with that asset's name or sample id.
+   */
+  @Test
+  void returnsTheRowOfEachAssetOfAKindWithATable() {
+    LoadedCorpus loaded = load(CORPUS);
+
+    Set<String> expected = new HashSet<>();
+    Set<String> actual = new HashSet<>();
+    for (AssetKind kind : SearchCorpusLoader.ROW_ID_FIELDS.keySet()) {
+      CORPUS.assets().stream()
+          .filter(a -> a.kind() == kind)
+          .forEach(
+              a ->
+                  expected.add(
+                      "%s|%s|%s|%s"
+                          .formatted(
+                              kind.table(),
+                              loaded.studyIds().get(a.studyKey()),
+                              loaded.assetRowIds().get(a.key()),
+                              text(
+                                  JsonParser.parseString(a.entry()).getAsJsonObject(),
+                                  kind == AssetKind.BIOSPECIMENS ? "sampleId" : "name"))));
+      String idColumn = kind.table().substring("study_".length()) + "_id";
+      String labelColumn = kind == AssetKind.BIOSPECIMENS ? "sample_id" : "name";
+      rows("SELECT study_id, %s, %s FROM %s WHERE retired_date IS NULL"
+              .formatted(idColumn, labelColumn, kind.table()))
+          .forEach(r -> actual.add(kind.table() + "|" + r));
+    }
+
+    assertEquals(expected, actual);
+    assertEquals(
+        CORPUS.assets().stream()
+            .filter(a -> a.kind().table() != null)
+            .map(AssetRow::key)
+            .collect(Collectors.toSet()),
+        loaded.assetRowIds().keySet());
+    // The sync reads the filtered fields of an entry into the columns of its row.
+    assertEquals(
+        CORPUS.assets().stream()
+            .filter(a -> a.kind() == AssetKind.MODELS)
+            .map(
+                a -> {
+                  JsonObject entry = JsonParser.parseString(a.entry()).getAsJsonObject();
+                  return String.join(
+                      "|",
+                      String.valueOf(loaded.assetRowIds().get(a.key())),
+                      text(entry, "name"),
+                      text(entry, "format"),
+                      text(entry, "license"),
+                      text(entry, "accessManagement"));
+                })
+            .collect(Collectors.toSet()),
+        Set.copyOf(
+            rows("SELECT model_id, name, format, license, access_management FROM study_model")));
+  }
+
+  @Test
+  void rejectsABrokenAssetAndLeavesNoRow() {
+    AssetRow first = CORPUS.assets().getFirst();
+    Map<AssetRow, String> broken =
+        Map.of(
+            new AssetRow("asset-of-no-study", "no-such-study", first.kind(), first.entry()),
+            "Unknown study key: no-such-study",
+            new AssetRow("asset-not-an-object", first.studyKey(), first.kind(), "[]"),
+            "Asset asset-not-an-object is not a JSON object",
+            new AssetRow("asset-not-json", first.studyKey(), first.kind(), "{"),
+            "Asset asset-not-json is not a JSON object",
+            first,
+            "Duplicate asset key: " + first.key());
+
+    broken.forEach(
+        (asset, message) -> {
+          IllegalArgumentException e =
+              assertThrows(
+                  IllegalArgumentException.class, () -> load(withAsset(asset)), asset.key());
+          assertEquals(message, e.getMessage());
+        });
+    assertEquals(0, count("study"));
+    assertEquals(0, count("study_property"));
+    assertEquals(0, count("study_model"));
+    assertEquals(0, count("asset_catalog"));
+  }
+
+  /** The asset lists of the corpus, by study and kind, each in corpus order. */
+  private static Map<String, Map<AssetKind, List<AssetRow>>> assetLists() {
+    Map<String, Map<AssetKind, List<AssetRow>>> lists = new HashMap<>();
+    CORPUS
+        .assets()
+        .forEach(
+            a ->
+                lists
+                    .computeIfAbsent(a.studyKey(), k -> new EnumMap<>(AssetKind.class))
+                    .computeIfAbsent(a.kind(), k -> new ArrayList<>())
+                    .add(a));
+    return lists;
+  }
+
+  /** The text of a field, or {@code null} for an absent one, as {@link #rows} reads SQL null. */
+  private static String text(JsonObject entry, String field) {
+    return entry.has(field) ? entry.get(field).getAsString() : "null";
+  }
+
+  private static SearchCorpus withAsset(AssetRow asset) {
+    List<AssetRow> assets = new ArrayList<>(CORPUS.assets());
+    assets.add(asset);
+    return new SearchCorpus(
+        CORPUS.users(), CORPUS.dacs(), CORPUS.studies(), CORPUS.datasets(), assets);
   }
 
   private static <T> Map<String, String> keys(
