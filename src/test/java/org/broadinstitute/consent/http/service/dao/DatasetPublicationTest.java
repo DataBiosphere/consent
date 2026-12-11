@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import jakarta.ws.rs.NotFoundException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -457,6 +458,27 @@ class DatasetPublicationTest extends DAOTestHelper {
     ExecutionException e =
         assertThrows(ExecutionException.class, () -> write.get(10, TimeUnit.SECONDS));
     assertInstanceOf(ConsentConflictException.class, e.getCause());
+  }
+
+  @Test
+  void lockForStudyWriteIsNotFoundWhenTheStudyIsDeletedBeforeItsLock() {
+    CompletableFuture<List<Integer>> write;
+    try (Handle deleter = jdbi.open()) {
+      deleter.begin();
+      deleter.execute("UPDATE dataset SET study_id = NULL WHERE study_id = ?", studyId);
+      deleter.execute("DELETE FROM study WHERE study_id = ?", studyId);
+      write =
+          CompletableFuture.supplyAsync(
+              () ->
+                  jdbi.inTransaction(
+                      h -> DatasetPublication.lockForStudyWrite(h, studyId, List.of())));
+      awaitABlockedSession(jdbi, deleter);
+      deleter.commit();
+    }
+
+    ExecutionException e =
+        assertThrows(ExecutionException.class, () -> write.get(10, TimeUnit.SECONDS));
+    assertInstanceOf(NotFoundException.class, e.getCause());
   }
 
   @Test
