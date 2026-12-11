@@ -1517,7 +1517,6 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   @ParameterizedTest
   @ValueSource(strings = {"deleted", "not_found"})
   void aRemovalWithRowWritesDeletesTheDocumentById(String result) throws IOException {
-    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
     Instant boundary = Instant.parse("2026-12-11T12:00:00Z");
     when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
     mockDeleteResponse("{\"_id\":\"7\",\"result\":\"%s\"}".formatted(result));
@@ -1529,6 +1528,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     assertEquals("DELETE", request.getValue().getMethod());
     assertEquals("/dataset/_doc/7", request.getValue().getEndpoint());
     assertEquals("404", request.getValue().getParameters().get("ignore"));
+    assertEquals("true", request.getValue().getParameters().get("refresh"));
     verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
     verifyNoInteractions(datasetServiceDAO);
   }
@@ -1541,7 +1541,6 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
         "not json"
       })
   void aRemovalWithRowWritesReportsAnUnconfirmedDelete(String body) throws IOException {
-    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
     mockDeleteResponse(body);
 
     try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
@@ -1552,7 +1551,6 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
   @Test
   void aRemovalWithRowWritesAnswersAnErrorStatusWithItsBody() throws IOException {
-    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
     String body = "{\"error\":{\"type\":\"index_closed_exception\"},\"status\":400}";
     Response response = mock(Response.class);
     when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
@@ -1569,7 +1567,6 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
   @Test
   void aRemovalWithRowWritesThrowsWhenElasticsearchDoesNotAnswer() throws IOException {
-    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
     when(esClient.performRequest(any())).thenThrow(new IOException("timed out"));
     ElasticSearchService writesOn = serviceWithRowWrites();
 
@@ -1578,7 +1575,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
   @Test
   void aRemovalWithRowWritesUsesTheDocumentTypeOfAnOldCluster() throws IOException {
-    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset-v6");
     mockDeleteResponse("{\"result\":\"deleted\"}");
     ElasticSearchService writesOn = serviceWithRowWrites();
     writesOn.setIndexKey("_type");
@@ -1586,7 +1583,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     try (var _ = writesOn.deleteIndex(7, 1)) {
       verify(esClient).performRequest(request.capture());
     }
-    assertEquals("/dataset/dataset/7", request.getValue().getEndpoint());
+    assertEquals("/dataset-v6/dataset/7", request.getValue().getEndpoint());
   }
 
   @Test

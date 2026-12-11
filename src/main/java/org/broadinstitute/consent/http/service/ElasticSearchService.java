@@ -271,12 +271,14 @@ public class ElasticSearchService implements ConsentLogger {
 
   /** Unlike a delete by query, a delete by id also finds a document not yet refreshed. */
   private Response deleteDocument(Integer datasetId) throws IOException {
-    String type = "_type".equals(getIndexKey()) ? "dataset" : "_doc";
-    Request deleteRequest =
-        new Request(
-            HttpMethod.DELETE,
-            "/%s/%s/%d".formatted(esConfig.getDatasetIndexName(), type, datasetId));
+    // BULK_HEADER names "dataset" as the index, or as the type on an old cluster.
+    String path =
+        "_type".equals(getIndexKey())
+            ? "/%s/dataset/%d".formatted(esConfig.getDatasetIndexName(), datasetId)
+            : "/dataset/_doc/%d".formatted(datasetId);
+    Request deleteRequest = new Request(HttpMethod.DELETE, path);
     deleteRequest.addParameter(RestClient.IGNORE_RESPONSE_CODES_PARAM, "404");
+    deleteRequest.addParameter("refresh", "true");
     Optional<Instant> intentClearedAt = databaseTime();
     org.elasticsearch.client.Response esResponse;
     try {
@@ -519,7 +521,9 @@ public class ElasticSearchService implements ConsentLogger {
     return indexStudy(studyId, Set.of());
   }
 
-  /** Reindexes the study's datasets in the index, and adds {@code newDatasetIds} to it. */
+  /**
+   * Reindexes the study's indexed datasets; adds {@code newDatasetIds} while row writes are off.
+   */
   public Reindex indexStudy(Integer studyId, Collection<Integer> newDatasetIds) {
     return reindex(studyDAO.findDatasetIdsByStudyId(studyId), Set.copyOf(newDatasetIds));
   }
@@ -527,7 +531,8 @@ public class ElasticSearchService implements ConsentLogger {
   /**
    * Synchronize the dataset in the ES index. This will only index the dataset if it has been
    * previously indexed, UNLESS the force argument is true which means it will index the dataset and
-   * update the dataset's last indexed date value.
+   * update the dataset's last indexed date value. With search row writes on, force has no effect:
+   * only a published dataset is sent, and its indexed date is left alone.
    *
    * @param dataset The Dataset
    * @param force Boolean to force the index update regardless of dataset's indexed date status.
