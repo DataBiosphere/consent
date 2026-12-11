@@ -37,6 +37,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -57,6 +58,7 @@ import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.DataUseTranslationType;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.mail.message.DatasetApprovedMessage;
 import org.broadinstitute.consent.http.mail.message.DatasetDeniedMessage;
 import org.broadinstitute.consent.http.models.ApprovedDataset;
@@ -1358,38 +1360,6 @@ class DatasetServiceTest extends AbstractTestHelper {
   }
 
   @Test
-  void testUpdateStudyCustodiansExisting() {
-    User user = new User();
-    user.setEmail("test@gmail.com");
-    Study study = new Study();
-    study.setStudyId(randomInt(100, 10000));
-    StudyProperty prop = new StudyProperty();
-    prop.setValue("[test@gmail.com]");
-    prop.setStudyId(study.getStudyId());
-    prop.setType(PropertyType.Json);
-    prop.setKey(dataCustodianEmail);
-    study.addProperties(prop);
-    when(studyDAO.findStudyById(any())).thenReturn(study);
-
-    datasetService.updateStudyCustodians(user, study.getStudyId(), "[new-user@test.com]");
-    verify(studyDAO, times(1)).updateStudyProperty(any(), any(), any(), any());
-    verify(studyDAO, never()).insertStudyProperty(any(), any(), any(), any());
-  }
-
-  @Test
-  void testUpdateStudyCustodiansNew() {
-    User user = new User();
-    user.setEmail("test@gmail.com");
-    Study study = new Study();
-    study.setStudyId(randomInt(100, 10000));
-    when(studyDAO.findStudyById(any())).thenReturn(study);
-
-    datasetService.updateStudyCustodians(user, study.getStudyId(), "[new-user@test.com]");
-    verify(studyDAO, never()).updateStudyProperty(any(), any(), any(), any());
-    verify(studyDAO, times(1)).insertStudyProperty(any(), any(), any(), any());
-  }
-
-  @Test
   void testEnforceDAARestrictions() {
     final User user =
         new User(1, "test@domain.com", "Test User", new Date(), List.of(UserRoles.Researcher()));
@@ -2039,6 +2009,38 @@ class DatasetServiceTest extends AbstractTestHelper {
     assertDoesNotThrow(() -> datasetService.patchStudy(study.getStudyId(), user, patch));
   }
 
+  @Test
+  void testUpdateStudyCustodiansWritesInOneTransactionThenSyncsTheIndex() {
+    Study study = new Study();
+    study.setStudyId(1);
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(2);
+    User user = new User();
+    user.setEmail("admin@example.com");
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.updateStudyCustodians(1, "[\"custodian@example.com\"]"))
+        .thenReturn(Set.of(2));
+    when(datasetDAO.findDatasetsByIdList(Set.of(2))).thenReturn(List.of(dataset));
+
+    datasetService.updateStudyCustodians(user, 1, "[\"custodian@example.com\"]");
+
+    InOrder order = inOrder(datasetServiceDAO, elasticSearchService);
+    order.verify(datasetServiceDAO).updateStudyCustodians(1, "[\"custodian@example.com\"]");
+    order.verify(elasticSearchService).synchronizeDatasetInESIndex(dataset, false);
+    verify(studyDAO, never()).updateStudyProperty(any(), any(), any(), any());
+    verify(studyDAO, never()).insertStudyProperty(any(), any(), any(), any());
+  }
+
+  @Test
+  void testUpdateStudyCustodiansNotFound() {
+    User user = new User();
+    when(studyDAO.findStudyById(1)).thenReturn(null);
+
+    assertThrows(
+        NotFoundException.class, () -> datasetService.updateStudyCustodians(user, 1, "[]"));
+    verifyNoInteractions(datasetServiceDAO);
+  }
+
   // ==================== convertDatasetToStudy ====================
 
   @Test
@@ -2534,6 +2536,39 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(1)).thenReturn(study);
     when(datasetServiceDAO.patchStudy(any(), any(), any()))
         .thenThrow(new RuntimeException("DB error"));
+
+    assertThrows(
+        InternalServerErrorException.class, () -> datasetService.patchStudy(1, user, patch));
+  }
+
+  @Test
+  void testPatchStudy_DeadlockIsAConflict() {
+    Study study = new Study();
+    study.setStudyId(1);
+    User user = new User();
+    StudyPatch patch =
+        new StudyPatch(
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.patchStudy(any(), any(), any()))
+        .thenThrow(new RuntimeException(new SQLException("deadlock detected", "40P01")));
+
+    assertThrows(ConsentConflictException.class, () -> datasetService.patchStudy(1, user, patch));
+  }
+
+  @Test
+  void testPatchStudy_OtherDatabaseErrorIsAServerError() {
+    Study study = new Study();
+    study.setStudyId(1);
+    User user = new User();
+    StudyPatch patch =
+        new StudyPatch(
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.patchStudy(any(), any(), any()))
+        .thenThrow(new RuntimeException(new SQLException("disk full", "53100")));
 
     assertThrows(
         InternalServerErrorException.class, () -> datasetService.patchStudy(1, user, patch));

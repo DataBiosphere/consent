@@ -6,18 +6,25 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.ws.rs.NotFoundException;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
 import org.broadinstitute.consent.http.models.Study;
+import org.broadinstitute.consent.http.models.StudyPatch;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetInsert;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetUpdate;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.StudyInsert;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.StudyUpdate;
+import org.jdbi.v3.core.Handle;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -316,5 +323,165 @@ class StudySearchRowWritesTest extends DAOTestHelper {
 
   private DatasetUpdate datasetUpdate(String name) {
     return new DatasetUpdate(datasetId, name, user.getUserId(), dacId, List.of(), List.of());
+  }
+
+  private void patchStudy(DatasetServiceDAO dao, String name) {
+    StudyPatch patch =
+        new StudyPatch(
+            name, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+    dao.patchStudy(studyDAO.findStudyById(studyId), user, patch);
+  }
+
+  @Test
+  void aStudyPatchRefreshesThePublishedRows() {
+    publish(datasetId);
+
+    patchStudy(serviceDAO, "patched study");
+
+    assertTrue(document(datasetId).contains("patched study"));
+  }
+
+  @Test
+  void aStudyPatchWritesNoRowWhileTheWritesAreOff() {
+    publish(datasetId);
+
+    patchStudy(new DatasetServiceDAO(jdbi), "patched study");
+
+    assertFalse(document(datasetId).contains("patched study"));
+  }
+
+  @Test
+  void aFailedRowWriteRollsBackAStudyPatch() {
+    publish(datasetId);
+    String name = studyDAO.findStudyById(studyId).getName();
+
+    failingRowWrites(() -> patchStudy(serviceDAO, "patched study"));
+
+    assertEquals(name, studyDAO.findStudyById(studyId).getName());
+  }
+
+  @Test
+  void aStudyPatchKeepsTheStoredValuesOfTheFieldsItLeavesOut() {
+    Study readBeforeARename = studyDAO.findStudyById(studyId);
+    executeSql("UPDATE study SET name = 'renamed study' WHERE study_id = %d".formatted(studyId));
+    StudyPatch descriptionOnly =
+        new StudyPatch(
+            null,
+            null,
+            "new description",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    serviceDAO.patchStudy(readBeforeARename, user, descriptionOnly);
+
+    assertEquals("renamed study", studyDAO.findStudyById(studyId).getName());
+  }
+
+  @Test
+  void aPatchOfAStudyThatIsGoneIsNotFound() {
+    Study gone = studyDAO.findStudyById(studyId);
+    gone.setStudyId(-1);
+    StudyPatch patch =
+        new StudyPatch(
+            "patched study",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertThrows(NotFoundException.class, () -> serviceDAO.patchStudy(gone, user, patch));
+  }
+
+  @Test
+  void aCustodianChangeRefreshesThePublishedRows() {
+    publish(datasetId);
+
+    serviceDAO.updateStudyCustodians(studyId, "[\"first@example.com\"]");
+    serviceDAO.updateStudyCustodians(studyId, "[\"second@example.com\"]");
+
+    assertTrue(document(datasetId).contains("second@example.com"));
+    assertEquals(
+        1,
+        studyDAO.findStudyById(studyId).getProperties().stream()
+            .filter(p -> p.getKey().equals("dataCustodianEmail"))
+            .count());
+  }
+
+  @Test
+  void aCustodianChangeReturnsTheDatasetsOfTheStudy() {
+    assertEquals(
+        Set.of(datasetId), serviceDAO.updateStudyCustodians(studyId, "[\"a@example.com\"]"));
+  }
+
+  @Test
+  void aCustodianChangeWaitsForTheStudyLockWhileTheWritesAreOff() throws Exception {
+    DatasetServiceDAO writesOff = new DatasetServiceDAO(jdbi);
+    CompletableFuture<Set<Integer>> write;
+    try (Handle blocker = jdbi.open()) {
+      blocker.begin();
+      blocker.execute("SELECT 1 FROM study WHERE study_id = ? FOR NO KEY UPDATE", studyId);
+      write =
+          CompletableFuture.supplyAsync(
+              () -> writesOff.updateStudyCustodians(studyId, "[\"a@example.com\"]"));
+      assertThrows(TimeoutException.class, () -> write.get(500, TimeUnit.MILLISECONDS));
+      blocker.rollback();
+    }
+
+    assertEquals(Set.of(datasetId), write.get(10, TimeUnit.SECONDS));
+  }
+
+  @Test
+  void aCustodianChangeToAMissingStudyIsNotFound() {
+    assertThrows(
+        NotFoundException.class, () -> serviceDAO.updateStudyCustodians(-1, "[\"a@example.com\"]"));
+  }
+
+  @Test
+  void aFailedRowWriteRollsBackACustodianChange() {
+    publish(datasetId);
+
+    failingRowWrites(
+        () -> serviceDAO.updateStudyCustodians(studyId, "[\"custodian@example.com\"]"));
+
+    assertTrue(
+        studyDAO.findStudyById(studyId).getProperties().stream()
+            .noneMatch(p -> p.getKey().equals("dataCustodianEmail")));
+  }
+
+  @Test
+  void aStudyDeleteDeletesTheRowsOfItsDatasets() {
+    publish(datasetId);
+    Study study = studyDAO.findStudyById(studyId);
+
+    serviceDAO.deleteStudy(study, datasetDAO.findDatasetsByIdList(List.of(datasetId)), user);
+
+    assertNull(document(datasetId));
   }
 }

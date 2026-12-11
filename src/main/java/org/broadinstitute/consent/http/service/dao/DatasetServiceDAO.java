@@ -544,14 +544,49 @@ public class DatasetServiceDAO implements ConsentLogger {
   public Study patchStudy(Study study, User user, StudyPatch patch) {
     jdbi.useTransaction(
         handle -> {
+          List<Integer> datasetIds = lockStudyForWrite(handle, study.getStudyId());
+          // Fields the patch leaves out are written back, so take them as stored, not as read
+          // before the transaction.
+          Study current = handle.attach(StudyDAO.class).findStudyById(study.getStudyId());
+          if (current == null) {
+            throw new NotFoundException("Study not found");
+          }
           // Convert the patch to a StudyUpdate for reuse of existing methods
-          StudyUpdate studyUpdate = convertToStudyUpdate(study, user, patch);
+          StudyUpdate studyUpdate = convertToStudyUpdate(current, user, patch);
           executeUpdateStudyKeepProps(handle, studyUpdate);
           // Blank string signals intent to remove the property
           deleteBlankPatchedStudyProps(handle, study.getStudyId(), patch);
           retireLegacyPiInstitutionProp(handle, study.getStudyId(), patch);
+          refreshSearchRows(handle, datasetIds);
         });
     return studyDAO.findStudyById(study.getStudyId());
+  }
+
+  /**
+   * Writes the data custodian emails of a study in one transaction, with the refresh of its
+   * datasets' search rows while those writes are on.
+   *
+   * @return the ids of the study's datasets, read under the study lock
+   */
+  public Set<Integer> updateStudyCustodians(Integer studyId, String custodians) {
+    return jdbi.inTransaction(
+        handle -> {
+          List<Integer> datasetIds = lockStudyForWrite(handle, studyId);
+          StudyDAO studyDAOLocal = handle.attach(StudyDAO.class);
+          Study study = studyDAOLocal.findStudyById(studyId);
+          if (study == null) {
+            throw new NotFoundException("Study not found");
+          }
+          String type = PropertyType.Json.toString();
+          if (study.getProperties().stream()
+              .anyMatch(p -> p.getKey().equals(DATA_CUSTODIAN_EMAIL))) {
+            studyDAOLocal.updateStudyProperty(studyId, DATA_CUSTODIAN_EMAIL, type, custodians);
+          } else {
+            studyDAOLocal.insertStudyProperty(studyId, DATA_CUSTODIAN_EMAIL, type, custodians);
+          }
+          refreshSearchRows(handle, datasetIds);
+          return study.getDatasetIds();
+        });
   }
 
   /**
@@ -867,6 +902,20 @@ public class DatasetServiceDAO implements ConsentLogger {
     if (searchRowWrites) {
       DatasetPublication.lockForWrite(handle, datasetIds);
     }
+  }
+
+  /**
+   * Locks the study for a write to it, and while the search row writes are on, its DACs and
+   * datasets as well.
+   *
+   * @return the ids of the datasets whose search rows the write refreshes
+   */
+  private List<Integer> lockStudyForWrite(Handle handle, Integer studyId) {
+    if (searchRowWrites) {
+      return DatasetPublication.lockForStudyWrite(handle, studyId, List.of());
+    }
+    handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId);
+    return List.of();
   }
 
   private void refreshSearchRows(Handle handle, List<Integer> datasetIds) {
