@@ -258,13 +258,17 @@ public class DatasetServiceDAO implements ConsentLogger {
   }
 
   /**
-   * Updates the dataset index date and adds an audit record.
+   * Updates the dataset index date and adds an audit record. With the search row writes on, it
+   * writes nothing, since the admin removal already ran {@link #removeFromLibrary}.
    *
    * @param datasetId The ID of the dataset to update.
    * @param userId The ID of the user performing the update.
    * @param indexed True to set the index date to now, or false to un-index the dataset.
    */
   public void updateDatasetIndex(Integer datasetId, Integer userId, boolean indexed) {
+    if (searchRowWrites) {
+      return;
+    }
     jdbi.useTransaction(
         _ -> {
           Dataset dataset = datasetDAO.findDatasetById(datasetId);
@@ -274,6 +278,37 @@ public class DatasetServiceDAO implements ConsentLogger {
           datasetDAO.updateDatasetIndexedDate(dataset.getDatasetId(), indexed);
           addAuditRecord(dataset.getDatasetId(), dsAuditName, userId, action);
         });
+  }
+
+  /**
+   * With the search row writes on, publishes the dataset and builds its search row again, in one
+   * transaction. It does nothing while the writes are off, or for a dataset that does not exist.
+   */
+  public void publishInLibrary(Integer datasetId, Integer userId) {
+    if (searchRowWrites) {
+      jdbi.useTransaction(
+          handle -> {
+            List<Integer> datasetIds = List.of(datasetId);
+            DatasetPublication.lockForWrite(handle, datasetIds);
+            DatasetPublication.publish(handle, userId, datasetIds);
+          });
+    }
+  }
+
+  /**
+   * With the search row writes on, removes the dataset from the library and deletes its search row,
+   * in one transaction. It does nothing while the writes are off, or for a dataset that does not
+   * exist.
+   */
+  public void removeFromLibrary(Integer datasetId, Integer userId) {
+    if (searchRowWrites) {
+      jdbi.useTransaction(
+          handle -> {
+            List<Integer> datasetIds = List.of(datasetId);
+            DatasetPublication.lockForWrite(handle, datasetIds);
+            DatasetPublication.remove(handle, userId, datasetIds);
+          });
+    }
   }
 
   /**

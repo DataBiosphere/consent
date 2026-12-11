@@ -16,6 +16,7 @@ import jakarta.ws.rs.InternalServerErrorException;
 import jakarta.ws.rs.NotAuthorizedException;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -537,6 +538,24 @@ public class DatasetService implements ConsentLogger {
     } catch (IOException | RuntimeException e) {
       logWarn("Unable to delete dataset from index: %s".formatted(datasetId), e);
     }
+  }
+
+  /**
+   * An admin publish. The library changes first, so a failure there fails the request before the
+   * index is sent anything.
+   */
+  public Response publishDataset(Integer datasetId, Integer userId) throws IOException {
+    datasetServiceDAO.publishInLibrary(datasetId, userId);
+    return elasticSearchService.indexDataset(datasetId);
+  }
+
+  /**
+   * An admin removal. The library changes first, so a failure there fails the request before the
+   * index document is deleted.
+   */
+  public Response removeDataset(Integer datasetId, Integer userId) throws IOException {
+    datasetServiceDAO.removeFromLibrary(datasetId, userId);
+    return elasticSearchService.deleteIndex(datasetId, userId);
   }
 
   /**
