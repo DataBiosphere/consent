@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.reflect.TypeToken;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -15,14 +16,38 @@ import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpusLoader.LoadedCorpus;
+import org.broadinstitute.consent.http.util.gson.GsonUtil;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Reads the loaded rows back by natural key (email, DAC name) with SQL. */
+/** Reads the loaded rows back by natural key (email, DAC name, study name, alias) with SQL. */
 class SearchCorpusLoaderTest extends DAOTestHelper {
 
   private static final SearchCorpus CORPUS = SearchCorpusCore.build();
+
+  // Null until the setup reads it: a failed setup must not let the teardown empty the dictionary.
+  private Integer lastDictionaryKey;
+
+  /** The truncate before each DAO test keeps the dictionary, so remove the key a load adds. */
+  @BeforeEach
+  void recordDictionary() {
+    lastDictionaryKey =
+        Integer.parseInt(rows("SELECT COALESCE(MAX(key_id), 0) FROM dictionary").getFirst());
+  }
+
+  @AfterEach
+  void removeAddedDictionaryKeys() {
+    executeSql("TRUNCATE dataset_property");
+    if (lastDictionaryKey != null) {
+      executeSql("DELETE FROM dictionary WHERE key_id > " + lastDictionaryKey);
+    }
+  }
 
   private static LoadedCorpus load(SearchCorpus corpus) {
     return jdbi.withHandle(h -> SearchCorpusLoader.load(h, corpus));
@@ -63,6 +88,14 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     assertEquals(plainRoles + dacRoles, count("user_role"));
     assertEquals(1, count("institution"));
     assertEquals(CORPUS.dacs().size(), count("dac"));
+    assertEquals(CORPUS.studies().size(), count("study"));
+    assertEquals(
+        CORPUS.studies().stream().filter(s -> !s.custodianEmails().isEmpty()).count(),
+        count("study_property"));
+    assertEquals(CORPUS.datasets().size(), count("dataset"));
+    assertEquals(
+        CORPUS.datasets().stream().filter(d -> d.accessManagement() != null).count(),
+        count("dataset_property"));
     assertEquals(0, count("dataset_search_document"));
   }
 
@@ -76,6 +109,14 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     assertEquals(
         rowsOf(keys(CORPUS.dacs(), DacRow::key, DacRow::name), loaded.dacIds()),
         Set.copyOf(rows("SELECT name, dac_id FROM dac")));
+    assertEquals(
+        rowsOf(keys(CORPUS.studies(), StudyRow::key, StudyRow::name), loaded.studyIds()),
+        Set.copyOf(rows("SELECT name, study_id FROM study")));
+    assertEquals(
+        CORPUS.datasets().stream()
+            .map(d -> d.alias() + "|" + loaded.datasetIds().get(d.alias()))
+            .collect(Collectors.toSet()),
+        Set.copyOf(rows("SELECT alias, dataset_id FROM dataset")));
   }
 
   @Test
@@ -204,6 +245,188 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
         IllegalStateException.class,
         () -> jdbi.useTransaction(h -> SearchCorpusLoader.load(h, CORPUS)));
     assertEquals(0, count("users"));
+  }
+
+  @Test
+  void storesEachStudyAsGiven() {
+    load(CORPUS);
+
+    Map<String, String> emails = keys(CORPUS.users(), UserRow::key, UserRow::email);
+    Map<String, String> studies =
+        byName(
+            """
+            SELECT s.name, s.description, s.public_visibility, u.email FROM study s
+            JOIN users u ON u.user_id = s.create_user_id
+            """);
+    Map<String, String> custodians =
+        byName(
+            """
+            SELECT s.name, sp.type, sp.value FROM study_property sp
+            JOIN study s ON s.study_id = sp.study_id WHERE sp.key = 'dataCustodianEmail'
+            """);
+    assertEquals(CORPUS.studies().size(), studies.size());
+    for (StudyRow study : CORPUS.studies()) {
+      String visibility = study.publicVisibility() ? "t" : "f";
+      assertEquals(
+          String.join(
+              "|", study.name(), study.description(), visibility, emails.get(study.creatorKey())),
+          studies.get(study.name()));
+      String custodian = custodians.get(study.name());
+      if (study.custodianEmails().isEmpty()) {
+        assertEquals(null, custodian, study.key());
+        continue;
+      }
+      String[] cells = custodian.split("\\|", 3);
+      assertEquals("json", cells[1]);
+      List<String> stored =
+          GsonUtil.getInstance().fromJson(cells[2], new TypeToken<List<String>>() {}.getType());
+      assertEquals(study.custodianEmails(), stored);
+    }
+    // The custodian email keeps its surrounding spaces, as a submitter typed it.
+    assertTrue(custodians.get("Corpus private study").contains("\"  corpus-custodian@"));
+  }
+
+  @Test
+  void storesEachDatasetAsGiven() {
+    load(CORPUS);
+
+    Map<String, String> emails = keys(CORPUS.users(), UserRow::key, UserRow::email);
+    Map<String, String> dacNames = keys(CORPUS.dacs(), DacRow::key, DacRow::name);
+    Map<String, String> studyNames = keys(CORPUS.studies(), StudyRow::key, StudyRow::name);
+    Map<String, String> datasets =
+        byName(
+            """
+            SELECT d.alias, d.name, s.name, dac.name, u.email, d.dac_approval, p.property_value,
+              d.data_use
+            FROM dataset d
+            LEFT JOIN study s ON s.study_id = d.study_id
+            LEFT JOIN dac ON dac.dac_id = d.dac_id
+            JOIN users u ON u.user_id = d.create_user_id
+            LEFT JOIN dataset_property p ON p.dataset_id = d.dataset_id
+              AND p.schema_property = 'accessManagement' AND p.property_type = 'string'
+              AND p.property_key =
+                (SELECT MIN(key_id) FROM dictionary WHERE LOWER(key) = 'access management')
+            """);
+    assertEquals(CORPUS.datasets().size(), datasets.size());
+    for (DatasetRow dataset : CORPUS.datasets()) {
+      String approval = dataset.dacApproval() == null ? "null" : dataset.dacApproval() ? "t" : "f";
+      // A null study or DAC key reads as "null", as the SQL null of a dataset without one.
+      assertEquals(
+          String.join(
+              "|",
+              String.valueOf(dataset.alias()),
+              dataset.name(),
+              String.valueOf(studyNames.get(dataset.studyKey())),
+              String.valueOf(dacNames.get(dataset.dacKey())),
+              emails.get(dataset.creatorKey()),
+              approval,
+              String.valueOf(dataset.accessManagement()),
+              SearchCorpusLoader.DATA_USE),
+          datasets.get(String.valueOf(dataset.alias())),
+          dataset.identifier());
+    }
+    assertEquals(1, rows("SELECT alias FROM dataset WHERE study_id IS NULL").size());
+  }
+
+  @Test
+  void setsThePublicationDatesOfEachPublication() {
+    load(CORPUS);
+
+    // Written out, not read from SearchCorpus, so a wrong flag there shows: indexed|confirmed.
+    Map<Publication, String> dates =
+        Map.of(
+            Publication.PUBLISHED, "t|t",
+            Publication.UNPUBLISHED, "f|f",
+            Publication.INDEXED_WITHOUT_DOCUMENT, "t|f",
+            Publication.DOCUMENT_WITHOUT_INDEXED_DATE, "f|f",
+            Publication.CONFIRMED_WITHOUT_INDEXED_DATE, "f|t",
+            Publication.INDEXED_UNCONFIRMED, "t|f",
+            Publication.CONFIRMED_WITHOUT_DOCUMENT, "f|t",
+            Publication.DATES_WITHOUT_DOCUMENT, "t|t");
+    assertEquals(Set.of(Publication.values()), dates.keySet());
+    assertEquals(
+        CORPUS.datasets().stream()
+            .map(d -> d.alias() + "|" + dates.get(d.publication()))
+            .collect(Collectors.toSet()),
+        Set.copyOf(
+            rows(
+                """
+                SELECT alias, indexed_date IS NOT NULL, index_confirmed_date IS NOT NULL
+                FROM dataset
+                """)));
+    // Fixed dates, so two loads give equal rows. A dataset has an approval date only with a
+    // decision.
+    assertEquals(
+        "true|true|true",
+        jdbi.withHandle(
+            h ->
+                h.createQuery(
+                        """
+                        SELECT bool_and(indexed_date = :indexed)::text || '|'
+                            || bool_and(index_confirmed_date = :confirmed)::text || '|'
+                            || bool_and(create_date IS NOT DISTINCT FROM :date
+                              AND update_date IS NOT DISTINCT FROM :date
+                              AND dac_approval_date IS NOT DISTINCT FROM
+                                CASE WHEN dac_approval IS NULL THEN NULL ELSE create_date END)::text
+                        FROM dataset
+                        """)
+                    .bind("indexed", SearchCorpusLoader.INDEXED_DATE)
+                    .bind("confirmed", SearchCorpusLoader.INDEX_CONFIRMED_DATE)
+                    .bind("date", SearchCorpusLoader.DATASET_DATE)
+                    .mapTo(String.class)
+                    .one()));
+  }
+
+  @Test
+  void rejectsABrokenStudyOrDatasetAndLeavesNoRow() {
+    DatasetRow first = CORPUS.datasets().getFirst();
+    StudyRow study = CORPUS.studies().getFirst();
+    String creator = first.creatorKey();
+    Publication published = Publication.PUBLISHED;
+    Map<String, SearchCorpus> broken =
+        Map.of(
+            "Unknown study key: no-such-study",
+            withDataset(
+                new DatasetRow(1, "x", "no-such-study", null, creator, null, null, published)),
+            "Unknown DAC key: no-such-dac",
+            withDataset(
+                new DatasetRow(1, "x", null, "no-such-dac", creator, null, null, published)),
+            "Unknown user key: no-such-user",
+            withDataset(new DatasetRow(1, "x", null, null, "no-such-user", null, null, published)),
+            "Duplicate dataset alias: " + first.alias(),
+            withDataset(first),
+            "Unknown user key: no-such-creator",
+            withStudy(new StudyRow("s", "x", "x", true, "no-such-creator", List.of())),
+            "Duplicate study key: " + study.key(),
+            // The repeated row keeps its name, so the key check must come before the insert.
+            withStudy(study));
+    broken.forEach(
+        (message, corpus) -> {
+          IllegalArgumentException e =
+              assertThrows(IllegalArgumentException.class, () -> load(corpus));
+          assertEquals(message, e.getMessage());
+          assertEquals(0, count("users"));
+          assertEquals(0, count("study"));
+          assertEquals(0, count("dataset"));
+        });
+  }
+
+  private static SearchCorpus withDataset(DatasetRow dataset) {
+    List<DatasetRow> datasets = new ArrayList<>(CORPUS.datasets());
+    datasets.add(dataset);
+    return new SearchCorpus(CORPUS.users(), CORPUS.dacs(), CORPUS.studies(), datasets);
+  }
+
+  private static SearchCorpus withStudy(StudyRow study) {
+    List<StudyRow> studies = new ArrayList<>(CORPUS.studies());
+    studies.add(study);
+    return new SearchCorpus(CORPUS.users(), CORPUS.dacs(), studies, CORPUS.datasets());
+  }
+
+  /** Each row by its first column. */
+  private static Map<String, String> byName(String sql) {
+    return rows(sql).stream()
+        .collect(Collectors.toMap(r -> r.substring(0, r.indexOf('|')), r -> r));
   }
 
   private static <T> Map<String, String> keys(
