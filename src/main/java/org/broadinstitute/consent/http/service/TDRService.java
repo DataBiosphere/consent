@@ -3,15 +3,18 @@ package org.broadinstitute.consent.http.service;
 import com.google.inject.Inject;
 import jakarta.ws.rs.NotAuthorizedException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.db.DatasetDAO;
@@ -97,18 +100,16 @@ public class TDRService implements ConsentLogger {
    * The approved users of {@link #getApprovedUsersForDataset(AuthUser, Dataset)}, each with the NIH
    * account linked to their DUOS user now and the NIH accounts their approved DARs hold for them.
    *
-   * <p>The DAR account of a submitter is the linked account saved on the DAR at submission. The
-   * link expiration is only shown when the user account is the same as one or more of the DAR
-   * accounts.
-   *
-   * <p>This method does not yet include the lab and internal collaborators of a DAR, so it must not
-   * replace {@link #getApprovedUsersForDataset(AuthUser, Dataset)}.
+   * <p>For a DAR's submitter, the DAR account is the linked account saved on the DAR at submission.
+   * For a lab or internal collaborator, it is the eRA Commons ID the submitter typed on the DAR,
+   * and the user account is that of the DUOS user with the same email, if there is one. The link
+   * expiration is only shown when the user account is the same as one or more of the DAR accounts.
    */
   public ApprovedUsersWithNihAccounts getApprovedUsersWithNihAccountsForDataset(
       AuthUser authUser, Dataset dataset) {
     Collection<DataAccessRequest> dars =
         dataAccessRequestService.getApprovedDARsForDataset(dataset);
-    DarPeople people = collectDarPeople(dars);
+    DarPeople people = collectDarPeople(authUser, dars);
     Map<String, String> approvedEmailsByKey = findEmailsWithLibraryCard(people);
     Map<String, UserNihLink> linksByKey = findNihLinks(people, approvedEmailsByKey.keySet());
 
@@ -135,12 +136,22 @@ public class TDRService implements ConsentLogger {
     return new ApprovedUsersWithNihAccounts(approvedUsers);
   }
 
-  /** The submitters of a set of DARs, keyed on the lower-case email. */
+  /**
+   * The people named on a set of DARs. Everything is keyed on the lower-case email, so a person who
+   * is the submitter of one DAR and a collaborator on another is one entry.
+   */
   private static final class DarPeople {
     /** The email as first seen on a DAR. */
     private final Map<String, String> emailsByKey = new LinkedHashMap<>();
 
+    /** Only a submitter has a user id on the DAR. */
     private final Map<String, Integer> submitterIdsByKey = new HashMap<>();
+
+    /**
+     * Emails of two or more submitters. Two users can have emails that differ only in case; such an
+     * email does not identify one user.
+     */
+    private final Set<String> sharedSubmitterKeys = new HashSet<>();
 
     private final Map<String, Map<List<String>, DarNihAccount>> darAccountsByKey = new HashMap<>();
 
@@ -167,7 +178,7 @@ public class TDRService implements ConsentLogger {
     }
   }
 
-  private DarPeople collectDarPeople(Collection<DataAccessRequest> dars) {
+  private DarPeople collectDarPeople(AuthUser authUser, Collection<DataAccessRequest> dars) {
     List<Integer> submitterIds =
         dars.stream()
             .map(DataAccessRequest::getUserId)
@@ -179,14 +190,39 @@ public class TDRService implements ConsentLogger {
       userDAO.findUsers(submitterIds).forEach(u -> submittersById.putIfAbsent(u.getUserId(), u));
     }
     DarPeople people = new DarPeople();
+    Map<String, Boolean> samResults = new HashMap<>();
     for (DataAccessRequest dar : dars) {
       User submitter = submittersById.get(dar.getUserId());
       if (submitter != null && isNotBlank(submitter.getEmail())) {
         people.add(submitter.getEmail(), dar, dar.getEraCommonsId());
-        people.submitterIdsByKey.putIfAbsent(emailKey(submitter.getEmail()), submitter.getUserId());
+        Integer firstId =
+            people.submitterIdsByKey.putIfAbsent(
+                emailKey(submitter.getEmail()), submitter.getUserId());
+        if (firstId != null && !firstId.equals(submitter.getUserId())) {
+          people.sharedSubmitterKeys.add(emailKey(submitter.getEmail()));
+        }
       }
+      collaboratorsOf(dar).stream()
+          // Sam has an endpoint for validating a single email at a time
+          .filter(
+              collaborator ->
+                  samResults.computeIfAbsent(
+                      emailKey(collaborator.email()),
+                      k -> existsInSam(authUser, collaborator.email())))
+          .forEach(
+              collaborator -> people.add(collaborator.email(), dar, collaborator.eraCommonsId()));
     }
     return people;
+  }
+
+  private static List<Collaborator> collaboratorsOf(DataAccessRequest dar) {
+    if (dar.getData() == null) {
+      return List.of();
+    }
+    return dar.getData().getLabAndInternalCollaborators().stream()
+        .filter(Objects::nonNull)
+        .filter(collaborator -> isNotBlank(collaborator.email()))
+        .toList();
   }
 
   /** Filter to people that have a library card. As in v1, the email shown is the library card's. */
@@ -204,25 +240,61 @@ public class TDRService implements ConsentLogger {
     return approvedEmailsByKey;
   }
 
-  /** The NIH link of each approved person. A submitter is found by the user id on the DAR. */
+  /**
+   * The NIH link of each approved person that has a DUOS user. A submitter is found by the user id
+   * on the DAR. A collaborator has no user id on the DAR, so is found by email.
+   */
   private Map<String, UserNihLink> findNihLinks(DarPeople people, Collection<String> approvedKeys) {
     if (approvedKeys.isEmpty()) {
       return Map.of();
     }
     List<Integer> submitterIds =
-        approvedKeys.stream().map(people.submitterIdsByKey::get).filter(Objects::nonNull).toList();
+        approvedKeys.stream()
+            .filter(key -> !people.sharedSubmitterKeys.contains(key))
+            .map(people.submitterIdsByKey::get)
+            .filter(Objects::nonNull)
+            .toList();
+    List<String> collaboratorKeys =
+        approvedKeys.stream().filter(key -> !people.submitterIdsByKey.containsKey(key)).toList();
     Map<Integer, UserNihLink> linksByUserId = new HashMap<>();
-    for (UserNihLink link : userDAO.findNihLinksByUserIdsOrEmails(submitterIds, List.of())) {
+    Map<String, List<UserNihLink>> linksByEmailKey = new HashMap<>();
+    for (UserNihLink link : userDAO.findNihLinksByUserIdsOrEmails(submitterIds, collaboratorKeys)) {
       linksByUserId.putIfAbsent(link.userId(), link);
+      if (isNotBlank(link.email())) {
+        linksByEmailKey.computeIfAbsent(emailKey(link.email()), k -> new ArrayList<>()).add(link);
+      }
     }
     Map<String, UserNihLink> linksByKey = new HashMap<>();
     for (String key : approvedKeys) {
-      UserNihLink link = linksByUserId.get(people.submitterIdsByKey.get(key));
+      if (people.sharedSubmitterKeys.contains(key)) {
+        logWarn("More than one submitter has the same email. The response shows no NIH link.");
+        continue;
+      }
+      Integer submitterId = people.submitterIdsByKey.get(key);
+      UserNihLink link =
+          submitterId == null
+              ? onlyLink(linksByEmailKey.getOrDefault(key, List.of()))
+              : linksByUserId.get(submitterId);
       if (link != null) {
         linksByKey.put(key, link);
       }
     }
     return linksByKey;
+  }
+
+  /**
+   * Two users can have emails that differ only in case, because the unique constraint on the user
+   * email is case-sensitive. Such an email does not identify one user, so the response shows no
+   * link for it.
+   */
+  private UserNihLink onlyLink(List<UserNihLink> links) {
+    if (links.size() > 1) {
+      logWarn(
+          "More than one user has the email of a collaborator. User ids: %s"
+              .formatted(links.stream().map(UserNihLink::userId).toList()));
+      return null;
+    }
+    return links.isEmpty() ? null : links.get(0);
   }
 
   private ApprovedUserWithNihAccounts toApprovedUser(

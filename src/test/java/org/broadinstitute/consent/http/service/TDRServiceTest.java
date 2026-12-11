@@ -12,6 +12,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.ws.rs.NotFoundException;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -227,6 +228,10 @@ class TDRServiceTest extends AbstractTestHelper {
     return dar;
   }
 
+  private Collaborator collaborator(String email, String eraCommonsId) {
+    return new Collaborator(null, email, eraCommonsId, null, null, null, null);
+  }
+
   private LibraryCard card(String email) {
     LibraryCard libraryCard = new LibraryCard();
     libraryCard.setUserEmail(email);
@@ -393,6 +398,173 @@ class TDRServiceTest extends AbstractTestHelper {
 
     assertEquals("NIHUSER", approved.nihUsername());
     assertNull(approved.nihLinkExpiration());
+  }
+
+  @Test
+  void testGetApprovedUsersWithNihAccounts_collaborators() throws Exception {
+    Dataset dataset = new Dataset();
+    User submitter = user(1, "submitter@example.com", "SUBMITTER");
+    User collaboratorUser = user(2, "lab_one@example.com", "LABONE");
+    // A row that the service did not ask for must never become a person's account.
+    User otherUser = user(3, "labXone@example.com", "WRONG");
+    Instant expires = Instant.parse("2027-06-01T00:00:00Z");
+    DataAccessRequest dar = dar(submitter, "DAR-1", "SUBMITTER");
+    dar.getData()
+        .setLabCollaborators(
+            List.of(
+                collaborator("Lab_One@example.com", "labone"),
+                collaborator("nocard@example.com", "NOCARD"),
+                collaborator("notinsam@example.com", "NOTINSAM")));
+    dar.getData().setInternalCollaborators(List.of(collaborator("nouser@example.com", "TYPED")));
+    when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar));
+    when(userDAO.findUsers(List.of(1))).thenReturn(List.of(submitter));
+    when(samDAO.getV1UserByEmail(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              if ("notinsam@example.com".equals(invocation.getArgument(1))) {
+                throw new NotFoundException();
+              }
+              return null;
+            });
+    when(libraryCardDAO.findByUserEmails(anyList()))
+        .thenReturn(
+            List.of(
+                card("submitter@example.com"),
+                card("lab_one@example.com"),
+                card("nouser@example.com"),
+                // Never reaches the response: Sam does not know this collaborator.
+                card("notinsam@example.com")));
+    when(userDAO.findNihLinksByUserIdsOrEmails(
+            List.of(1), List.of("lab_one@example.com", "nouser@example.com")))
+        .thenReturn(
+            List.of(link(submitter, null), link(collaboratorUser, expires), link(otherUser, null)));
+
+    ApprovedUsersWithNihAccounts approvedUsers =
+        service.getApprovedUsersWithNihAccountsForDataset(authUser, dataset);
+
+    assertEquals(
+        List.of(
+            new ApprovedUserWithNihAccounts(
+                "lab_one@example.com",
+                "LABONE",
+                "2027-06-01T00:00:00Z",
+                List.of(new DarNihAccount("DAR-1", "labone"))),
+            new ApprovedUserWithNihAccounts(
+                "nouser@example.com", null, null, List.of(new DarNihAccount("DAR-1", "TYPED"))),
+            new ApprovedUserWithNihAccounts(
+                "submitter@example.com",
+                "SUBMITTER",
+                null,
+                List.of(new DarNihAccount("DAR-1", "SUBMITTER")))),
+        approvedUsers.approvedUsers());
+  }
+
+  @Test
+  void testGetApprovedUsersWithNihAccounts_collaboratorEmailOfTwoUsersShowsNoLink() {
+    Dataset dataset = new Dataset();
+    User submitter = user(1, "submitter@example.com", null);
+    DataAccessRequest dar = dar(submitter, "DAR-1", null);
+    dar.getData().setLabCollaborators(List.of(collaborator("lab@example.com", "LAB")));
+    when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar));
+    when(userDAO.findUsers(List.of(1))).thenReturn(List.of(submitter));
+    when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card("lab@example.com")));
+    // Two users have this email in a different case, so the email does not identify one user.
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(), List.of("lab@example.com")))
+        .thenReturn(
+            List.of(
+                link(user(2, "lab@example.com", "LAB"), null),
+                link(user(3, "LAB@example.com", "OTHER"), null)));
+
+    ApprovedUserWithNihAccounts approved =
+        onlyUser(service.getApprovedUsersWithNihAccountsForDataset(authUser, dataset));
+
+    assertEquals("lab@example.com", approved.email());
+    assertNull(approved.nihUsername());
+    assertEquals(List.of(new DarNihAccount("DAR-1", "LAB")), approved.darNihAccounts());
+  }
+
+  @Test
+  void testGetApprovedUsersWithNihAccounts_submitterEmailOfTwoUsersShowsNoLink() {
+    Dataset dataset = new Dataset();
+    // Two users have emails that differ only in case, so the email does not identify one user.
+    User user1 = user(1, "user@example.com", "USERONE");
+    User user2 = user(2, "USER@example.com", "USERTWO");
+    DataAccessRequest dar1 = dar(user1, "DAR-1", "USERONE");
+    DataAccessRequest dar2 = dar(user2, "DAR-2", "USERTWO");
+    when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1, dar2));
+    when(userDAO.findUsers(List.of(1, 2))).thenReturn(List.of(user1, user2));
+    when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card("user@example.com")));
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(), List.of())).thenReturn(List.of());
+
+    ApprovedUserWithNihAccounts approved =
+        onlyUser(service.getApprovedUsersWithNihAccountsForDataset(authUser, dataset));
+
+    assertNull(approved.nihUsername());
+    assertNull(approved.nihLinkExpiration());
+    assertEquals(
+        List.of(new DarNihAccount("DAR-1", "USERONE"), new DarNihAccount("DAR-2", "USERTWO")),
+        approved.darNihAccounts());
+  }
+
+  @Test
+  void testGetApprovedUsersWithNihAccounts_submitterAndCollaboratorIsOnePerson() {
+    Dataset dataset = new Dataset();
+    User user1 = user(1, "user1@example.com", "USERONE");
+    User user2 = user(2, "user2@example.com", "USERTWO");
+    DataAccessRequest dar1 = dar(user1, "DAR-1", "USERONE");
+    DataAccessRequest dar2 = dar(user2, "DAR-2", "USERTWO");
+    dar2.getData().setLabCollaborators(List.of(collaborator("USER1@example.com", "TYPED")));
+    when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1, dar2));
+    when(userDAO.findUsers(List.of(1, 2))).thenReturn(List.of(user1, user2));
+    when(libraryCardDAO.findByUserEmails(anyList()))
+        .thenReturn(List.of(card("user1@example.com"), card("user2@example.com")));
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1, 2), List.of()))
+        .thenReturn(List.of(link(user1, null), link(user2, null)));
+
+    ApprovedUsersWithNihAccounts approvedUsers =
+        service.getApprovedUsersWithNihAccountsForDataset(authUser, dataset);
+
+    assertEquals(2, approvedUsers.approvedUsers().size());
+    ApprovedUserWithNihAccounts first = approvedUsers.approvedUsers().get(0);
+    assertEquals("user1@example.com", first.email());
+    assertEquals("USERONE", first.nihUsername());
+    assertEquals(
+        List.of(new DarNihAccount("DAR-1", "USERONE"), new DarNihAccount("DAR-2", "TYPED")),
+        first.darNihAccounts());
+  }
+
+  @Test
+  void testGetApprovedUsersWithNihAccounts_sameEmailsAsV1() {
+    Dataset dataset = new Dataset();
+    User user1 = user(1, "user1@example.com", "USERONE");
+    User user2 = user(2, "user2@example.com", null);
+    DataAccessRequest dar1 = dar(user1, "DAR-1", "USERONE");
+    dar1.getData()
+        .setLabCollaborators(
+            List.of(collaborator("lab@example.com", null), collaborator("nocard@example.com", "")));
+    DataAccessRequest dar2 = dar(user2, "DAR-2", null);
+    when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1, dar2));
+    when(userDAO.findUsers(any())).thenReturn(List.of(user1, user2));
+    when(libraryCardDAO.findByUserEmails(anyList()))
+        .thenReturn(
+            List.of(card("user2@example.com"), card("lab@example.com"), card("user1@example.com")));
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1, 2), List.of("lab@example.com")))
+        .thenReturn(List.of(link(user1, null), link(user2, null)));
+
+    List<String> v1Emails =
+        service.getApprovedUsersForDataset(authUser, dataset).approvedUsers().stream()
+            .map(ApprovedUser::email)
+            .toList();
+    List<String> v2Emails =
+        service
+            .getApprovedUsersWithNihAccountsForDataset(authUser, dataset)
+            .approvedUsers()
+            .stream()
+            .map(ApprovedUserWithNihAccounts::email)
+            .toList();
+
+    assertEquals(List.of("lab@example.com", "user1@example.com", "user2@example.com"), v1Emails);
+    assertEquals(v1Emails, v2Emails);
   }
 
   @Test
