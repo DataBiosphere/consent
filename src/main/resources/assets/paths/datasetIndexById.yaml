@@ -1,7 +1,7 @@
 post:
-  summary: Index dataset by id
+  summary: Publish a dataset in the library
   operationId: apiDatasetIndexDatasetIdPost
-  description: Index a specific dataset in the system
+  description: Publishes the dataset and indexes it. With search row writes on, it also builds the dataset's search row, and writes an INDEXED audit row only when the dataset was not published.
   parameters:
     - name: datasetId
       in: path
@@ -15,10 +15,16 @@ post:
   responses:
     200:
       description: The dataset has been indexed
+    400:
+      description: The request to Elasticsearch failed. With search row writes on, the dataset is already published, and a retry sends it again.
     401:
       description: Unauthorized.
+    403:
+      description: Forbidden; the caller is not an Admin
     404:
       description: Dataset not found
+    409:
+      description: With search row writes on, a concurrent change to the dataset or its DAC; retry the request
     429:
       description: Too Many Requests - rate limit exceeded
       content:
@@ -26,11 +32,11 @@ post:
           schema:
             $ref: '../schemas/ErrorResponse.yaml'
     500:
-      description: Elasticsearch rejected the dataset, or the request failed; the body is Elasticsearch's response when there is one
+      description: Elasticsearch rejected the dataset, or the request failed; the body is Elasticsearch's response when there is one. A failed library write changes nothing; a rejection after it leaves the dataset published, and a retry sends it again.
 delete:
-  summary: Delete dataset index by id
+  summary: Remove a dataset from the library
   operationId: apiDatasetIndexDatasetIdDelete
-  description: Delete a specific dataset index in the system
+  description: Removes the dataset from the library and deletes its index document. With search row writes on, it also deletes the dataset's search row, and writes a DEINDEXED audit row only when the dataset was published.
   parameters:
     - name: datasetId
       in: path
@@ -43,12 +49,20 @@ delete:
     - Dataset
   responses:
     200:
-      description: The dataset index has been deleted
+      description: The dataset is removed from the library and Elasticsearch answered the delete; a document it has not yet refreshed can remain until a later removal
+    400:
+      description: The request to Elasticsearch failed. With search row writes on, the dataset is already removed, and a retry deletes the document again.
     401:
       description: Unauthorized.
+    403:
+      description: Forbidden; the caller is not an Admin
+    409:
+      description: With search row writes on, a concurrent change to the dataset or its DAC; retry the request
     429:
       description: Too Many Requests - rate limit exceeded
       content:
         application/json:
           schema:
             $ref: '../schemas/ErrorResponse.yaml'
+    500:
+      description: The request failed. A failed library write changes nothing.

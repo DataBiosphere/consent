@@ -433,7 +433,7 @@ public class DatasetResource extends Resource {
   @RolesAllowed(ADMIN)
   public Response indexDataset(@Auth DuosUser duosUser, @PathParam("datasetId") Integer datasetId) {
     try {
-      return elasticSearchService.indexDataset(datasetId);
+      return datasetService.publishDataset(datasetId, duosUser.getUser().getUserId());
     } catch (Exception e) {
       return createExceptionResponse(e);
     }
@@ -445,8 +445,7 @@ public class DatasetResource extends Resource {
   public Response deleteDatasetIndex(
       @Auth DuosUser duosUser, @PathParam("datasetId") Integer datasetId) {
     try {
-      User user = duosUser.getUser();
-      return elasticSearchService.deleteIndex(datasetId, user.getUserId());
+      return datasetService.removeDataset(datasetId, duosUser.getUser().getUserId());
     } catch (Exception e) {
       return createExceptionResponse(e);
     }

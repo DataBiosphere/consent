@@ -856,6 +856,54 @@ class DatasetServiceTest extends AbstractTestHelper {
     order.verify(elasticSearchService).deleteIndex(1, mockUser.getUserId());
   }
 
+  @Test
+  void testPublishDatasetChangesTheLibraryBeforeTheIndex() throws Exception {
+    Response response = mock(Response.class);
+    when(elasticSearchService.indexDataset(1)).thenReturn(response);
+
+    assertEquals(response, datasetService.publishDataset(1, mockUser.getUserId()));
+
+    InOrder order = inOrder(datasetServiceDAO, elasticSearchService);
+    order.verify(datasetServiceDAO).publishInLibrary(1, mockUser.getUserId());
+    order.verify(elasticSearchService).indexDataset(1);
+  }
+
+  @Test
+  void testPublishDatasetSendsNothingToTheIndexWhenTheLibraryFails() {
+    Integer userId = mockUser.getUserId();
+    doThrow(new ConsentConflictException("changed"))
+        .when(datasetServiceDAO)
+        .publishInLibrary(1, userId);
+
+    assertThrows(ConsentConflictException.class, () -> datasetService.publishDataset(1, userId));
+
+    verifyNoInteractions(elasticSearchService);
+  }
+
+  @Test
+  void testRemoveDatasetChangesTheLibraryBeforeTheIndex() throws Exception {
+    Response response = mock(Response.class);
+    when(elasticSearchService.deleteIndex(1, mockUser.getUserId())).thenReturn(response);
+
+    assertEquals(response, datasetService.removeDataset(1, mockUser.getUserId()));
+
+    InOrder order = inOrder(datasetServiceDAO, elasticSearchService);
+    order.verify(datasetServiceDAO).removeFromLibrary(1, mockUser.getUserId());
+    order.verify(elasticSearchService).deleteIndex(1, mockUser.getUserId());
+  }
+
+  @Test
+  void testRemoveDatasetKeepsTheIndexDocumentWhenTheLibraryFails() {
+    Integer userId = mockUser.getUserId();
+    doThrow(new ConsentConflictException("changed"))
+        .when(datasetServiceDAO)
+        .removeFromLibrary(1, userId);
+
+    assertThrows(ConsentConflictException.class, () -> datasetService.removeDataset(1, userId));
+
+    verifyNoInteractions(elasticSearchService);
+  }
+
   private static Dataset deletableDataset(int datasetId, boolean deletable) {
     Dataset dataset = new Dataset();
     dataset.setDatasetId(datasetId);
