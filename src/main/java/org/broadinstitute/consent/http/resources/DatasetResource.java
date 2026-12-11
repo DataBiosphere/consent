@@ -637,7 +637,7 @@ public class DatasetResource extends Resource {
 
   @GET
   @Produces("application/json")
-  @RolesAllowed(RESEARCHER)
+  @RolesAllowed({ADMIN, SERVICE_ACCOUNT})
   @Path("/v2/{identifier}/approvedUsers")
   public Response getApprovedUsersV2(
       @Auth DuosUser duosUser, @PathParam("identifier") String datasetIdentifier) {
@@ -647,10 +647,6 @@ public class DatasetResource extends Resource {
               duosUser.getUser(), datasetIdentifier, false);
       if (Objects.isNull(dataset)) {
         return Response.status(Response.Status.NOT_FOUND).build();
-      }
-      if (!datasetService.isAuthorizedToListUsers(
-          dataset.getDatasetId(), duosUser.getUser().getUserId())) {
-        return Response.status(Response.Status.FORBIDDEN).build();
       }
       ApprovedUsersWithNihAccounts approvedUsers =
           tdrService.getApprovedUsersWithNihAccountsForDataset(duosUser, dataset);
