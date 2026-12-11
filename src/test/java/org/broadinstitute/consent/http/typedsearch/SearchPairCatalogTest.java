@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,11 +19,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.service.DashboardSearchService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -87,6 +91,10 @@ class SearchPairCatalogTest {
 
   static Stream<SearchPairs.Pair> typedPairs() throws Exception {
     return pairs().filter(p -> p.node().has("typed"));
+  }
+
+  static Stream<SearchPairs.Pair> dashboardPairs() throws Exception {
+    return pairs().filter(p -> p.node().has("dashboard"));
   }
 
   @Test
@@ -304,7 +312,10 @@ class SearchPairCatalogTest {
     assertEquals(List.of(), shape, pair + ": request");
   }
 
-  /** The typed scope names the ids that the ES body asks for, and only DACs of the user. */
+  /**
+   * The typed scope names the ids that the ES body asks for, only DACs of the user, and for
+   * ownedByMe the id and email of the user.
+   */
   @ParameterizedTest(name = "{0}")
   @MethodSource("typedPairs")
   void typedScopeIsTheTargetOfTheRequest(SearchPairs.Pair pair) {
@@ -330,6 +341,47 @@ class SearchPairCatalogTest {
             .containsAll(strings(scope.get("dacIds")))) {
       errors.add("scope dacIds names a DAC that is not a DAC of the user");
     }
+    JsonNode user = pair.node().path("user");
+    if (scope.has("ownedByMe")
+        && (!SearchPairs.clauseValues(pair.request().path("body"), "createUserId")
+                .equals(Set.of(user.path("userId").asText()))
+            || !SearchPairs.clauseValues(pair.request().path("body"), "study.dataCustodianEmail")
+                .equals(user.has("email") ? Set.of(user.get("email").asText()) : Set.of()))) {
+      errors.add("an ownedByMe request names the id and email of the user");
+    }
+    assertEquals(List.of(), errors, pair.toString());
+  }
+
+  /** Each user id, email, institution, and DAC that the ES body names is one of the user. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("pairs")
+  void requestNamesOnlyTheUser(SearchPairs.Pair pair) {
+    assertNotNull(pair.request(), pair.toString());
+    JsonNode body = pair.request().path("body");
+    JsonNode user = pair.node().path("user");
+    Set<String> userId = user.has("userId") ? Set.of(user.get("userId").asText()) : Set.of();
+    Map<String, Set<String>> own =
+        Map.of(
+            "createUserId",
+            userId,
+            "study.dataSubmitterId",
+            userId,
+            "study.dataCustodianEmail",
+            user.has("email") ? Set.of(user.get("email").asText()) : Set.of(),
+            "submitter.institution.id",
+            user.has("institutionId") ? Set.of(user.get("institutionId").asText()) : Set.of());
+    List<String> errors = new ArrayList<>();
+    own.forEach(
+        (field, values) -> {
+          if (!values.containsAll(SearchPairs.clauseValues(body, field))) {
+            errors.add("the ES body names a " + field + " that is not of the user");
+          }
+        });
+    boolean admin = TypedSearchFixtures.roles(pair.node()).contains(UserRoles.ADMIN.name());
+    if (!admin
+        && !strings(user.path("dacIds")).containsAll(SearchPairs.clauseValues(body, "dacId"))) {
+      errors.add("the ES body names a DAC that is not a DAC of the user");
+    }
     assertEquals(List.of(), errors, pair.toString());
   }
 
@@ -341,5 +393,118 @@ class SearchPairCatalogTest {
     List<String> texts = SearchPairs.searchTexts(pair.request().path("body"));
     assertEquals(
         search.isMissingNode() ? List.of() : List.of(search.asText()), texts, pair.toString());
+  }
+
+  /** The method is the one of the request source, with the role and DACs of the user. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("dashboardPairs")
+  void dashboardPairNamesTheMethodOfItsRequest(SearchPairs.Pair pair) {
+    JsonNode dashboard = pair.node().path("dashboard");
+    String method = dashboard.path("method").asText();
+    List<String> errors = new ArrayList<>();
+    boolean dac = "getDacSearchCounts".equals(method);
+    Set<String> names = dac ? Set.of("method", "isChair", "dacIds") : Set.of("method");
+    fields(dashboard, names, names, "dashboard", errors);
+    if (!dashboardMethods().contains(method)
+        || pair.request() == null
+        || !pair.request().path("source").asText().endsWith("." + method)) {
+      errors.add("method is a DashboardSearchService method that the request source names");
+    }
+    boolean chair = TypedSearchFixtures.roles(pair.node()).contains(UserRoles.CHAIRPERSON.name());
+    if (dac
+        && (!dashboard.path("isChair").isBoolean()
+            || dashboard.path("isChair").asBoolean() != chair
+            || !strings(dashboard.path("dacIds"))
+                .equals(strings(pair.node().path("user").path("dacIds"))))) {
+      errors.add("isChair and dacIds are the role and DACs of the user");
+    }
+    assertEquals(List.of(), errors, pair.toString());
+  }
+
+  private static Set<String> dashboardMethods() {
+    return Arrays.stream(DashboardSearchService.class.getDeclaredMethods())
+        .filter(m -> Modifier.isAbstract(m.getModifiers()))
+        .map(Method::getName)
+        .collect(Collectors.toCollection(TreeSet::new));
+  }
+
+  @Test
+  void catalogCoversEveryCallerAndDashboardMethod() throws Exception {
+    assertEquals(
+        new TreeSet<>(CALLERS),
+        pairs()
+            .map(p -> p.node().path("caller").asText())
+            .collect(Collectors.toCollection(TreeSet::new)));
+    assertEquals(
+        dashboardMethods(),
+        dashboardPairs()
+            .map(p -> p.node().path("dashboard").path("method").asText())
+            .collect(Collectors.toCollection(TreeSet::new)));
+  }
+
+  /**
+   * Each key of the registry is in a typed request: each scope, projection, filter, facet and sort
+   * of each view and asset type, and the library Studies tab without a sort.
+   */
+  @Test
+  void typedRequestsCoverEveryKeyOfTheRegistry() throws Exception {
+    Map<String, JsonNode> registry = TypedSearchFixtures.registry();
+    Set<String> expected = new TreeSet<>();
+    for (JsonNode view : registry.values()) {
+      String name = view.path("view").asText();
+      view.path("scopes").fieldNames().forEachRemaining(k -> expected.add(name + " scope " + k));
+      view.path("scopeProjections")
+          .forEach(
+              r ->
+                  r.path("permitted")
+                      .forEach(k -> expected.add(name + " projection " + k.asText())));
+      view.path("facets").forEach(k -> expected.add(name + " facet " + k.asText()));
+      view.path("sorts").forEach(k -> expected.add(name + " sort " + k.asText()));
+      view.path("filters").fieldNames().forEachRemaining(k -> expected.add(name + " filter " + k));
+      for (Map.Entry<String, JsonNode> type : view.path("assetTypes").properties()) {
+        String prefix = name + " " + type.getKey();
+        expected.add(prefix);
+        type.getValue().path("facets").forEach(k -> expected.add(prefix + " facet " + k.asText()));
+        type.getValue().path("sorts").forEach(k -> expected.add(prefix + " sort " + k.asText()));
+        type.getValue()
+            .path("filters")
+            .fieldNames()
+            .forEachRemaining(k -> expected.add(prefix + " filter " + k));
+      }
+    }
+    expected.add("studies library sort none");
+
+    Set<String> used = new TreeSet<>();
+    for (SearchPairs.Pair pair : typedPairs().toList()) {
+      JsonNode typed = pair.typed();
+      String name = typed.path("view").asText();
+      String prefix = typed.has("assetType") ? name + " " + typed.get("assetType").asText() : name;
+      used.add(prefix);
+      JsonNode view = registry.get(name);
+      if (view == null || typed.path("scope").isEmpty()) {
+        continue;
+      }
+      String scope = typed.path("scope").fieldNames().next();
+      used.add(name + " scope " + scope);
+      if (view.has("scopeProjections")) {
+        used.add(
+            name
+                + " projection "
+                + TypedSearchFixtures.projection(
+                    typed,
+                    view,
+                    scope,
+                    TypedSearchFixtures.roles(pair.node()),
+                    TypedSearchFixtures.chairDacIds(pair.node())));
+      }
+      typed.path("facets").forEach(f -> used.add(prefix + " facet " + f.path("key").asText()));
+      typed.path("filters").forEach(f -> used.add(prefix + " filter " + f.path("key").asText()));
+      used.add(
+          typed.has("sort")
+              ? prefix + " sort " + typed.path("sort").path("key").asText()
+              : prefix + " " + scope + " sort none");
+    }
+    expected.removeAll(used);
+    assertEquals(Set.of(), expected, "registry keys that no pair covers");
   }
 }

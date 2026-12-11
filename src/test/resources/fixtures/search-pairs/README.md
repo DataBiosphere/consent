@@ -5,8 +5,10 @@ matches one raw ES request that a caller of design section 3.3 sends today with 
 request, or, for a dashboard, with the `DashboardSearchService` method that answers it. The replay
 sends both sides, as the user of the pair, and records the differences in ids and counts.
 
-`SearchPairCatalogTest` checks the format, and that each typed request is valid for its user
-(`TypedSearchRequestCheck`).
+`SearchPairCatalogTest` checks the format, that each typed request is valid for its user
+(`TypedSearchRequestCheck`), and that the pairs cover each caller, each dashboard method, and each
+scope, projection, filter, facet, and sort of the typed search registry
+(`fixtures/typed-search/registry/`).
 
 ## Format
 

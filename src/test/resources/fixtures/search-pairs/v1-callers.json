@@ -57,6 +57,14 @@
       "compare": ["ids"]
     },
     {
+      "id": "manage-dac-admin",
+      "caller": "Manage DAC and DAC Profile",
+      "user": {"roles": ["ADMIN"]},
+      "es": "v1-manage-dac-3",
+      "typed": {"view": "datasets", "scope": {"dacIds": [3]}, "projection": "dataUse", "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids"]
+    },
+    {
       "id": "dataset-page-identifier",
       "caller": "Dataset page",
       "user": {"roles": ["RESEARCHER"]},
@@ -91,6 +99,15 @@
       "typed": {"view": "datasets", "scope": {"datasetIds": [101, 105]}, "projection": "dataUse", "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids"],
       "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided"}]
+    },
+    {
+      "id": "dar-review-member",
+      "caller": "DAR review and DUC addendum",
+      "user": {"roles": ["MEMBER"], "userId": 41, "dacIds": [8]},
+      "es": "v1-dar-review",
+      "typed": {"view": "datasets", "scope": {"datasetIds": [101, 105]}, "projection": "dataUse", "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies, such as a DAC of the user; ES returns its row", "status": "decided"}]
     },
     {
       "id": "dar-review-chair",
