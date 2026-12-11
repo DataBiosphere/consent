@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -26,6 +27,24 @@ import org.junit.jupiter.api.Test;
 class ElasticSearchDeleteByIdTest extends ElasticSearchContainerTests {
 
   private static final String INDEX = "delete-by-id";
+  private static final String CLOSED = "delete-by-id-closed";
+
+  /** The service with search row writes on, against {@code index}. */
+  private static ElasticSearchService service(String index, DatasetDAO datasetDAO) {
+    Jdbi jdbi = mock(Jdbi.class);
+    when(jdbi.onDemand(DatasetDAO.class)).thenReturn(datasetDAO);
+    when(jdbi.onDemand(StudyDAO.class)).thenReturn(mock(StudyDAO.class));
+    ElasticSearchConfiguration config = mock(ElasticSearchConfiguration.class);
+    when(config.getDatasetIndexName()).thenReturn(index);
+    return new ElasticSearchService(
+        jdbi,
+        mock(DatasetServiceDAO.class),
+        restClient(),
+        config,
+        mock(OntologyService.class),
+        new AssetDataUse(null),
+        true);
+  }
 
   @Test
   void aRemovalDeletesADocumentElasticsearchHasNotRefreshed() throws Exception {
@@ -39,23 +58,10 @@ class ElasticSearchDeleteByIdTest extends ElasticSearchContainerTests {
     restClient().performRequest(put);
     assertEquals(0, hits(), "a search must not see the document before a refresh");
 
-    Jdbi jdbi = mock(Jdbi.class);
     DatasetDAO datasetDAO = mock(DatasetDAO.class);
-    when(jdbi.onDemand(DatasetDAO.class)).thenReturn(datasetDAO);
-    when(jdbi.onDemand(StudyDAO.class)).thenReturn(mock(StudyDAO.class));
     Instant boundary = Instant.parse("2026-12-11T12:00:00Z");
     when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
-    ElasticSearchConfiguration config = mock(ElasticSearchConfiguration.class);
-    when(config.getDatasetIndexName()).thenReturn(INDEX);
-    ElasticSearchService service =
-        new ElasticSearchService(
-            jdbi,
-            mock(DatasetServiceDAO.class),
-            restClient(),
-            config,
-            mock(OntologyService.class),
-            new AssetDataUse(null),
-            true);
+    ElasticSearchService service = service(INDEX, datasetDAO);
 
     try (var response = service.deleteIndex(7, 1)) {
       assertEquals(200, response.getStatus());
@@ -72,6 +78,17 @@ class ElasticSearchDeleteByIdTest extends ElasticSearchContainerTests {
       assertEquals(200, again.getStatus(), "a second removal finds no document");
     }
     verify(datasetDAO, times(2)).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void aRemovalAnswersAnErrorStatusWithElasticsearchsBody() throws Exception {
+    recreateIndex(CLOSED, "{\"settings\":{\"number_of_shards\":1,\"number_of_replicas\":0}}");
+    statusOf(new Request("POST", "/%s/_close".formatted(CLOSED)));
+
+    try (var response = service(CLOSED, mock(DatasetDAO.class)).deleteIndex(7, 1)) {
+      assertEquals(500, response.getStatus());
+      assertTrue(String.valueOf(response.getEntity()).contains("index_closed_exception"));
+    }
   }
 
   private static int hits() throws Exception {

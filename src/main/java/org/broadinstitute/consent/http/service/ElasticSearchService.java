@@ -44,6 +44,7 @@ import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.elasticsearch.client.Request;
+import org.elasticsearch.client.ResponseException;
 import org.elasticsearch.client.RestClient;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.JdbiException;
@@ -277,7 +278,12 @@ public class ElasticSearchService implements ConsentLogger {
             "/%s/%s/%d".formatted(esConfig.getDatasetIndexName(), type, datasetId));
     deleteRequest.addParameter(RestClient.IGNORE_RESPONSE_CODES_PARAM, "404");
     Optional<Instant> intentClearedAt = databaseTime();
-    var esResponse = esClient.performRequest(deleteRequest);
+    org.elasticsearch.client.Response esResponse;
+    try {
+      esResponse = esClient.performRequest(deleteRequest);
+    } catch (ResponseException e) {
+      esResponse = e.getResponse();
+    }
     String body =
         esResponse.getEntity() == null
             ? ""

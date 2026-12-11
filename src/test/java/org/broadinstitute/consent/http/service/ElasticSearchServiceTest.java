@@ -93,6 +93,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.broadinstitute.consent.http.util.gson.JerseyGsonProvider;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.Response;
+import org.elasticsearch.client.ResponseException;
 import org.elasticsearch.client.RestClient;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.transaction.TransactionException;
@@ -1547,6 +1548,32 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
       assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
     }
     verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesAnswersAnErrorStatusWithItsBody() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    String body = "{\"error\":{\"type\":\"index_closed_exception\"},\"status\":400}";
+    Response response = mock(Response.class);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+    ResponseException rejected = mock(ResponseException.class);
+    when(rejected.getResponse()).thenReturn(response);
+    when(esClient.performRequest(any())).thenThrow(rejected);
+
+    try (var answer = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, answer.getStatus());
+      assertEquals(body, answer.getEntity());
+    }
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesThrowsWhenElasticsearchDoesNotAnswer() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    when(esClient.performRequest(any())).thenThrow(new IOException("timed out"));
+    ElasticSearchService writesOn = serviceWithRowWrites();
+
+    assertThrows(IOException.class, () -> writesOn.deleteIndex(7, 1));
   }
 
   @Test
