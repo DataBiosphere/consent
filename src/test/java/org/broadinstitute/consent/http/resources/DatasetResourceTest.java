@@ -66,7 +66,10 @@ import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGro
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup.DataLocation;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.DatasetRegistrationSchemaV1;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.builder.DatasetRegistrationSchemaV1Builder;
+import org.broadinstitute.consent.http.models.tdr.ApprovedUserWithNihAccounts;
 import org.broadinstitute.consent.http.models.tdr.ApprovedUsers;
+import org.broadinstitute.consent.http.models.tdr.ApprovedUsersWithNihAccounts;
+import org.broadinstitute.consent.http.models.tdr.DarNihAccount;
 import org.broadinstitute.consent.http.service.DatasetRegistrationService;
 import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.ElasticSearchService;
@@ -1341,6 +1344,79 @@ class DatasetResourceTest extends AbstractTestHelper {
         .when(datasetService)
         .findMinimalDatasetByIdentifier(duosUser.getUser(), "ABC", false);
     Response response = resource.getApprovedUsers(duosUser, "ABC");
+    assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+  }
+
+  @Test
+  void testGetApprovedUsersV2() {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    ApprovedUsersWithNihAccounts approvedUsers =
+        new ApprovedUsersWithNihAccounts(
+            List.of(
+                new ApprovedUserWithNihAccounts(
+                    "user1@example.com",
+                    "NIHUSER",
+                    "2027-01-15T10:00:00Z",
+                    List.of(new DarNihAccount("DAR-1", "NIHUSER"))),
+                new ApprovedUserWithNihAccounts(
+                    "user2@example.com", null, null, List.of(new DarNihAccount("DAR-2", null)))));
+    when(datasetService.findMinimalDatasetByIdentifier(duosUser.getUser(), "ABC", false))
+        .thenReturn(dataset);
+    when(datasetService.isAuthorizedToListUsers(any(), any())).thenReturn(true);
+    when(tdrService.getApprovedUsersWithNihAccountsForDataset(duosUser, dataset))
+        .thenReturn(approvedUsers);
+
+    Response response = resource.getApprovedUsersV2(duosUser, "ABC");
+
+    assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    String body = (String) response.getEntity();
+    assertEquals(
+        approvedUsers, GsonUtil.getInstance().fromJson(body, ApprovedUsersWithNihAccounts.class));
+    // A field without a value is in the response as null. It is not left out.
+    JsonObject second =
+        GsonUtil.getInstance()
+            .fromJson(body, JsonObject.class)
+            .getAsJsonArray("approvedUsers")
+            .get(1)
+            .getAsJsonObject();
+    assertTrue(second.get("nihUsername").isJsonNull());
+    assertTrue(second.get("nihLinkExpiration").isJsonNull());
+    assertTrue(
+        second
+            .getAsJsonArray("darNihAccounts")
+            .get(0)
+            .getAsJsonObject()
+            .get("nihUsername")
+            .isJsonNull());
+  }
+
+  @Test
+  void testGetApprovedUsersV2DatasetNotFound() {
+    when(datasetService.findMinimalDatasetByIdentifier(duosUser.getUser(), "ABC", false))
+        .thenReturn(null);
+    Response response = resource.getApprovedUsersV2(duosUser, "ABC");
+    assertEquals(HttpStatusCodes.STATUS_CODE_NOT_FOUND, response.getStatus());
+  }
+
+  @Test
+  void testGetApprovedUsersV2NotAuthorizedReader() {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    when(datasetService.findMinimalDatasetByIdentifier(duosUser.getUser(), "ABC", false))
+        .thenReturn(dataset);
+    when(datasetService.isAuthorizedToListUsers(any(), any())).thenReturn(false);
+    Response response = resource.getApprovedUsersV2(duosUser, "ABC");
+    assertEquals(HttpStatusCodes.STATUS_CODE_FORBIDDEN, response.getStatus());
+    verify(tdrService, never()).getApprovedUsersWithNihAccountsForDataset(any(), any());
+  }
+
+  @Test
+  void testGetApprovedUsersV2DatasetThrows() {
+    doThrow(new RuntimeException("Some exception"))
+        .when(datasetService)
+        .findMinimalDatasetByIdentifier(duosUser.getUser(), "ABC", false);
+    Response response = resource.getApprovedUsersV2(duosUser, "ABC");
     assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
   }
 

@@ -693,6 +693,8 @@ paths:
     $ref: './paths/datasetAuthorizedReadersAddDelete.yaml'
   /api/dataset/{identifier}/approvedUsers:
     $ref: './paths/datasetAuthorizedUsers.yaml'
+  /api/dataset/v2/{identifier}/approvedUsers:
+    $ref: './paths/datasetAuthorizedUsersV2.yaml'
   /api/dataset/cleanupEmptyCertificationAndAlternativeSharingFiles:
     $ref: './paths/cleanupEmptyCertificationAndAlternativeSharingFiles.yaml'
   /api/document/{entity}/{entityId}:
@@ -717,8 +719,6 @@ paths:
     $ref: './paths/supportRequestSignedIn.yaml'
   /api/tdr/{identifier}/approved/users:
     $ref: './paths/tdrDatasetApprovedUsers.yaml'
-  /api/tdr/v2/{identifier}/approved/users:
-    $ref: './paths/tdrDatasetApprovedUsersV2.yaml'
   /api/tdr/{identifier}:
     $ref: './paths/tdrDataset.yaml'
   /api/emailNotifier/reminderMessage/{voteId}:
