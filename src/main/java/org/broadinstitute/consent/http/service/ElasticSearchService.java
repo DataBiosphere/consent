@@ -247,6 +247,9 @@ public class ElasticSearchService implements ConsentLogger {
    * With search row writes on, it clears no {@code indexed_date}: run the library removal first.
    */
   public Response deleteIndex(Integer datasetId, Integer userId) throws IOException {
+    if (searchRowWrites) {
+      return deleteDocument(datasetId);
+    }
     Request deleteRequest =
         new Request(HttpMethod.POST, "/" + esConfig.getDatasetIndexName() + "/_delete_by_query");
     deleteRequest.addParameter("conflicts", "proceed");
@@ -263,6 +266,35 @@ public class ElasticSearchService implements ConsentLogger {
       logWarn("Elasticsearch did not confirm deleting dataset %d".formatted(datasetId));
     }
     return response;
+  }
+
+  /** Unlike a delete by query, a delete by id also finds a document not yet refreshed. */
+  private Response deleteDocument(Integer datasetId) throws IOException {
+    String type = "_type".equals(getIndexKey()) ? "dataset" : "_doc";
+    Request deleteRequest =
+        new Request(
+            HttpMethod.DELETE,
+            "/%s/%s/%d".formatted(esConfig.getDatasetIndexName(), type, datasetId));
+    deleteRequest.addParameter(RestClient.IGNORE_RESPONSE_CODES_PARAM, "404");
+    Optional<Instant> intentClearedAt = databaseTime();
+    var esResponse = esClient.performRequest(deleteRequest);
+    String body =
+        esResponse.getEntity() == null
+            ? ""
+            : EntityUtils.toString(esResponse.getEntity(), StandardCharsets.UTF_8);
+    Response response = Response.ok(body, MediaType.APPLICATION_JSON).build();
+    if (documentGone(bulkBody(response))) {
+      intentClearedAt.ifPresent(at -> clearIndexConfirmed(datasetId, at));
+      return response;
+    }
+    logWarn("Elasticsearch did not confirm deleting dataset %d".formatted(datasetId));
+    return Response.status(Status.INTERNAL_SERVER_ERROR).entity(body).build();
+  }
+
+  private static boolean documentGone(JsonObject body) {
+    return body.get("result") instanceof JsonPrimitive result
+        && result.isString()
+        && (result.getAsString().equals("deleted") || result.getAsString().equals("not_found"));
   }
 
   /**

@@ -1442,6 +1442,13 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     return writesOn;
   }
 
+  /** A delete answer; with {@code ignore=404} the client returns it whatever its status. */
+  private void mockDeleteResponse(String body) throws IOException {
+    Response response = mock(Response.class);
+    when(esClient.performRequest(any())).thenReturn(response);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+  }
+
   /** Dataset 1, found by the lookup and not published. */
   private void unpublishedDataset() {
     Dataset dataset = new Dataset();
@@ -1504,6 +1511,55 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
         new ElasticSearchService.Reindex(Set.of(), Set.of()),
         serviceWithRowWrites().indexStudy(5, Set.of(1)));
     verifyNoInteractions(esClient);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"deleted", "not_found"})
+  void aRemovalWithRowWritesDeletesTheDocumentById(String result) throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    Instant boundary = Instant.parse("2026-12-11T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"%s\"}".formatted(result));
+
+    try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+    verify(esClient).performRequest(request.capture());
+    assertEquals("DELETE", request.getValue().getMethod());
+    assertEquals("/dataset/_doc/7", request.getValue().getEndpoint());
+    assertEquals("404", request.getValue().getParameters().get("ignore"));
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+    verifyNoInteractions(datasetServiceDAO);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"result\":\"noop\"}",
+        "{\"error\":{\"type\":\"index_not_found_exception\"}}",
+        "not json"
+      })
+  void aRemovalWithRowWritesReportsAnUnconfirmedDelete(String body) throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockDeleteResponse(body);
+
+    try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+    }
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesUsesTheDocumentTypeOfAnOldCluster() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockDeleteResponse("{\"result\":\"deleted\"}");
+    ElasticSearchService writesOn = serviceWithRowWrites();
+    writesOn.setIndexKey("_type");
+
+    try (var _ = writesOn.deleteIndex(7, 1)) {
+      verify(esClient).performRequest(request.capture());
+    }
+    assertEquals("/dataset/dataset/7", request.getValue().getEndpoint());
   }
 
   @Test
