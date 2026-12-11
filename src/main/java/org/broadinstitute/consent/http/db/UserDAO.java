@@ -558,7 +558,11 @@ public interface UserDAO extends Transactional<UserDAO> {
 
   /**
    * The NIH account and link expiration of each user with one of the given ids or one of the given
-   * emails. One statement reads both values, so an expiration always belongs to its account.
+   * emails. One statement reads both values, so they are from the same moment.
+   *
+   * <p>The expiration belongs to the account only if the NIH sync wrote both. A direct edit of the
+   * account ({@code UserService.updateUserFieldsById}) keeps the expiration of the previous
+   * account. DT-4586 covers that.
    *
    * @param userIds User ids
    * @param emails Lower-case emails, matched exactly without regard to case
