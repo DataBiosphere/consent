@@ -93,6 +93,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.broadinstitute.consent.http.util.gson.JerseyGsonProvider;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.Response;
+import org.elasticsearch.client.ResponseException;
 import org.elasticsearch.client.RestClient;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.transaction.TransactionException;
@@ -1426,6 +1427,163 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
           new String(
               capturedRequest.getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8));
     }
+  }
+
+  private ElasticSearchService serviceWithRowWrites() {
+    ElasticSearchService writesOn =
+        new ElasticSearchService(
+            jdbi,
+            datasetServiceDAO,
+            esClient,
+            esConfig,
+            ontologyService,
+            new AssetDataUse(translationUtil),
+            true);
+    writesOn.setIndexKey("_index");
+    return writesOn;
+  }
+
+  /** A delete answer; with {@code ignore=404} the client returns it whatever its status. */
+  private void mockDeleteResponse(String body) throws IOException {
+    Response response = mock(Response.class);
+    when(esClient.performRequest(any())).thenReturn(response);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+  }
+
+  /** Dataset 1, found by the lookup and not published. */
+  private void unpublishedDataset() {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    when(datasetDAO.findDatasetsByIdList(List.of(1))).thenReturn(List.of(dataset));
+  }
+
+  @Test
+  void aSendWithRowWritesLeavesTheIndexedDateAlone() throws IOException {
+    indexedDataset();
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\",\"status\":200}}]}");
+
+    try (var response = serviceWithRowWrites().indexDataset(1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
+    verify(datasetDAO).confirmDatasetsIndexed(Set.of(1));
+  }
+
+  @Test
+  void aSendWithRowWritesSkipsADatasetThatIsNotPublished() throws IOException {
+    unpublishedDataset();
+
+    try (var response = serviceWithRowWrites().indexDataset(1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+      assertEquals(Optional.of(Set.of()), ElasticSearchService.rejectedIds(response));
+    }
+    verifyNoInteractions(esClient);
+    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
+  }
+
+  @Test
+  void aSendWithRowWritesSendsOnlyThePublishedDatasets() throws IOException {
+    Dataset unpublished = createDatasetRecord().dataset;
+    unpublished.setDatasetId(2);
+    unpublished.setIndexedDate(null);
+    indexedDatasetFoundWith(unpublished);
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\",\"status\":200}}]}");
+
+    try (var _ = serviceWithRowWrites().indexDatasets(List.of(1, 2))) {
+      verify(esClient).performRequest(request.capture());
+    }
+    String bulk =
+        new String(
+            request.getValue().getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+    assertTrue(bulk.contains("\"_id\": \"1\""));
+    assertFalse(bulk.contains("\"_id\": \"2\""));
+  }
+
+  @Test
+  void aStudyReindexWithRowWritesSkipsANewDatasetThatIsNotPublished() {
+    unpublishedDataset();
+    when(studyDAO.findDatasetIdsByStudyId(5)).thenReturn(List.of(1));
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(), Set.of()),
+        serviceWithRowWrites().indexStudy(5, Set.of(1)));
+    verifyNoInteractions(esClient);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"deleted", "not_found"})
+  void aRemovalWithRowWritesDeletesTheDocumentById(String result) throws IOException {
+    Instant boundary = Instant.parse("2026-12-11T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"%s\"}".formatted(result));
+
+    try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+    verify(esClient).performRequest(request.capture());
+    assertEquals("DELETE", request.getValue().getMethod());
+    assertEquals("/dataset/_doc/7", request.getValue().getEndpoint());
+    assertEquals("404", request.getValue().getParameters().get("ignore"));
+    assertEquals("true", request.getValue().getParameters().get("refresh"));
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+    verifyNoInteractions(datasetServiceDAO);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"result\":\"noop\"}",
+        "{\"error\":{\"type\":\"index_not_found_exception\"}}",
+        "not json"
+      })
+  void aRemovalWithRowWritesReportsAnUnconfirmedDelete(String body) throws IOException {
+    mockDeleteResponse(body);
+
+    try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+    }
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesAnswersAnErrorStatusWithItsBody() throws IOException {
+    String body = "{\"error\":{\"type\":\"index_closed_exception\"},\"status\":400}";
+    Response response = mock(Response.class);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+    ResponseException rejected = mock(ResponseException.class);
+    when(rejected.getResponse()).thenReturn(response);
+    when(esClient.performRequest(any())).thenThrow(rejected);
+
+    try (var answer = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, answer.getStatus());
+      assertEquals(body, answer.getEntity());
+    }
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesThrowsWhenElasticsearchDoesNotAnswer() throws IOException {
+    when(esClient.performRequest(any())).thenThrow(new IOException("timed out"));
+    ElasticSearchService writesOn = serviceWithRowWrites();
+
+    assertThrows(IOException.class, () -> writesOn.deleteIndex(7, 1));
+  }
+
+  @Test
+  void aRemovalWithRowWritesUsesTheDocumentTypeOfAnOldCluster() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset-v6");
+    mockDeleteResponse("{\"result\":\"deleted\"}");
+    ElasticSearchService writesOn = serviceWithRowWrites();
+    writesOn.setIndexKey("_type");
+
+    try (var _ = writesOn.deleteIndex(7, 1)) {
+      verify(esClient).performRequest(request.capture());
+    }
+    assertEquals("/dataset-v6/dataset/7", request.getValue().getEndpoint());
   }
 
   @Test

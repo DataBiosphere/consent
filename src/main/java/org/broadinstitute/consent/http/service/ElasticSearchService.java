@@ -6,8 +6,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-import com.google.inject.Inject;
 import jakarta.ws.rs.HttpMethod;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -44,6 +44,7 @@ import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.elasticsearch.client.Request;
+import org.elasticsearch.client.ResponseException;
 import org.elasticsearch.client.RestClient;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.JdbiException;
@@ -57,9 +58,11 @@ public class ElasticSearchService implements ConsentLogger {
   private final DatasetServiceDAO datasetServiceDAO;
   private final StudyDAO studyDAO;
 
+  /** With search row writes on, PostgreSQL owns {@code indexed_date}, not the index writes. */
+  private final boolean searchRowWrites;
+
   private String indexKey;
 
-  @Inject
   public ElasticSearchService(
       Jdbi jdbi,
       DatasetServiceDAO datasetServiceDAO,
@@ -67,6 +70,18 @@ public class ElasticSearchService implements ConsentLogger {
       ElasticSearchConfiguration esConfig,
       OntologyService ontologyService,
       AssetDataUse assetDataUse) {
+    this(jdbi, datasetServiceDAO, esClient, esConfig, ontologyService, assetDataUse, false);
+  }
+
+  public ElasticSearchService(
+      Jdbi jdbi,
+      DatasetServiceDAO datasetServiceDAO,
+      RestClient esClient,
+      ElasticSearchConfiguration esConfig,
+      OntologyService ontologyService,
+      AssetDataUse assetDataUse,
+      boolean searchRowWrites) {
+    this.searchRowWrites = searchRowWrites;
     this.esClient = esClient;
     this.esConfig = esConfig;
     this.datasetDAO = jdbi.onDemand(DatasetDAO.class);
@@ -84,6 +99,9 @@ public class ElasticSearchService implements ConsentLogger {
       """
       { "index": {"%s": "dataset", "_id": "%d"} }
       """;
+
+  /** A bulk response for a send that had no published dataset to send. */
+  private static final String NOTHING_SENT = "{\"errors\":false,\"items\":[]}";
 
   private static final String DELETE_QUERY =
       """
@@ -150,8 +168,10 @@ public class ElasticSearchService implements ConsentLogger {
         new NStringEntity(String.join("", bulkApiCall) + "\n", ContentType.APPLICATION_JSON));
     Set<Integer> sent =
         datasets.stream().map(DatasetTerm::getDatasetId).collect(Collectors.toSet());
-    // Stamped even if the request fails, so later syncs keep retrying the dataset.
-    updateDatasetIndexDateForDatasets(sent);
+    if (!searchRowWrites) {
+      // Stamped even if the request fails, so later syncs keep retrying the dataset.
+      updateDatasetIndexDateForDatasets(sent);
+    }
     Response response = performRequest(bulkRequest);
     // A bulk request answers 200 even when Elasticsearch rejected some of its documents.
     JsonObject body = bulkBody(response);
@@ -228,6 +248,9 @@ public class ElasticSearchService implements ConsentLogger {
    * With search row writes on, it clears no {@code indexed_date}: run the library removal first.
    */
   public Response deleteIndex(Integer datasetId, Integer userId) throws IOException {
+    if (searchRowWrites) {
+      return deleteDocument(datasetId);
+    }
     Request deleteRequest =
         new Request(HttpMethod.POST, "/" + esConfig.getDatasetIndexName() + "/_delete_by_query");
     deleteRequest.addParameter("conflicts", "proceed");
@@ -244,6 +267,42 @@ public class ElasticSearchService implements ConsentLogger {
       logWarn("Elasticsearch did not confirm deleting dataset %d".formatted(datasetId));
     }
     return response;
+  }
+
+  /** Unlike a delete by query, a delete by id also finds a document not yet refreshed. */
+  private Response deleteDocument(Integer datasetId) throws IOException {
+    // BULK_HEADER names "dataset" as the index, or as the type on an old cluster.
+    String path =
+        "_type".equals(getIndexKey())
+            ? "/%s/dataset/%d".formatted(esConfig.getDatasetIndexName(), datasetId)
+            : "/dataset/_doc/%d".formatted(datasetId);
+    Request deleteRequest = new Request(HttpMethod.DELETE, path);
+    deleteRequest.addParameter(RestClient.IGNORE_RESPONSE_CODES_PARAM, "404");
+    deleteRequest.addParameter("refresh", "true");
+    Optional<Instant> intentClearedAt = databaseTime();
+    org.elasticsearch.client.Response esResponse;
+    try {
+      esResponse = esClient.performRequest(deleteRequest);
+    } catch (ResponseException e) {
+      esResponse = e.getResponse();
+    }
+    String body =
+        esResponse.getEntity() == null
+            ? ""
+            : EntityUtils.toString(esResponse.getEntity(), StandardCharsets.UTF_8);
+    Response response = Response.ok(body, MediaType.APPLICATION_JSON).build();
+    if (documentGone(bulkBody(response))) {
+      intentClearedAt.ifPresent(at -> clearIndexConfirmed(datasetId, at));
+      return response;
+    }
+    logWarn("Elasticsearch did not confirm deleting dataset %d".formatted(datasetId));
+    return Response.status(Status.INTERNAL_SERVER_ERROR).entity(body).build();
+  }
+
+  private static boolean documentGone(JsonObject body) {
+    return body.get("result") instanceof JsonPrimitive result
+        && result.isString()
+        && (result.getAsString().equals("deleted") || result.getAsString().equals("not_found"));
   }
 
   /**
@@ -462,7 +521,9 @@ public class ElasticSearchService implements ConsentLogger {
     return indexStudy(studyId, Set.of());
   }
 
-  /** Reindexes the study's datasets in the index, and adds {@code newDatasetIds} to it. */
+  /**
+   * Reindexes the study's indexed datasets; adds {@code newDatasetIds} while row writes are off.
+   */
   public Reindex indexStudy(Integer studyId, Collection<Integer> newDatasetIds) {
     return reindex(studyDAO.findDatasetIdsByStudyId(studyId), Set.copyOf(newDatasetIds));
   }
@@ -470,7 +531,8 @@ public class ElasticSearchService implements ConsentLogger {
   /**
    * Synchronize the dataset in the ES index. This will only index the dataset if it has been
    * previously indexed, UNLESS the force argument is true which means it will index the dataset and
-   * update the dataset's last indexed date value.
+   * update the dataset's last indexed date value. With search row writes on, force has no effect:
+   * only a published dataset is sent, and its indexed date is left alone.
    *
    * @param dataset The Dataset
    * @param force Boolean to force the index update regardless of dataset's indexed date status.
@@ -523,7 +585,10 @@ public class ElasticSearchService implements ConsentLogger {
     try {
       List<Dataset> datasets =
           datasetDAO.findDatasetsByIdList(List.copyOf(datasetIds)).stream()
-              .filter(d -> isIndexed(d) || newDatasetIds.contains(d.getDatasetId()))
+              .filter(
+                  d ->
+                      isIndexed(d)
+                          || (!searchRowWrites && newDatasetIds.contains(d.getDatasetId())))
               .toList();
       sent = datasets.stream().map(Dataset::getDatasetId).collect(Collectors.toUnmodifiableSet());
       if (sent.isEmpty()) {
@@ -578,6 +643,14 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   public Response indexDatasetList(List<Dataset> datasets) throws IOException {
+    if (searchRowWrites) {
+      List<Dataset> found = datasets.stream().filter(Objects::nonNull).toList();
+      datasets = found.stream().filter(ElasticSearchService::isIndexed).toList();
+      // A dataset that is not published is not an error: a refresh has nothing to send for it.
+      if (datasets.isEmpty() && !found.isEmpty()) {
+        return Response.ok(NOTHING_SENT, MediaType.APPLICATION_JSON).build();
+      }
+    }
     // Resolved once for the whole batch rather than per dataset
     Map<Integer, Set<DACAutomationRuleType>> enabledRulesByDacId =
         documentBuilder.resolveEnabledRulesByDacId().orElse(null);

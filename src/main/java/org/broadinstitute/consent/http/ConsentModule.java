@@ -468,7 +468,8 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
         esClient,
         elasticSearchConfiguration,
         ontologyService,
-        assetDataUse);
+        assetDataUse,
+        config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides
