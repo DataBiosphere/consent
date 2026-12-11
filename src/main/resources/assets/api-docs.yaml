@@ -681,6 +681,8 @@ paths:
     $ref: './paths/datasetIndex.yaml'
   /api/dataset/index/publication-check:
     $ref: './paths/datasetIndexPublicationCheck.yaml'
+  /api/dataset/index/search-rows/check:
+    $ref: './paths/datasetIndexSearchRowsCheck.yaml'
   /api/dataset/index/{datasetId}:
     $ref: './paths/datasetIndexById.yaml'
   /api/dataset/search/index:

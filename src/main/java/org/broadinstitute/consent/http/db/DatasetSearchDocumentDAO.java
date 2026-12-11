@@ -143,4 +143,27 @@ public interface DatasetSearchDocumentDAO {
   @SqlUpdate(
       "DELETE FROM dataset_search_document WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))")
   void deleteRows(@Bind("datasetIds") List<Integer> datasetIds);
+
+  /** The published datasets without a search row, in id order. */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      LEFT JOIN dataset_search_document r ON r.dataset_id = d.dataset_id
+      WHERE d.indexed_date IS NOT NULL
+        AND r.dataset_id IS NULL
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findPublishedWithoutRow();
+
+  /** The search rows of datasets that are not published, in id order. */
+  @SqlQuery(
+      """
+      SELECT r.dataset_id
+      FROM dataset_search_document r
+      JOIN dataset d ON d.dataset_id = r.dataset_id
+      WHERE d.indexed_date IS NULL
+      ORDER BY r.dataset_id
+      """)
+  List<Integer> findRowsWithoutPublication();
 }
