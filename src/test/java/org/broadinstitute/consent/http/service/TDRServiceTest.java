@@ -262,7 +262,7 @@ class TDRServiceTest extends AbstractTestHelper {
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar));
     when(userDAO.findUsers(List.of(1))).thenReturn(List.of(user));
     when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card(user.getEmail())));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of()))
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user1@example.com")))
         .thenReturn(List.of(link(user, expires)));
 
     ApprovedUserWithNihAccounts approved =
@@ -282,7 +282,7 @@ class TDRServiceTest extends AbstractTestHelper {
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar));
     when(userDAO.findUsers(List.of(1))).thenReturn(List.of(user));
     when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card(user.getEmail())));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of()))
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user1@example.com")))
         .thenReturn(List.of(link(user, Instant.parse("2027-01-15T10:00:00Z"))));
 
     ApprovedUserWithNihAccounts approved =
@@ -304,7 +304,7 @@ class TDRServiceTest extends AbstractTestHelper {
     when(userDAO.findUsers(List.of(1))).thenReturn(List.of(staleUser));
     when(libraryCardDAO.findByUserEmails(anyList()))
         .thenReturn(List.of(card(staleUser.getEmail())));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of()))
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user1@example.com")))
         .thenReturn(
             List.of(
                 link(
@@ -326,7 +326,7 @@ class TDRServiceTest extends AbstractTestHelper {
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar));
     when(userDAO.findUsers(List.of(1))).thenReturn(List.of(user));
     when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card(user.getEmail())));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of()))
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user1@example.com")))
         .thenReturn(List.of(link(user, Instant.parse("2027-01-15T10:00:00Z"))));
 
     ApprovedUserWithNihAccounts approved =
@@ -347,7 +347,7 @@ class TDRServiceTest extends AbstractTestHelper {
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1, dar2));
     when(userDAO.findUsers(List.of(1))).thenReturn(List.of(user));
     when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card(user.getEmail())));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of()))
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user1@example.com")))
         .thenReturn(List.of(link(user, expires)));
 
     ApprovedUserWithNihAccounts approved =
@@ -371,7 +371,7 @@ class TDRServiceTest extends AbstractTestHelper {
         .thenReturn(List.of(original, progressReport));
     when(userDAO.findUsers(List.of(1))).thenReturn(List.of(user));
     when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card(user.getEmail())));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of()))
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user1@example.com")))
         .thenReturn(List.of(link(user, null)));
 
     ApprovedUserWithNihAccounts approved =
@@ -390,7 +390,7 @@ class TDRServiceTest extends AbstractTestHelper {
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar));
     when(userDAO.findUsers(List.of(1))).thenReturn(List.of(user));
     when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card(user.getEmail())));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of()))
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user1@example.com")))
         .thenReturn(List.of(new UserNihLink(1, user.getEmail(), "NIHUSER", "not-a-date")));
 
     ApprovedUserWithNihAccounts approved =
@@ -435,7 +435,8 @@ class TDRServiceTest extends AbstractTestHelper {
                 // Never reaches the response: Sam does not know this collaborator.
                 card("notinsam@example.com")));
     when(userDAO.findNihLinksByUserIdsOrEmails(
-            List.of(1), List.of("lab_one@example.com", "nouser@example.com")))
+            List.of(1),
+            List.of("lab_one@example.com", "nouser@example.com", "submitter@example.com")))
         .thenReturn(
             List.of(link(submitter, null), link(collaboratorUser, expires), link(otherUser, null)));
 
@@ -494,7 +495,8 @@ class TDRServiceTest extends AbstractTestHelper {
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1, dar2));
     when(userDAO.findUsers(List.of(1, 2))).thenReturn(List.of(user1, user2));
     when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card("user@example.com")));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(), List.of())).thenReturn(List.of());
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user@example.com")))
+        .thenReturn(List.of(link(user1, null), link(user2, null)));
 
     ApprovedUserWithNihAccounts approved =
         onlyUser(service.getApprovedUsersWithNihAccountsForDataset(authUser, dataset));
@@ -503,6 +505,32 @@ class TDRServiceTest extends AbstractTestHelper {
     assertNull(approved.nihLinkExpiration());
     assertEquals(
         List.of(new DarNihAccount("DAR-1", "USERONE"), new DarNihAccount("DAR-2", "USERTWO")),
+        approved.darNihAccounts());
+  }
+
+  @Test
+  void testGetApprovedUsersWithNihAccounts_submitterAndCollaboratorOfTwoUsersShowsNoLink() {
+    Dataset dataset = new Dataset();
+    // The collaborator on DAR-2 is a different user, whose email differs only in case from the
+    // email of the submitter of DAR-1. The email does not identify one user.
+    User submitter = user(1, "user@example.com", "USERONE");
+    User otherSubmitter = user(2, "other@example.com", null);
+    User collaboratorUser = user(3, "USER@example.com", "USERTHREE");
+    DataAccessRequest dar1 = dar(submitter, "DAR-1", "USERONE");
+    DataAccessRequest dar2 = dar(otherSubmitter, "DAR-2", null);
+    dar2.getData().setLabCollaborators(List.of(collaborator("USER@example.com", "USERTHREE")));
+    when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1, dar2));
+    when(userDAO.findUsers(List.of(1, 2))).thenReturn(List.of(submitter, otherSubmitter));
+    when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card("user@example.com")));
+    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1), List.of("user@example.com")))
+        .thenReturn(List.of(link(submitter, null), link(collaboratorUser, null)));
+
+    ApprovedUserWithNihAccounts approved =
+        onlyUser(service.getApprovedUsersWithNihAccountsForDataset(authUser, dataset));
+
+    assertNull(approved.nihUsername());
+    assertEquals(
+        List.of(new DarNihAccount("DAR-1", "USERONE"), new DarNihAccount("DAR-2", "USERTHREE")),
         approved.darNihAccounts());
   }
 
@@ -518,7 +546,8 @@ class TDRServiceTest extends AbstractTestHelper {
     when(userDAO.findUsers(List.of(1, 2))).thenReturn(List.of(user1, user2));
     when(libraryCardDAO.findByUserEmails(anyList()))
         .thenReturn(List.of(card("user1@example.com"), card("user2@example.com")));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1, 2), List.of()))
+    when(userDAO.findNihLinksByUserIdsOrEmails(
+            List.of(1, 2), List.of("user1@example.com", "user2@example.com")))
         .thenReturn(List.of(link(user1, null), link(user2, null)));
 
     ApprovedUsersWithNihAccounts approvedUsers =
@@ -548,7 +577,8 @@ class TDRServiceTest extends AbstractTestHelper {
     when(libraryCardDAO.findByUserEmails(anyList()))
         .thenReturn(
             List.of(card("user2@example.com"), card("lab@example.com"), card("user1@example.com")));
-    when(userDAO.findNihLinksByUserIdsOrEmails(List.of(1, 2), List.of("lab@example.com")))
+    when(userDAO.findNihLinksByUserIdsOrEmails(
+            List.of(1, 2), List.of("lab@example.com", "user1@example.com", "user2@example.com")))
         .thenReturn(List.of(link(user1, null), link(user2, null)));
 
     List<String> v1Emails =

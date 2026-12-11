@@ -3,18 +3,15 @@ package org.broadinstitute.consent.http.service;
 import com.google.inject.Inject;
 import jakarta.ws.rs.NotAuthorizedException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.db.DatasetDAO;
@@ -109,8 +106,16 @@ public class TDRService implements ConsentLogger {
       AuthUser authUser, Dataset dataset) {
     Collection<DataAccessRequest> dars =
         dataAccessRequestService.getApprovedDARsForDataset(dataset);
-    DarPeople people = collectDarPeople(authUser, dars);
+    DarPeople people = collectDarPeople(dars);
     Map<String, String> approvedEmailsByKey = findEmailsWithLibraryCard(people);
+    // Sam has an endpoint for validating a single email at a time, so only ask about the
+    // collaborators that have a library card. A submitter does not need the check.
+    approvedEmailsByKey
+        .keySet()
+        .removeIf(
+            key ->
+                !people.submitterIdsByKey.containsKey(key)
+                    && !existsInSam(authUser, people.emailsByKey.get(key)));
     Map<String, UserNihLink> linksByKey = findNihLinks(people, approvedEmailsByKey.keySet());
 
     List<ApprovedUserWithNihAccounts> approvedUsers =
@@ -147,12 +152,6 @@ public class TDRService implements ConsentLogger {
     /** Only a submitter has a user id on the DAR. */
     private final Map<String, Integer> submitterIdsByKey = new HashMap<>();
 
-    /**
-     * Emails of two or more submitters. Two users can have emails that differ only in case; such an
-     * email does not identify one user.
-     */
-    private final Set<String> sharedSubmitterKeys = new HashSet<>();
-
     private final Map<String, Map<List<String>, DarNihAccount>> darAccountsByKey = new HashMap<>();
 
     private void add(String email, DataAccessRequest dar, String nihUsername) {
@@ -178,7 +177,7 @@ public class TDRService implements ConsentLogger {
     }
   }
 
-  private DarPeople collectDarPeople(AuthUser authUser, Collection<DataAccessRequest> dars) {
+  private DarPeople collectDarPeople(Collection<DataAccessRequest> dars) {
     List<Integer> submitterIds =
         dars.stream()
             .map(DataAccessRequest::getUserId)
@@ -190,25 +189,13 @@ public class TDRService implements ConsentLogger {
       userDAO.findUsers(submitterIds).forEach(u -> submittersById.putIfAbsent(u.getUserId(), u));
     }
     DarPeople people = new DarPeople();
-    Map<String, Boolean> samResults = new HashMap<>();
     for (DataAccessRequest dar : dars) {
       User submitter = submittersById.get(dar.getUserId());
       if (submitter != null && isNotBlank(submitter.getEmail())) {
         people.add(submitter.getEmail(), dar, dar.getEraCommonsId());
-        Integer firstId =
-            people.submitterIdsByKey.putIfAbsent(
-                emailKey(submitter.getEmail()), submitter.getUserId());
-        if (firstId != null && !firstId.equals(submitter.getUserId())) {
-          people.sharedSubmitterKeys.add(emailKey(submitter.getEmail()));
-        }
+        people.submitterIdsByKey.putIfAbsent(emailKey(submitter.getEmail()), submitter.getUserId());
       }
-      collaboratorsOf(dar).stream()
-          // Sam has an endpoint for validating a single email at a time
-          .filter(
-              collaborator ->
-                  samResults.computeIfAbsent(
-                      emailKey(collaborator.email()),
-                      k -> existsInSam(authUser, collaborator.email())))
+      collaboratorsOf(dar)
           .forEach(
               collaborator -> people.add(collaborator.email(), dar, collaborator.eraCommonsId()));
     }
@@ -243,58 +230,48 @@ public class TDRService implements ConsentLogger {
   /**
    * The NIH link of each approved person that has a DUOS user. A submitter is found by the user id
    * on the DAR. A collaborator has no user id on the DAR, so is found by email.
+   *
+   * <p>Two users can have emails that differ only in case, because the unique constraint on the
+   * user email is case-sensitive. Such an email does not identify one user, so the result has no
+   * link for it. This holds for submitters, for collaborators, and for a submitter and a
+   * collaborator that are two different users.
    */
   private Map<String, UserNihLink> findNihLinks(DarPeople people, Collection<String> approvedKeys) {
     if (approvedKeys.isEmpty()) {
       return Map.of();
     }
     List<Integer> submitterIds =
-        approvedKeys.stream()
-            .filter(key -> !people.sharedSubmitterKeys.contains(key))
-            .map(people.submitterIdsByKey::get)
-            .filter(Objects::nonNull)
-            .toList();
-    List<String> collaboratorKeys =
-        approvedKeys.stream().filter(key -> !people.submitterIdsByKey.containsKey(key)).toList();
+        approvedKeys.stream().map(people.submitterIdsByKey::get).filter(Objects::nonNull).toList();
     Map<Integer, UserNihLink> linksByUserId = new HashMap<>();
-    Map<String, List<UserNihLink>> linksByEmailKey = new HashMap<>();
-    for (UserNihLink link : userDAO.findNihLinksByUserIdsOrEmails(submitterIds, collaboratorKeys)) {
+    Map<String, Map<Integer, UserNihLink>> usersByEmailKey = new HashMap<>();
+    for (UserNihLink link :
+        userDAO.findNihLinksByUserIdsOrEmails(submitterIds, List.copyOf(approvedKeys))) {
       linksByUserId.putIfAbsent(link.userId(), link);
       if (isNotBlank(link.email())) {
-        linksByEmailKey.computeIfAbsent(emailKey(link.email()), k -> new ArrayList<>()).add(link);
+        usersByEmailKey
+            .computeIfAbsent(emailKey(link.email()), k -> new LinkedHashMap<>())
+            .putIfAbsent(link.userId(), link);
       }
     }
     Map<String, UserNihLink> linksByKey = new HashMap<>();
     for (String key : approvedKeys) {
-      if (people.sharedSubmitterKeys.contains(key)) {
-        logWarn("More than one submitter has the same email. The response shows no NIH link.");
+      Collection<UserNihLink> usersWithEmail = usersByEmailKey.getOrDefault(key, Map.of()).values();
+      if (usersWithEmail.size() > 1) {
+        logWarn(
+            "More than one user has the email of an approved person. User ids: %s"
+                .formatted(usersWithEmail.stream().map(UserNihLink::userId).toList()));
         continue;
       }
       Integer submitterId = people.submitterIdsByKey.get(key);
       UserNihLink link =
           submitterId == null
-              ? onlyLink(linksByEmailKey.getOrDefault(key, List.of()))
+              ? usersWithEmail.stream().findFirst().orElse(null)
               : linksByUserId.get(submitterId);
       if (link != null) {
         linksByKey.put(key, link);
       }
     }
     return linksByKey;
-  }
-
-  /**
-   * Two users can have emails that differ only in case, because the unique constraint on the user
-   * email is case-sensitive. Such an email does not identify one user, so the response shows no
-   * link for it.
-   */
-  private UserNihLink onlyLink(List<UserNihLink> links) {
-    if (links.size() > 1) {
-      logWarn(
-          "More than one user has the email of a collaborator. User ids: %s"
-              .formatted(links.stream().map(UserNihLink::userId).toList()));
-      return null;
-    }
-    return links.isEmpty() ? null : links.get(0);
   }
 
   private ApprovedUserWithNihAccounts toApprovedUser(
