@@ -1,8 +1,9 @@
 package org.broadinstitute.consent.http.models.tdr;
 
 /**
- * The NIH account linked to a DUOS user and the expiration of that link, read together in one query
- * so that the expiration always belongs to the account.
+ * The NIH account linked to a DUOS user and the saved expiration of the link, read together in one
+ * query so that both values are from the same moment. A direct edit of the account keeps the
+ * expiration of the previous account (DT-4586), so the two values can belong to different accounts.
  *
  * @param linkExpiration The saved expiration, in epoch milliseconds. Null if there is none
  */
