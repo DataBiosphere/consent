@@ -978,6 +978,25 @@ public class DatasetService implements ConsentLogger {
     if (studyConversion.getDataUse() != null) {
       DataUsePrimaryValidator.validate(studyConversion.getDataUse(), dataset.getAccessManagement());
     }
+    // Translated before the transaction: the streaming ontology read closes the handle it uses.
+    String translation =
+        studyConversion.getDataUse() == null
+            ? null
+            : ontologyService.translateDataUse(
+                studyConversion.getDataUse(), DataUseTranslationType.DATASET);
+    Study existingStudy = studyDAO.findStudyByName(studyConversion.getName());
+    Integer studyId =
+        datasetServiceDAO.convertDatasetToStudy(
+            dataset.getDatasetId(),
+            studyConversion.getDacId(),
+            existingStudy == null ? null : existingStudy.getStudyId(),
+            () -> writeConversion(user, dataset, studyConversion, translation));
+    elasticSearchService.synchronizeDatasetInESIndex(dataset, false);
+    return studyDAO.findStudyById(studyId);
+  }
+
+  private Integer writeConversion(
+      User user, Dataset dataset, StudyConversion studyConversion, String translation) {
     // Study updates:
     Integer studyId = updateStudyFromConversion(user, dataset, studyConversion);
 
@@ -986,16 +1005,12 @@ public class DatasetService implements ConsentLogger {
       datasetDAO.updateDatasetDacId(dataset.getDatasetId(), studyConversion.getDacId());
     }
     if (studyConversion.getDataUse() != null) {
-      String translation =
-          ontologyService.translateDataUse(
-              studyConversion.getDataUse(), DataUseTranslationType.DATASET);
       datasetServiceDAO.updateDatasetDataUse(
           user, dataset, studyConversion.getDataUse(), translation);
     }
     if (studyConversion.getDatasetName() != null) {
       datasetDAO.updateDatasetName(dataset.getDatasetId(), studyConversion.getDatasetName());
     }
-    elasticSearchService.synchronizeDatasetInESIndex(dataset, false);
     List<Dictionary> dictionaries = datasetDAO.getDictionaryTerms();
     // Handle "Phenotype/Indication"
     if (studyConversion.getPhenotype() != null) {
@@ -1054,8 +1069,7 @@ public class DatasetService implements ConsentLogger {
         datasetDAO.updateDatasetCreateUserId(dataset.getDatasetId(), user.getUserId());
       }
     }
-
-    return studyDAO.findStudyById(studyId);
+    return studyId;
   }
 
   public Study updateStudyCustodians(User user, Integer studyId, String custodians) {
@@ -1241,7 +1255,7 @@ public class DatasetService implements ConsentLogger {
       // Study props to update:
       studyConversion.getStudyProperties().stream()
           .filter(Objects::nonNull)
-          .filter(p -> existingProps.stream().anyMatch(ep -> ep.equals(p)))
+          .filter(p -> existingProps.stream().anyMatch(ep -> ep.getKey().equals(p.getKey())))
           .forEach(
               p ->
                   studyDAO.updateStudyProperty(

@@ -13,11 +13,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.broadinstitute.consent.http.db.AssetCatalogDAO;
 import org.broadinstitute.consent.http.db.DatasetAuthorizationReaderDAO;
 import org.broadinstitute.consent.http.db.DatasetDAO;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.FileStorageObjectDAO;
 import org.broadinstitute.consent.http.db.InstitutionDAO;
 import org.broadinstitute.consent.http.db.StudyAssetRecordDAO;
@@ -841,6 +843,46 @@ public class DatasetServiceDAO implements ConsentLogger {
     insert.bind("propertyKey", property.getPropertyKey());
     insert.bind("propertyId", property.getPropertyId());
     return insert;
+  }
+
+  /**
+   * Runs the writes of a dataset's conversion to a study in one transaction. The on-demand DAOs
+   * that {@code conversion} calls on this thread run on its handle, so a failed step rolls back all
+   * of them.
+   */
+  public <T> T convertDatasetToStudy(
+      Integer datasetId, Integer newDacId, Integer studyId, Supplier<T> conversion) {
+    return jdbi.inTransaction(
+        handle -> {
+          lockForConversion(handle, datasetId, newDacId, studyId);
+          return conversion.get();
+        });
+  }
+
+  /**
+   * Takes a conversion's locks up front in the documented order, DACs, study, then dataset, since
+   * its writes would otherwise lock the dataset before the DAC that its search row refresh locks.
+   */
+  private void lockForConversion(
+      Handle handle, Integer datasetId, Integer newDacId, Integer studyId) {
+    if (!searchRowWrites) {
+      return;
+    }
+    DatasetSearchDocumentDAO searchDAO = handle.attach(DatasetSearchDocumentDAO.class);
+    List<Integer> datasetIds = List.of(datasetId);
+    List<Integer> dacIds = searchDAO.findDacIds(datasetIds);
+    Set<Integer> dacsToLock = new HashSet<>(dacIds);
+    if (newDacId != null) {
+      dacsToLock.add(newDacId);
+    }
+    DatasetPublication.lockDacs(handle, dacsToLock);
+    if (studyId != null) {
+      handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId);
+    }
+    searchDAO.lockDatasets(datasetIds);
+    if (!dacIds.equals(searchDAO.findDacIds(datasetIds))) {
+      throw new ConsentConflictException("The DAC of the dataset changed during the conversion");
+    }
   }
 
   public void updateDatasetDataUse(
