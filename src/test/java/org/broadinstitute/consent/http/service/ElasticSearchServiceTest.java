@@ -1428,6 +1428,84 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     }
   }
 
+  private ElasticSearchService serviceWithRowWrites() {
+    ElasticSearchService writesOn =
+        new ElasticSearchService(
+            jdbi,
+            datasetServiceDAO,
+            esClient,
+            esConfig,
+            ontologyService,
+            new AssetDataUse(translationUtil),
+            true);
+    writesOn.setIndexKey("_index");
+    return writesOn;
+  }
+
+  /** Dataset 1, found by the lookup and not published. */
+  private void unpublishedDataset() {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    when(datasetDAO.findDatasetsByIdList(List.of(1))).thenReturn(List.of(dataset));
+  }
+
+  @Test
+  void aSendWithRowWritesLeavesTheIndexedDateAlone() throws IOException {
+    indexedDataset();
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\",\"status\":200}}]}");
+
+    try (var response = serviceWithRowWrites().indexDataset(1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
+    verify(datasetDAO).confirmDatasetsIndexed(Set.of(1));
+  }
+
+  @Test
+  void aSendWithRowWritesSkipsADatasetThatIsNotPublished() throws IOException {
+    unpublishedDataset();
+
+    try (var response = serviceWithRowWrites().indexDataset(1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+      assertEquals(Optional.of(Set.of()), ElasticSearchService.rejectedIds(response));
+    }
+    verifyNoInteractions(esClient);
+    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
+  }
+
+  @Test
+  void aSendWithRowWritesSendsOnlyThePublishedDatasets() throws IOException {
+    Dataset unpublished = createDatasetRecord().dataset;
+    unpublished.setDatasetId(2);
+    unpublished.setIndexedDate(null);
+    indexedDatasetFoundWith(unpublished);
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\",\"status\":200}}]}");
+
+    try (var _ = serviceWithRowWrites().indexDatasets(List.of(1, 2))) {
+      verify(esClient).performRequest(request.capture());
+    }
+    String bulk =
+        new String(
+            request.getValue().getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+    assertTrue(bulk.contains("\"_id\": \"1\""));
+    assertFalse(bulk.contains("\"_id\": \"2\""));
+  }
+
+  @Test
+  void aStudyReindexWithRowWritesSkipsANewDatasetThatIsNotPublished() {
+    unpublishedDataset();
+    when(studyDAO.findDatasetIdsByStudyId(5)).thenReturn(List.of(1));
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(), Set.of()),
+        serviceWithRowWrites().indexStudy(5, Set.of(1)));
+    verifyNoInteractions(esClient);
+  }
+
   @Test
   void testIndexDataset() throws Exception {
     DatasetRecord datasetRecord = createDatasetRecord();
