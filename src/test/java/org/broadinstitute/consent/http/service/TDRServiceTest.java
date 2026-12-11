@@ -28,6 +28,7 @@ import org.broadinstitute.consent.http.models.DataAccessRequestData;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.LibraryCard;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.models.sam.EmailResponse;
 import org.broadinstitute.consent.http.models.tdr.ApprovedUser;
 import org.broadinstitute.consent.http.models.tdr.ApprovedUserWithNihAccounts;
 import org.broadinstitute.consent.http.models.tdr.ApprovedUsers;
@@ -67,8 +68,12 @@ class TDRServiceTest extends AbstractTestHelper {
     service = new TDRService(jdbi, darService, samDAO);
   }
 
+  private EmailResponse samUser(String email) {
+    return new EmailResponse("subject", email, "subject");
+  }
+
   @Test
-  void testGetApprovedUsersForDataset() {
+  void testGetApprovedUsersForDataset() throws Exception {
     Dataset dataset = new Dataset();
 
     User user1 = new User();
@@ -99,6 +104,8 @@ class TDRServiceTest extends AbstractTestHelper {
 
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1, dar2));
     when(userDAO.findUsers(any())).thenReturn(List.of(user1, user2));
+    when(samDAO.getV1UserByEmail(any(), any()))
+        .thenAnswer(invocation -> samUser(invocation.getArgument(1)));
     // Mock that the library cards exist for user 1, 2, and internal collaborator, but not the
     // internal lab staff.
     when(libraryCardDAO.findByUserEmails(anyList()))
@@ -115,6 +122,44 @@ class TDRServiceTest extends AbstractTestHelper {
     assertFalse(
         approvedUsersEmails.contains(lab.email()),
         "Lab collaborator should not be included as they do not have a library card");
+  }
+
+  @Test
+  void testGetApprovedUsersForDataset_emptySamResponseIsNotAUser() throws Exception {
+    Dataset dataset = new Dataset();
+    User user1 = new User();
+    user1.setUserId(1);
+    user1.setEmail("user1@example.com");
+    DataAccessRequest dar1 = new DataAccessRequest();
+    dar1.setUserId(user1.getUserId());
+    DataAccessRequestData data = new DataAccessRequestData();
+    data.setLabCollaborators(
+        List.of(
+            new Collaborator(null, "lab@example.com", null, null, null, null, null),
+            new Collaborator(null, "group@example.com", null, null, null, null, null)));
+    dar1.setData(data);
+    LibraryCard userCard = new LibraryCard();
+    userCard.setUserEmail(user1.getEmail());
+    LibraryCard labCard = new LibraryCard();
+    labCard.setUserEmail("lab@example.com");
+
+    when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1));
+    when(userDAO.findUsers(any())).thenReturn(List.of(user1));
+    // Sam gives an empty response for an email that is not a user, such as a group.
+    when(samDAO.getV1UserByEmail(any(), any()))
+        .thenAnswer(
+            invocation ->
+                "group@example.com".equals(invocation.getArgument(1))
+                    ? null
+                    : samUser(invocation.getArgument(1)));
+    when(libraryCardDAO.findByUserEmails(List.of("lab@example.com", "user1@example.com")))
+        .thenReturn(List.of(userCard, labCard));
+
+    ApprovedUsers approvedUsers = service.getApprovedUsersForDataset(authUser, dataset);
+
+    assertEquals(
+        List.of("lab@example.com", "user1@example.com"),
+        approvedUsers.approvedUsers().stream().map(ApprovedUser::email).toList());
   }
 
   @Test
