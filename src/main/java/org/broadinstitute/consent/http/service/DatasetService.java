@@ -997,8 +997,12 @@ public class DatasetService implements ConsentLogger {
 
   private Integer writeConversion(
       User user, Dataset dataset, StudyConversion studyConversion, String translation) {
+    User submitter =
+        studyConversion.getDataSubmitterEmail() == null
+            ? null
+            : userDAO.findUserByEmail(studyConversion.getDataSubmitterEmail());
     // Study updates:
-    Integer studyId = updateStudyFromConversion(user, dataset, studyConversion);
+    Integer studyId = updateStudyFromConversion(user, dataset, studyConversion, submitter);
 
     // Dataset updates
     if (studyConversion.getDacId() != null) {
@@ -1062,12 +1066,8 @@ public class DatasetService implements ConsentLogger {
           dictionaries, dataset, "URL", "url", PropertyType.String, studyConversion.getUrl());
     }
 
-    // Handle "Data Submitter User ID"
-    if (studyConversion.getDataSubmitterEmail() != null) {
-      User submitter = userDAO.findUserByEmail(studyConversion.getDataSubmitterEmail());
-      if (submitter != null) {
-        datasetDAO.updateDatasetCreateUserId(dataset.getDatasetId(), user.getUserId());
-      }
+    if (submitter != null) {
+      datasetDAO.updateDatasetCreateUserId(dataset.getDatasetId(), submitter.getUserId());
     }
     return studyId;
   }
@@ -1194,12 +1194,13 @@ public class DatasetService implements ConsentLogger {
   }
 
   private Integer updateStudyFromConversion(
-      User user, Dataset dataset, StudyConversion studyConversion) {
+      User user, Dataset dataset, StudyConversion studyConversion, User submitter) {
     // Ensure that we are not trying to create a new study with an existing name
     Study study = studyDAO.findStudyByName(studyConversion.getName());
     Integer studyId;
     Integer userId =
         (dataset.getCreateUserId() != null) ? dataset.getCreateUserId() : user.getUserId();
+    Integer creatorId = submitter != null ? submitter.getUserId() : userId;
     // Create or update the study:
     if (study == null) {
       study = studyConversion.createNewStudyStub();
@@ -1211,7 +1212,7 @@ public class DatasetService implements ConsentLogger {
               study.getPiEmail(),
               study.getDataTypes(),
               study.getPublicVisibility(),
-              userId,
+              creatorId,
               UUID.randomUUID());
       study.setStudyId(studyId);
     } else {
