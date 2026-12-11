@@ -469,7 +469,7 @@ class TDRServiceTest extends AbstractTestHelper {
               if ("notinsam@example.com".equals(invocation.getArgument(1))) {
                 throw new NotFoundException();
               }
-              return null;
+              return samUser(invocation.getArgument(1));
             });
     when(libraryCardDAO.findByUserEmails(anyList()))
         .thenReturn(
@@ -506,7 +506,8 @@ class TDRServiceTest extends AbstractTestHelper {
   }
 
   @Test
-  void testGetApprovedUsersWithNihAccounts_collaboratorEmailOfTwoUsersShowsNoLink() {
+  void testGetApprovedUsersWithNihAccounts_collaboratorEmailOfTwoUsersShowsNoLink()
+      throws Exception {
     Dataset dataset = new Dataset();
     User submitter = user(1, "submitter@example.com", null);
     DataAccessRequest dar = dar(submitter, "DAR-1", null);
@@ -514,6 +515,8 @@ class TDRServiceTest extends AbstractTestHelper {
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar));
     when(userDAO.findUsers(List.of(1))).thenReturn(List.of(submitter));
     when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card("lab@example.com")));
+    when(samDAO.getV1UserByEmail(any(), any()))
+        .thenAnswer(invocation -> samUser(invocation.getArgument(1)));
     // Two users have this email in a different case, so the email does not identify one user.
     when(userDAO.findNihLinksByUserIdsOrEmails(List.of(), List.of("lab@example.com")))
         .thenReturn(
@@ -580,6 +583,25 @@ class TDRServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testGetApprovedUsersWithNihAccounts_emptySamResponseIsNotAUser() throws Exception {
+    Dataset dataset = new Dataset();
+    User submitter = user(1, "submitter@example.com", null);
+    DataAccessRequest dar = dar(submitter, "DAR-1", null);
+    dar.getData().setLabCollaborators(List.of(collaborator("group@example.com", "TYPED")));
+    when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar));
+    when(userDAO.findUsers(List.of(1))).thenReturn(List.of(submitter));
+    when(libraryCardDAO.findByUserEmails(anyList())).thenReturn(List.of(card("group@example.com")));
+    // Sam gives an empty response for an email that is not a user, such as a group.
+    when(samDAO.getV1UserByEmail(any(), any())).thenReturn(null);
+
+    ApprovedUsersWithNihAccounts approvedUsers =
+        service.getApprovedUsersWithNihAccountsForDataset(authUser, dataset);
+
+    assertTrue(approvedUsers.approvedUsers().isEmpty());
+    verify(userDAO, never()).findNihLinksByUserIdsOrEmails(any(), any());
+  }
+
+  @Test
   void testGetApprovedUsersWithNihAccounts_submitterAndCollaboratorIsOnePerson() {
     Dataset dataset = new Dataset();
     User user1 = user(1, "user1@example.com", "USERONE");
@@ -608,7 +630,7 @@ class TDRServiceTest extends AbstractTestHelper {
   }
 
   @Test
-  void testGetApprovedUsersWithNihAccounts_sameEmailsAsV1() {
+  void testGetApprovedUsersWithNihAccounts_sameEmailsAsV1() throws Exception {
     Dataset dataset = new Dataset();
     User user1 = user(1, "user1@example.com", "USERONE");
     User user2 = user(2, "user2@example.com", null);
@@ -619,6 +641,8 @@ class TDRServiceTest extends AbstractTestHelper {
     DataAccessRequest dar2 = dar(user2, "DAR-2", null);
     when(darService.getApprovedDARsForDataset(dataset)).thenReturn(List.of(dar1, dar2));
     when(userDAO.findUsers(any())).thenReturn(List.of(user1, user2));
+    when(samDAO.getV1UserByEmail(any(), any()))
+        .thenAnswer(invocation -> samUser(invocation.getArgument(1)));
     when(libraryCardDAO.findByUserEmails(anyList()))
         .thenReturn(
             List.of(card("user2@example.com"), card("lab@example.com"), card("user1@example.com")));
