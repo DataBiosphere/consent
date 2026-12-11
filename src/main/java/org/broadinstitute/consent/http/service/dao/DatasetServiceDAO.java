@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -426,26 +425,10 @@ public class DatasetServiceDAO implements ConsentLogger {
               studyDAOLocal.insertStudyProperty(
                   update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString()));
     } else {
-      // Handle property inserts and updates
-      Set<StudyProperty> existingStudyProperties =
-          studyDAOLocal.findStudyById(update.studyId).getProperties();
       update.props.forEach(
-          p -> {
-            Optional<StudyProperty> existingProp =
-                existingStudyProperties.stream()
-                    .filter(
-                        ep -> p.getKey().equals(ep.getKey()) && p.getType().equals(ep.getType()))
-                    .findFirst();
-            if (existingProp.isPresent()) {
-              // Update existing study prop:
-              studyDAOLocal.updateStudyProperty(
-                  update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString());
-            } else {
-              // Add new study prop:
-              studyDAOLocal.insertStudyProperty(
-                  update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString());
-            }
-          });
+          p ->
+              studyDAOLocal.replaceStudyProperty(
+                  update.studyId, p.getKey(), p.getType().toString(), p.getValue().toString()));
     }
     executeInsertFiles(handle, update.files, update.userId, study.getUuid().toString());
   }
@@ -579,13 +562,8 @@ public class DatasetServiceDAO implements ConsentLogger {
           if (study == null) {
             throw new NotFoundException("Study not found");
           }
-          String type = PropertyType.Json.toString();
-          if (study.getProperties().stream()
-              .anyMatch(p -> p.getKey().equals(DATA_CUSTODIAN_EMAIL))) {
-            studyDAOLocal.updateStudyProperty(studyId, DATA_CUSTODIAN_EMAIL, type, custodians);
-          } else {
-            studyDAOLocal.insertStudyProperty(studyId, DATA_CUSTODIAN_EMAIL, type, custodians);
-          }
+          studyDAOLocal.replaceStudyProperty(
+              studyId, DATA_CUSTODIAN_EMAIL, PropertyType.Json.toString(), custodians);
           refreshSearchRows(handle, datasetIds);
           return study.getDatasetIds();
         });
@@ -635,6 +613,17 @@ public class DatasetServiceDAO implements ConsentLogger {
   }
 
   // Helper method to convert StudyPatch to StudyUpdate
+  private static StudyProperty patchProperty(String key, String value) {
+    if (!StudyPatch.DATE_KEYS.contains(key)) {
+      return new StudyProperty(key, value, PropertyType.String);
+    }
+    try {
+      return new StudyProperty(key, StudyPatch.normalizeDate(value), PropertyType.Date);
+    } catch (IllegalArgumentException _) {
+      throw new BadRequestException("Could not parse %s as a date".formatted(key));
+    }
+  }
+
   private StudyUpdate convertToStudyUpdate(Study study, User user, StudyPatch patch) {
     StudyUpdate studyUpdate =
         new StudyUpdate(
@@ -666,7 +655,7 @@ public class DatasetServiceDAO implements ConsentLogger {
         .forEach(
             (key, value) -> {
               if (value != null && !value.isBlank()) {
-                studyUpdate.props.add(new StudyProperty(key, value, PropertyType.String));
+                studyUpdate.props.add(patchProperty(key, value));
               }
             });
     return studyUpdate;

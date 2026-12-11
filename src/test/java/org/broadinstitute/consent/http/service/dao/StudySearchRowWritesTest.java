@@ -15,10 +15,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.StudyPatch;
+import org.broadinstitute.consent.http.models.StudyProperty;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetInsert;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.DatasetUpdate;
@@ -455,6 +457,66 @@ class StudySearchRowWritesTest extends DAOTestHelper {
     }
 
     assertEquals(Set.of(datasetId), write.get(10, TimeUnit.SECONDS));
+  }
+
+  @Test
+  void aCustodianChangeReplacesAPropertyThatIsNotJsonTyped() {
+    publish(datasetId);
+    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", "string", "old@example.com");
+
+    serviceDAO.updateStudyCustodians(studyId, "[\"new@example.com\"]");
+
+    assertSingleJsonCustodians("[\"new@example.com\"]");
+    assertTrue(document(datasetId).contains("new@example.com"));
+  }
+
+  @Test
+  void aStudyPatchReplacesACustodianPropertyThatIsNotJsonTyped() {
+    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", "string", "old@example.com");
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("new@example.com"),
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    serviceDAO.patchStudy(studyDAO.findStudyById(studyId), user, patch);
+
+    assertSingleJsonCustodians("[\"new@example.com\"]");
+  }
+
+  @Test
+  void aCustodianChangeCollapsesDuplicateCustodianProperties() {
+    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", "string", "old@example.com");
+    studyDAO.insertStudyProperty(studyId, "dataCustodianEmail", "json", "[\"older@example.com\"]");
+
+    serviceDAO.updateStudyCustodians(studyId, "[\"new@example.com\"]");
+
+    assertSingleJsonCustodians("[\"new@example.com\"]");
+  }
+
+  private void assertSingleJsonCustodians(String expected) {
+    List<StudyProperty> custodians =
+        studyDAO.findStudyById(studyId).getProperties().stream()
+            .filter(p -> p.getKey().equals("dataCustodianEmail"))
+            .toList();
+    assertEquals(1, custodians.size());
+    assertEquals(PropertyType.Json, custodians.getFirst().getType());
+    assertEquals(expected, custodians.getFirst().getValue().toString());
   }
 
   @Test
