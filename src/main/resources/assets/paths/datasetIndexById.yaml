@@ -16,7 +16,7 @@ post:
     200:
       description: The dataset has been indexed
     400:
-      description: The request to Elasticsearch failed. With search row writes on, the dataset is already published, and a retry sends it again.
+      description: Elasticsearch did not answer, for example a timeout or a refused connection. With search row writes on, the dataset is already published, and a retry sends it again.
     401:
       description: Unauthorized.
     403:
@@ -51,7 +51,7 @@ delete:
     200:
       description: The dataset is removed from the library and Elasticsearch answered the delete; a document it has not yet refreshed can remain until a later removal
     400:
-      description: The request to Elasticsearch failed. With search row writes on, the dataset is already removed, and a retry deletes the document again.
+      description: Elasticsearch did not answer, for example a timeout or a refused connection. With search row writes on, the dataset is already removed, and a retry deletes the document again.
     401:
       description: Unauthorized.
     403:
