@@ -31,21 +31,14 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: 25
-          cache: 'maven'
-          # Restore only. Coverage saves the cache: it also has the artifacts that the tests need.
+          cache-jdk: 'true'
+          # Coverage saves the JDK cache.
           cache-read-only: 'true'
-      - name: Install Maven wrapper distribution
-        env:
-          # Print the wget error when the download fails.
-          MVNW_VERBOSE: true
-        # Maven Central refuses the download at times, and mvnw tries one time only.
-        run: |
-          for attempt in 1 2 3 4; do
-            ./mvnw -v --batch-mode && exit 0
-            echo "Maven wrapper download failed on attempt ${attempt}."
-            [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
-          done
-          exit 1
+      - name: Set up Maven
+        uses: ./.github/actions/setup-maven
+        with:
+          # Coverage saves the dependencies, including the artifacts needed by tests.
+          dependency-cache-read-only: 'true'
       - name: Package
         env:
           MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn
