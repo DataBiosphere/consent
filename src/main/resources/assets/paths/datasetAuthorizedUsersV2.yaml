@@ -47,10 +47,13 @@ get:
     404:
       description: Could not find dataset with given identifier.
     429:
-      description: Too Many Requests - rate limit exceeded
-      content:
-        application/json:
+      description: |
+        Too many requests from this caller. The response has no body. The request is read-only,
+        so it is safe to send it again after `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: The number of seconds to wait before the next request.
           schema:
-            $ref: '../schemas/ErrorResponse.yaml'
+            type: integer
     500:
       description: Server error.
