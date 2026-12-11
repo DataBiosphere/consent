@@ -4,10 +4,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDataset;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
+import org.broadinstitute.consent.http.db.StudyAssetRecordDAO;
+import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.enumeration.AuditActions;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.DatasetAudit;
@@ -56,6 +59,35 @@ public final class DatasetPublication {
     if (!dacIds.equals(dao.findDacIds(ids))) {
       throw new ConsentConflictException("The DAC of a dataset changed during the update");
     }
+  }
+
+  /**
+   * Takes the locks of a write to a study, before its data change: the DACs of its datasets and the
+   * {@code writtenDacIds} the write gives its datasets, the study, then its datasets. A dataset
+   * that joined or left the study, or a DAC that changed, before the locks fails the write with a
+   * conflict.
+   *
+   * @return the ids of the study's datasets, in id order
+   */
+  public static List<Integer> lockForStudyWrite(
+      Handle handle, Integer studyId, Collection<Integer> writtenDacIds) {
+    DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
+    StudyDAO studyDAO = handle.attach(StudyDAO.class);
+    List<Integer> ids = sorted(studyDAO.findDatasetIdsByStudyId(studyId));
+    List<Integer> dacIds = ids.isEmpty() ? List.of() : dao.findDacIds(ids);
+    lockDacs(handle, Stream.concat(dacIds.stream(), writtenDacIds.stream()).toList());
+    handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId);
+    if (!ids.isEmpty()) {
+      dao.lockDatasets(ids);
+    }
+    // Checked once the datasets are locked: until then one can still leave the study.
+    if (!ids.equals(sorted(studyDAO.findDatasetIdsByStudyId(studyId)))) {
+      throw new ConsentConflictException("The datasets of the study changed during the update");
+    }
+    if (!ids.isEmpty() && !dacIds.equals(dao.findDacIds(ids))) {
+      throw new ConsentConflictException("The DAC of a dataset changed during the update");
+    }
+    return ids;
   }
 
   /**
