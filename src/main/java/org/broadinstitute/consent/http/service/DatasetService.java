@@ -781,13 +781,16 @@ public class DatasetService implements ConsentLogger {
     // If it has, simply returned the dataset in the argument (which was already queried for in the
     // resource)
     if (currentApprovalState == null || !currentApprovalState) {
-      datasetDAO.updateDatasetApproval(approval, user.getUserId(), datasetId);
+      DatasetServiceDAO.ApprovalUpdate update =
+          datasetServiceDAO.updateDatasetApproval(
+              datasetId, dataset.getDacId(), approval, user.getUserId());
+      currentApprovalState = update.previous();
       try {
-        elasticSearchService.indexDatasets(List.of(datasetId));
-      } catch (IOException ioException) {
-        logWarn(
-            "Error updating entry in ElasticSearch for dataset Id: %d".formatted(datasetId),
-            ioException);
+        if (!update.indexIds().isEmpty()) {
+          elasticSearchService.indexDatasets(update.indexIds());
+        }
+      } catch (IOException | RuntimeException e) {
+        logWarn("Error updating entry in ElasticSearch for dataset Id: %d".formatted(datasetId), e);
       }
       datasetReturn = datasetDAO.findDatasetWithoutFSOInformation(datasetId);
     } else {
@@ -798,7 +801,7 @@ public class DatasetService implements ConsentLogger {
 
     try {
       // if approval state changed
-      if (currentApprovalState != datasetReturn.getDacApproval()) {
+      if (!Objects.equals(currentApprovalState, approval)) {
         User creatorUser = dataset.getCreateUser();
         sendDatasetApprovalNotificationEmail(dataset, creatorUser, approval);
       }

@@ -87,6 +87,7 @@ import org.broadinstitute.consent.http.service.DatasetService.StudyPageAccess;
 import org.broadinstitute.consent.http.service.ElasticSearchService.Reindex;
 import org.broadinstitute.consent.http.service.dao.DatasetDeletionException;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
+import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.ApprovalUpdate;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.BeforeEach;
@@ -683,13 +684,69 @@ class DatasetServiceTest extends AbstractTestHelper {
     Dac dac = new Dac();
     dac.setName("DAC NAME");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, true, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
     assertTrue(returnedDataset.getDacApproval());
+    verify(elasticSearchService).indexDatasets(List.of(1));
 
     // send approved email
     verify(emailService, times(1)).sendMessage(any(DatasetApprovedMessage.class), any());
+  }
+
+  @Test
+  void testApproveDatasetSendsNothingToElasticsearchForAnUnpublishedDataset() throws Exception {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    dataset.setDacId(3);
+    User user = new User();
+    user.setUserId(1);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, true, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of()));
+    when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
+
+    datasetService.approveDataset(dataset, user, true);
+
+    verify(elasticSearchService, never()).indexDatasets(any());
+  }
+
+  @Test
+  void testApproveDatasetStillSendsTheEmailWhenTheElasticsearchSendThrows() throws Exception {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    dataset.setDacId(3);
+    User user = new User();
+    user.setUserId(1);
+    dataset.setCreateUser(user);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, true, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
+    when(elasticSearchService.indexDatasets(List.of(1))).thenThrow(new IllegalStateException());
+    when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
+    when(dacDAO.findById(3)).thenReturn(new Dac());
+
+    datasetService.approveDataset(dataset, user, true);
+
+    verify(emailService).sendMessage(any(DatasetApprovedMessage.class), any());
+  }
+
+  @Test
+  void testApproveDatasetSendsNoEmailWhenAnotherChairApprovedFirst() throws Exception {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    dataset.setDacId(3);
+    User user = new User();
+    user.setUserId(1);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, true, 1))
+        .thenReturn(new ApprovalUpdate(true, List.of()));
+    when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
+
+    datasetService.approveDataset(dataset, user, true);
+
+    verify(elasticSearchService, never()).indexDatasets(any());
+    verify(dacDAO, never()).findById(any());
+    verify(emailService, never()).sendMessage(any(), any());
   }
 
   @Test
@@ -719,6 +776,8 @@ class DatasetServiceTest extends AbstractTestHelper {
     dac.setName("DAC NAME");
     dac.setEmail("dacEmail@gmail.com");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, false, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
@@ -755,6 +814,8 @@ class DatasetServiceTest extends AbstractTestHelper {
     Dac dac = new Dac();
     dac.setName("DAC NAME");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, false, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
