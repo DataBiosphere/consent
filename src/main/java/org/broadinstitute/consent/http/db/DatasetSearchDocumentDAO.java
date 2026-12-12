@@ -62,6 +62,43 @@ public interface DatasetSearchDocumentDAO {
   List<Integer> lockDacs(@Bind("dacIds") List<Integer> dacIds);
 
   /**
+   * Locks the DAC against the share locks of {@link #lockDacs}, as a rule toggle must: a write that
+   * builds a search row for the DAC then waits for the toggle, and the toggle for it.
+   */
+  @SqlQuery(
+      """
+      SELECT dac_id
+      FROM dac
+      WHERE dac_id = :dacId
+        AND deleted IS NOT TRUE
+      FOR NO KEY UPDATE
+      """)
+  List<Integer> lockDacForUpdate(@Bind("dacId") int dacId);
+
+  /**
+   * The datasets of the DAC, in id order: each with that {@code dac_id} and each that names it in a
+   * {@code dataAccessCommitteeId} property. These are the datasets {@link #findDacIds} maps to the
+   * DAC: the property is a number as text, and both queries compare it as a number.
+   */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      WHERE d.dac_id = :dacId
+         OR EXISTS (
+             SELECT 1
+             FROM dataset_property dp
+             WHERE dp.dataset_id = d.dataset_id
+               AND dp.schema_property = 'dataAccessCommitteeId'
+               AND CASE
+                     WHEN dp.property_value ~ '^[0-9]{1,9}$'
+                     THEN CAST(dp.property_value AS int)
+                   END = :dacId)
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findDatasetIdsOfDac(@Bind("dacId") int dacId);
+
+  /**
    * The DACs of the datasets: each {@code dac_id} and each DAC a {@code dataAccessCommitteeId}
    * property names.
    */
