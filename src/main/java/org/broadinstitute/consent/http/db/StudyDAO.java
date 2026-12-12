@@ -209,6 +209,26 @@ public interface StudyDAO extends Transactional<StudyDAO> {
       @Bind("type") String type,
       @Bind("value") String value);
 
+  /**
+   * Replaces every property of the study with the key, whatever its type, with one row, so a
+   * property duplicated under another type collapses too.
+   */
+  @SqlUpdate(
+      """
+      WITH removed AS (
+          DELETE FROM study_property
+          WHERE study_id = :studyId
+          AND key = :key
+      )
+      INSERT INTO study_property (study_id, key, type, value)
+      VALUES (:studyId, :key, :type, :value)
+      """)
+  void replaceStudyProperty(
+      @Bind("studyId") Integer studyId,
+      @Bind("key") String key,
+      @Bind("type") String type,
+      @Bind("value") String value);
+
   @SqlUpdate(
       """
           UPDATE study_property

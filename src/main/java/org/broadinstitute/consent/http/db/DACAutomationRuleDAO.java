@@ -70,6 +70,10 @@ public interface DACAutomationRuleDAO extends Transactional<DACAutomationRuleDAO
         });
   }
 
+  /**
+   * Disables a rule for a DAC and audits it. It joins the transaction of a caller and does not
+   * commit it, so the caller can write more before the commit.
+   */
   default void auditedDeleteDACRuleSetting(int dacId, int ruleId, int auditUserId) {
     useTransaction(
         d -> {
@@ -94,7 +98,6 @@ public interface DACAutomationRuleDAO extends Transactional<DACAutomationRuleDAO
               .bind("auditType", RuleAuditAction.REMOVE)
               .execute();
           handle.createUpdate(deleteRuleSql).bind("dacId", dacId).bind("ruleId", ruleId).execute();
-          handle.commit();
         });
   }
 

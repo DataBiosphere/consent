@@ -24,6 +24,17 @@ localhost. Ensure that your test environment supports that.  Command line docker
 Docker Desktop have all worked to run these tests.  Podman was observed to perform better when running tests,
 however docker is the tool of choice for other developers and the CI/CD environment.
 
+The Maven, Coverage, and image packaging workflows use `.github/actions/setup-maven` as the sole
+owner of both Maven caches; `setup-java` only caches the JDK. The shared action caches
+`~/.m2/wrapper/dists` separately from Maven dependencies. The distribution is saved immediately
+after setup, so a later build or test failure does not prevent caching. Cache keys rotate daily
+(UTC) and include the runner OS, architecture, and `maven-wrapper.properties` hash. A previous
+day's cache is reused when the wrapper properties match; changing Maven's version or checksum
+creates a new cache. Changes to `pom.xml` do not force another Maven distribution download.
+Dependencies in `~/.m2/repository` retain setup-java's existing cache key and path. Maven and
+Coverage save dependencies after successful jobs; image packaging only restores them. Its
+`dependency-cache-read-only` input does not prevent saving the wrapper distribution.
+
 ### Docker
 
 CI pushes Consent docker images to Artifact Registry:
@@ -487,8 +498,9 @@ manual Postgres setup is required.
 
 Each test class extends `ContainerTests`, which uses a JUnit 5
 `DropwizardAppExtension` to boot the full application in-process against the
-config at `src/test/resources/consent-ci.yaml`. A WireMock server on port 9999
-stands in for all external services (Sam, ECM, GCS, etc.).
+config at `src/test/resources/consent-ci.yaml`. A WireMock server on a free port
+stands in for all external services (Sam, ECM, GCS, etc.); `ContainerTests`
+overrides the service URLs in the config to point at it.
 
 Database seeding is performed programmatically in `ContainerTests.seedDatabase()`
 via typed DAO calls (`@BeforeAll`). The seed data is fully synthetic and
@@ -508,7 +520,9 @@ local Postgres is needed in any environment.
 The GitHub Actions workflow at `.github/workflows/coverage.yaml` runs
 `./mvnw clean jacoco:prepare-agent test jacoco:report` on every push/PR to `develop`, which
 exercises unit and integration tests together via Testcontainers — no additional CI configuration
-is needed.
+is needed. It passes `-DforkCount=2`, so the test classes run in two JVMs at once. Each JVM starts
+its own Postgres, application and WireMock instances for the DAO tests, and a second set when it
+runs integration tests.
 
 The exception is the Elasticsearch container tests. They are tagged
 `elasticsearch`, and the `ci` profile in `pom.xml` — activated by the `CI=true`
@@ -516,6 +530,9 @@ that GitHub Actions sets in every job — feeds that tag to surefire's
 `excludedGroups`, so they do not run in CI. They start up to three Elasticsearch
 containers and exist to qualify a local Elasticsearch version rather than to
 gate the build; see "Upgrading the local Elastic Search version" above.
+The profile also excludes the `large-search-corpus` tag: the tests that load the
+large and extra large search corpus presets into Postgres, which take tens of
+seconds. CI still loads the small preset.
 
 To run them in CI anyway (a workflow edit, or a `workflow_dispatch` job), pass an
 empty value on the command line, which overrides the profile:
@@ -538,8 +555,14 @@ empty value on the command line, which overrides the profile:
 ./mvnw clean test
 ```
 
-Note that locally this *also* runs the Elasticsearch container tests, which CI
-skips. To match CI exactly, add `-DexcludedTestGroups=elasticsearch`.
+Note that locally this *also* runs the Elasticsearch container tests and the
+large search corpus loads, which CI skips. To match CI exactly, add
+`-DexcludedTestGroups=elasticsearch,large-search-corpus`.
+
+To use more cores, add `-DforkCount=<n>` (for example `-DforkCount=4`). Each fork is a JVM with
+up to 1 GB of heap, plus up to two Postgres containers. A fork that runs Elasticsearch tests also
+starts its own Elasticsearch containers, so add `-DexcludedTestGroups=elasticsearch` unless you
+need them.
 
 **From the IDE:** run or debug any test class in the `integration` package
 directly — `DAOTestHelper` activates automatically and provides the database.

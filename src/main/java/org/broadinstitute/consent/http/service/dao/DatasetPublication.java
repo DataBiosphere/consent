@@ -1,20 +1,35 @@
 package org.broadinstitute.consent.http.service.dao;
 
+import jakarta.ws.rs.NotFoundException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDacDataset;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDataset;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
+import org.broadinstitute.consent.http.db.StudyAssetRecordDAO;
+import org.broadinstitute.consent.http.db.StudyDAO;
+import org.broadinstitute.consent.http.db.mapper.DataUseParser;
 import org.broadinstitute.consent.http.enumeration.AuditActions;
+import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
+import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetAudit;
 import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
 import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
 import org.broadinstitute.consent.http.models.ontology.DataUseTerm;
+import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
+import org.broadinstitute.consent.http.rules.DACRuleAssignment;
 import org.broadinstitute.consent.http.service.DatasetDocumentBuilder;
+import org.broadinstitute.consent.http.service.DatasetDocumentBuilder.RuleFields;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Handle;
 
@@ -59,6 +74,60 @@ public final class DatasetPublication {
   }
 
   /**
+   * Takes the locks of a write to a study, before its data change: the DACs of its datasets and the
+   * {@code writtenDacIds} the write gives its datasets, the study, then its datasets. A dataset
+   * that joined or left the study, or a DAC that changed, before the locks fails the write with a
+   * conflict.
+   *
+   * @return the ids of the study's datasets, in id order
+   * @throws NotFoundException when the study is gone
+   */
+  public static List<Integer> lockForStudyWrite(
+      Handle handle, Integer studyId, Collection<Integer> writtenDacIds) {
+    return lockForStudyWrite(handle, studyId, List.of(), writtenDacIds);
+  }
+
+  /**
+   * As {@link #lockForStudyWrite(Handle, Integer, Collection)}, for a write that also moves the
+   * {@code joiningDatasetIds} into the study. A null {@code studyId} stands for a study the write
+   * creates: only the joining datasets and their DACs are locked.
+   *
+   * @return the ids of the study's datasets and of the joining datasets, in id order
+   * @throws NotFoundException when the study or a joining dataset is gone
+   */
+  public static List<Integer> lockForStudyWrite(
+      Handle handle,
+      Integer studyId,
+      Collection<Integer> joiningDatasetIds,
+      Collection<Integer> writtenDacIds) {
+    DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
+    StudyDAO studyDAO = handle.attach(StudyDAO.class);
+    List<Integer> members =
+        studyId == null ? List.of() : sorted(studyDAO.findDatasetIdsByStudyId(studyId));
+    List<Integer> ids =
+        sorted(Stream.concat(members.stream(), joiningDatasetIds.stream()).toList());
+    List<Integer> dacIds = ids.isEmpty() ? List.of() : dao.findDacIds(ids);
+    lockDacs(handle, Stream.concat(dacIds.stream(), writtenDacIds.stream()).toList());
+    if (studyId != null && handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId).isEmpty()) {
+      throw new NotFoundException("Study not found");
+    }
+    if (!ids.isEmpty()) {
+      List<Integer> lockedIds = ids(dao.lockDatasets(ids));
+      if (!lockedIds.containsAll(joiningDatasetIds)) {
+        throw new NotFoundException("Dataset not found");
+      }
+    }
+    // Checked once the datasets are locked: until then one can still leave the study.
+    if (studyId != null && !members.equals(sorted(studyDAO.findDatasetIdsByStudyId(studyId)))) {
+      throw new ConsentConflictException("The datasets of the study changed during the update");
+    }
+    if (!ids.isEmpty() && !dacIds.equals(dao.findDacIds(ids))) {
+      throw new ConsentConflictException("The DAC of a dataset changed during the update");
+    }
+    return ids;
+  }
+
+  /**
    * Publishes the datasets: sets {@code indexed_date} and writes an {@code INDEXED} audit row for
    * each that was not published, and writes the search row of each. An id with no dataset is
    * skipped.
@@ -88,6 +157,51 @@ public final class DatasetPublication {
     List<LockedDataset> published =
         lock(dao, datasetIds).stream().filter(LockedDataset::published).toList();
     return writeRows(handle, dao, ids(published));
+  }
+
+  /**
+   * Sets the rule fields of the published datasets of a DAC after a change to its rules, in one
+   * statement. It is not a refresh: it builds no document, so it creates no row for a published
+   * dataset that has none (the fill does), and it corrects no other field. The fields come from the
+   * code of the document builder, so a refresh after it changes nothing.
+   *
+   * <p>Call it with the DAC locked for update, and after the rule change, on the same handle.
+   *
+   * @return the ids of the datasets whose rows it changed, in id order
+   */
+  public static List<Integer> updateRuleFields(Handle handle, int dacId) {
+    DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
+    List<LockedDacDataset> published =
+        dao.lockDatasetsOfDac(dacId).stream().filter(LockedDacDataset::published).toList();
+    if (published.isEmpty()) {
+      return List.of();
+    }
+    Set<DACAutomationRuleType> dacRules =
+        handle.attach(DACAutomationRuleDAO.class).findEnabledRuleAssignments().stream()
+            .filter(assignment -> assignment.dacId() == dacId)
+            .map(DACRuleAssignment::ruleType)
+            .collect(Collectors.toUnmodifiableSet());
+    // A parser for this call only: it keeps each data use that it parses.
+    DataUseParser dataUseParser = new DataUseParser();
+    SoApprovalModel soApprovalModel = null;
+    List<Integer> instantApprovalIds = new ArrayList<>();
+    for (LockedDacDataset locked : published) {
+      Dataset dataset = new Dataset();
+      dataset.setDataUse(dataUseParser.parseDataUse(locked.dataUse()));
+      RuleFields fields = DatasetDocumentBuilder.ruleFields(dataset, dacRules);
+      soApprovalModel = fields.soApprovalModel();
+      if (fields.instantApprovalEligible()) {
+        instantApprovalIds.add(locked.datasetId());
+      }
+    }
+    List<Integer> ids = published.stream().map(LockedDacDataset::datasetId).toList();
+    // The document has the serialized name, as the full build writes it through Gson.
+    String serialized = GsonUtil.getInstance().toJsonTree(soApprovalModel).getAsString();
+    return dao
+        .updateRuleFields(ids, instantApprovalIds, soApprovalModel.name(), serialized)
+        .stream()
+        .sorted()
+        .toList();
   }
 
   /**

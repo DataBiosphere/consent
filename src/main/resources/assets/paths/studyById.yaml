@@ -192,6 +192,8 @@ patch:
             $ref: '../schemas/Study.yaml'
     304:
       description: Not Modified
+    400:
+      description: Bad Request - the body is not a valid patch, or a target date is not a date
     401:
       description: Unauthorized.
     403:
