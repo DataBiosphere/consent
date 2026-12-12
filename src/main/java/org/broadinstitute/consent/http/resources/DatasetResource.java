@@ -56,6 +56,7 @@ import org.broadinstitute.consent.http.models.dataset_registration_v1.DatasetReg
 import org.broadinstitute.consent.http.models.dataset_registration_v1.builder.DatasetRegistrationSchemaV1Builder;
 import org.broadinstitute.consent.http.models.dto.registration.StudyRegistrationRequest;
 import org.broadinstitute.consent.http.models.dto.registration.StudyRegistrationRequestValidator;
+import org.broadinstitute.consent.http.models.tdr.ApprovedUsersWithNihAccounts;
 import org.broadinstitute.consent.http.service.DatasetRegistrationService;
 import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.ElasticSearchService;
@@ -628,6 +629,28 @@ public class DatasetResource extends Resource {
         return Response.status(Response.Status.FORBIDDEN).build();
       }
       return Response.ok(tdrService.getApprovedUsersForDataset(duosUser, dataset)).build();
+    } catch (Exception e) {
+      return createExceptionResponse(e);
+    }
+  }
+
+  @GET
+  @Produces("application/json")
+  @RolesAllowed({ADMIN, SERVICE_ACCOUNT})
+  @Path("/v2/{identifier}/approvedUsers")
+  public Response getApprovedUsersV2(
+      @Auth DuosUser duosUser, @PathParam("identifier") String datasetIdentifier) {
+    try {
+      Dataset dataset =
+          datasetService.findMinimalDatasetByIdentifier(
+              duosUser.getUser(), datasetIdentifier, false);
+      if (Objects.isNull(dataset)) {
+        return Response.status(Response.Status.NOT_FOUND).build();
+      }
+      ApprovedUsersWithNihAccounts approvedUsers =
+          tdrService.getApprovedUsersWithNihAccountsForDataset(duosUser, dataset);
+      // Every key is always in the response: a field without a value is null, not left out.
+      return Response.ok(GsonUtil.getNullSerializingInstance().toJson(approvedUsers)).build();
     } catch (Exception e) {
       return createExceptionResponse(e);
     }

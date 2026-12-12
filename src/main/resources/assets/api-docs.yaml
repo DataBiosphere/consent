@@ -697,6 +697,8 @@ paths:
     $ref: './paths/datasetAuthorizedReadersAddDelete.yaml'
   /api/dataset/{identifier}/approvedUsers:
     $ref: './paths/datasetAuthorizedUsers.yaml'
+  /api/dataset/v2/{identifier}/approvedUsers:
+    $ref: './paths/datasetAuthorizedUsersV2.yaml'
   /api/dataset/cleanupEmptyCertificationAndAlternativeSharingFiles:
     $ref: './paths/cleanupEmptyCertificationAndAlternativeSharingFiles.yaml'
   /api/document/{entity}/{entityId}:
