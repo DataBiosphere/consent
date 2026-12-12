@@ -555,6 +555,9 @@ public interface DatasetDAO extends Transactional<DatasetDAO> {
   @SqlQuery("SELECT dac_id FROM dataset WHERE dataset_id = :datasetId FOR NO KEY UPDATE")
   Integer lockDatasetDacId(@Bind("datasetId") Integer datasetId);
 
+  @SqlQuery("SELECT dac_approval FROM dataset WHERE dataset_id = :datasetId FOR NO KEY UPDATE")
+  Boolean lockDatasetDacApproval(@Bind("datasetId") Integer datasetId);
+
   @SqlUpdate("UPDATE dataset SET dac_id = :dacId WHERE dataset_id = :datasetId")
   void updateDatasetDacId(@Bind("datasetId") Integer datasetId, @Bind("dacId") Integer dacId);
 

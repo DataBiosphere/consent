@@ -13,7 +13,6 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -29,7 +28,6 @@ import com.google.common.util.concurrent.MoreExecutors;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -42,7 +40,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.broadinstitute.consent.http.AbstractTestHelper;
 import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
-import org.broadinstitute.consent.http.db.DACAutomationRuleDAO.InsertedRuleSetting;
 import org.broadinstitute.consent.http.db.DataAccessRequestDAO;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.ElectionDAO;
@@ -70,6 +67,8 @@ import org.broadinstitute.consent.http.rules.GeneralResearchUseV1;
 import org.broadinstitute.consent.http.rules.RuleAuditAction;
 import org.broadinstitute.consent.http.rules.RuleImplementationInterface;
 import org.broadinstitute.consent.http.rules.RuleState;
+import org.broadinstitute.consent.http.service.dao.DACAutomationRuleServiceDAO;
+import org.broadinstitute.consent.http.service.dao.DACAutomationRuleServiceDAO.RuleToggle;
 import org.broadinstitute.consent.http.service.dao.VoteServiceDAO;
 import org.glassfish.jersey.server.ContainerRequest;
 import org.jdbi.v3.core.Jdbi;
@@ -92,6 +91,7 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
   @Mock private DatasetDAO datasetDAO;
   @Mock private ElectionDAO electionDAO;
   @Mock private VoteDAO voteDAO;
+  @Mock private DACAutomationRuleServiceDAO ruleServiceDAO;
   @Mock private VoteServiceDAO voteServiceDAO;
   @Mock private User user;
 
@@ -168,10 +168,6 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
     return makeDataset(1, "Test Dataset", 0);
   }
 
-  private static List<Dataset> datasetsWithIds(int... datasetIds) {
-    return Arrays.stream(datasetIds).mapToObj(id -> makeDataset(id, "Dataset " + id, 1)).toList();
-  }
-
   @BeforeEach
   void setUp() {
     dataAccessRequestDAO = TransactionMocks.dataAccessRequestDAO();
@@ -185,7 +181,12 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
     executorService = MoreExecutors.newDirectExecutorService();
     service =
         new DACAutomationRuleService(
-            jdbi, voteServiceDAO, voteService, elasticSearchService, executorService);
+            jdbi,
+            ruleServiceDAO,
+            voteServiceDAO,
+            voteService,
+            elasticSearchService,
+            executorService);
   }
 
   @AfterEach
@@ -234,20 +235,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
 
   @Test
   void testToggleRuleFromOffToOn() {
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.GRU_V1,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(true, FIXED_INSTANT));
     AutomationRuleToggleResponse result = service.toggleRule(1, 1, user);
     assertTrue(result.isRuleEnabled());
     assertEquals(1, result.getRuleId());
@@ -257,19 +246,8 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
 
   @Test
   void testToggleRuleFromOnToOff() {
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.GRU_V1,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    FIXED_TIMESTAMP,
-                    1,
-                    "alice",
-                    "alice@fake.org")));
-    doNothing().when(ruleDAO).auditedDeleteDACRuleSetting(anyInt(), anyInt(), anyInt());
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(false, null));
     AutomationRuleToggleResponse result = service.toggleRule(1, 1, user);
     assertFalse(result.isRuleEnabled());
     assertEquals(1, result.getRuleId());
@@ -278,21 +256,9 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
 
   @Test
   void testToggleSoApprovalRuleReindexesTheDacsDatasets() throws Exception {
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
-    when(datasetDAO.findDatasetsAssociatedWithDac(1)).thenReturn(datasetsWithIds(10, 11));
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(true, FIXED_INSTANT));
+    when(ruleServiceDAO.findDatasetIdsToIndex(1)).thenReturn(List.of(10, 11));
     when(elasticSearchService.indexDatasets(List.of(10, 11))).thenReturn(Response.ok().build());
 
     AutomationRuleToggleResponse result = service.toggleRule(1, 1, user);
@@ -306,21 +272,9 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
   @Test
   void testToggleAutoApprovalRuleAlsoReindexes() throws Exception {
     // Auto-approve rules drive instantApprovalEligible, so their toggles stale documents too
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.GRU_V1,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
-    when(datasetDAO.findDatasetsAssociatedWithDac(1)).thenReturn(datasetsWithIds(10, 11));
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(true, FIXED_INSTANT));
+    when(ruleServiceDAO.findDatasetIdsToIndex(1)).thenReturn(List.of(10, 11));
     when(elasticSearchService.indexDatasets(List.of(10, 11))).thenReturn(Response.ok().build());
 
     service.toggleRule(1, 1, user);
@@ -330,21 +284,9 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
 
   @Test
   void testToggleRuleSkipsReindexWhenThereAreNoDatasets() throws Exception {
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.GRU_V1,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
-    when(datasetDAO.findDatasetsAssociatedWithDac(1)).thenReturn(List.of());
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(true, FIXED_INSTANT));
+    when(ruleServiceDAO.findDatasetIdsToIndex(1)).thenReturn(List.of());
 
     service.toggleRule(1, 1, user);
 
@@ -357,22 +299,10 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
     ExecutorService realExecutor = Executors.newVirtualThreadPerTaskExecutor();
     service =
         new DACAutomationRuleService(
-            jdbi, voteServiceDAO, voteService, elasticSearchService, realExecutor);
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.GRU_V1,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    when(datasetDAO.findDatasetsAssociatedWithDac(1)).thenReturn(datasetsWithIds(10, 11));
+            jdbi, ruleServiceDAO, voteServiceDAO, voteService, elasticSearchService, realExecutor);
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(true, FIXED_INSTANT));
+    when(ruleServiceDAO.findDatasetIdsToIndex(1)).thenReturn(List.of(10, 11));
     CountDownLatch firstPassStarted = new CountDownLatch(1);
     CountDownLatch releaseFirstPass = new CountDownLatch(1);
     AtomicInteger passes = new AtomicInteger();
@@ -410,26 +340,13 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
     ExecutorService realExecutor = Executors.newVirtualThreadPerTaskExecutor();
     service =
         new DACAutomationRuleService(
-            jdbi, voteServiceDAO, voteService, elasticSearchService, realExecutor);
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
+            jdbi, ruleServiceDAO, voteServiceDAO, voteService, elasticSearchService, realExecutor);
     List<Integer> dacIds = List.of(7, 8, 9);
     dacIds.forEach(
         dacId -> {
-          when(ruleDAO.findAllDACAutomationRulesByDACId(dacId))
-              .thenReturn(
-                  List.of(
-                      new DACAutomationRule(
-                          1,
-                          DACAutomationRuleType.GRU_V1,
-                          "Test Rule",
-                          RuleState.AVAILABLE,
-                          null,
-                          null,
-                          null,
-                          null)));
-          when(datasetDAO.findDatasetsAssociatedWithDac(dacId))
-              .thenReturn(List.of(makeDataset(dacId * 10, "Dataset", dacId)));
+          when(ruleServiceDAO.toggleRule(eq(dacId), anyInt(), anyInt()))
+              .thenReturn(new RuleToggle(true, FIXED_INSTANT));
+          when(ruleServiceDAO.findDatasetIdsToIndex(dacId)).thenReturn(List.of(dacId * 10));
         });
     CountDownLatch firstPassStarted = new CountDownLatch(1);
     CountDownLatch releaseFirstPass = new CountDownLatch(1);
@@ -471,21 +388,9 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
     when(rejecting.submit(any(Runnable.class))).thenThrow(new RejectedExecutionException("down"));
     service =
         new DACAutomationRuleService(
-            jdbi, voteServiceDAO, voteService, elasticSearchService, rejecting);
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.GRU_V1,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
+            jdbi, ruleServiceDAO, voteServiceDAO, voteService, elasticSearchService, rejecting);
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(true, FIXED_INSTANT));
 
     AutomationRuleToggleResponse result = service.toggleRule(1, 1, user);
     assertTrue(result.isRuleEnabled());
@@ -499,23 +404,11 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
   void testToggleRuleStaysSchedulableAfterAnErrorEscapesAReindexPass() throws Exception {
     // An Error escapes the best-effort catch, which only handles Exception. The guard must still be
     // released, or every later reindex would coalesce into a pass that never runs.
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.GRU_V1,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
-    when(datasetDAO.findDatasetsAssociatedWithDac(1))
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(true, FIXED_INSTANT));
+    when(ruleServiceDAO.findDatasetIdsToIndex(1))
         .thenThrow(new StackOverflowError("boom"))
-        .thenReturn(datasetsWithIds(10));
+        .thenReturn(List.of(10));
     when(elasticSearchService.indexDatasets(List.of(10))).thenReturn(Response.ok().build());
 
     service.toggleRule(1, 1, user);
@@ -526,20 +419,9 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
 
   @Test
   void testToggleRuleSucceedsWhenReindexFails() throws Exception {
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    FIXED_TIMESTAMP,
-                    1,
-                    "alice",
-                    "alice@fake.org")));
-    doNothing().when(ruleDAO).auditedDeleteDACRuleSetting(anyInt(), anyInt(), anyInt());
-    when(datasetDAO.findDatasetsAssociatedWithDac(1)).thenReturn(datasetsWithIds(10));
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenReturn(new RuleToggle(false, null));
+    when(ruleServiceDAO.findDatasetIdsToIndex(1)).thenReturn(List.of(10));
     when(elasticSearchService.indexDatasets(List.of(10))).thenThrow(new IOException("es down"));
 
     // The rule change is already committed and audited, so a failed reindex must not surface
@@ -549,104 +431,15 @@ class DACAutomationRuleServiceTest extends AbstractTestHelper {
   }
 
   @Test
-  void testToggleRuleFromOnToOffInvalidRuleNumber() {
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.GRU_V1,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    FIXED_TIMESTAMP,
-                    1,
-                    "alice",
-                    "alice@fake.org")));
+  void testAFailedToggleQueuesNoReindex() throws Exception {
+    // The rule, its audit row and the search rows roll back together, so nothing changed to send
+    when(ruleServiceDAO.toggleRule(anyInt(), anyInt(), anyInt()))
+        .thenThrow(new UnprocessableEntityException("Rule ID not found."));
+
     assertThrows(UnprocessableEntityException.class, () -> service.toggleRule(1, 666, user));
-  }
 
-  @Test
-  void testToggleRuleRequireSORuleToOnWithAutoOpenOn() {
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.AUTO_OPEN_DAR_FOR_ALL_MEMBERS,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    FIXED_TIMESTAMP,
-                    1,
-                    "alice",
-                    "alice@fake.org"),
-                new DACAutomationRule(
-                    2,
-                    DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    assertDoesNotThrow(() -> service.toggleRule(1, 2, user));
-  }
-
-  @Test
-  void testToggleRuleRAutoOpenOnWithSORuleOff() {
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.AUTO_OPEN_DAR_FOR_ALL_MEMBERS,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null),
-                new DACAutomationRule(
-                    2,
-                    DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    assertDoesNotThrow(() -> service.toggleRule(1, 1, user));
-  }
-
-  @Test
-  void testToggleRuleSORuleOnWithAutoOpenOff() {
-    when(ruleDAO.auditedInsertDACRuleSetting(anyInt(), anyInt(), anyInt()))
-        .thenReturn(new InsertedRuleSetting(1, FIXED_INSTANT));
-    when(ruleDAO.findAllDACAutomationRulesByDACId(1))
-        .thenReturn(
-            List.of(
-                new DACAutomationRule(
-                    1,
-                    DACAutomationRuleType.AUTO_OPEN_DAR_FOR_ALL_MEMBERS,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null),
-                new DACAutomationRule(
-                    2,
-                    DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL,
-                    "Test Rule",
-                    RuleState.AVAILABLE,
-                    null,
-                    null,
-                    null,
-                    null)));
-    assertDoesNotThrow(() -> service.toggleRule(1, 2, user));
+    verify(ruleServiceDAO, never()).findDatasetIdsToIndex(anyInt());
+    verify(elasticSearchService, never()).indexDatasets(any());
   }
 
   @Test

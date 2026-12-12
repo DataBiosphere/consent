@@ -44,7 +44,8 @@
 
     <!-- JUnit tags excluded from `mvn test`. Empty by default so a local or IDE run executes
          everything; the `ci` profile below adds `elasticsearch` so the Elasticsearch container
-         tests do not run automatically in CI. Override with -DexcludedTestGroups=<tags> (or an
+         tests do not run automatically in CI, and `large-search-corpus` so neither do the loads of
+         the larger search corpus presets. Override with -DexcludedTestGroups=<tags> (or an
          empty value) on the command line, which wins over the profile. -->
     <excludedTestGroups/>
   </properties>
@@ -453,7 +454,9 @@
       Activated automatically by GitHub Actions, which sets CI=true in every job. The
       Elasticsearch container tests are tagged `elasticsearch` and start up to three
       Elasticsearch containers; they exist to qualify a local/dev Elasticsearch version, not to
-      gate a build, so they are excluded from the automatic CI test run.
+      gate a build, so they are excluded from the automatic CI test run. The tests tagged
+      `large-search-corpus` load the large and extra large search corpus presets into Postgres
+      (tens of seconds); CI only generates those presets, and loads the small one.
 
       To run them anyway — in CI or locally with CI set — pass -DexcludedTestGroups= on the
       command line; a command-line property overrides this profile.
@@ -467,7 +470,7 @@
         </property>
       </activation>
       <properties>
-        <excludedTestGroups>elasticsearch</excludedTestGroups>
+        <excludedTestGroups>elasticsearch,large-search-corpus</excludedTestGroups>
       </properties>
     </profile>
   </profiles>

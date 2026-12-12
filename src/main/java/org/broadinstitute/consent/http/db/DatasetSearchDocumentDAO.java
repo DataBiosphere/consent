@@ -61,6 +61,112 @@ public interface DatasetSearchDocumentDAO {
       """)
   List<Integer> lockDacs(@Bind("dacIds") List<Integer> dacIds);
 
+  /** A dataset of a DAC, under its lock, with the data use that its rule fields depend on. */
+  record LockedDacDataset(int datasetId, boolean published, String dataUse) {}
+
+  /**
+   * Locks the datasets with this {@code dac_id}, in id order. A dataset that names the DAC only in
+   * a property is not one of them: its rule fields do not depend on the rules of the DAC.
+   */
+  @RegisterConstructorMapper(LockedDacDataset.class)
+  @SqlQuery(
+      """
+      SELECT dataset_id,
+             indexed_date IS NOT NULL AS published,
+             data_use
+      FROM dataset
+      WHERE dac_id = :dacId
+      ORDER BY dataset_id
+      FOR NO KEY UPDATE
+      """)
+  List<LockedDacDataset> lockDatasetsOfDac(@Bind("dacId") int dacId);
+
+  /**
+   * Sets the two rule fields of the rows that exist, in the columns and in the document, and leaves
+   * each other field. It creates no row.
+   *
+   * @param instantApprovalIds the datasets of {@code datasetIds} that are eligible
+   * @param soApprovalModel the value of the column: the name of the constant
+   * @param documentSoApprovalModel the value in the document: the serialized name of the constant
+   * @return the ids of the rows it changed
+   */
+  @SqlQuery(
+      """
+      UPDATE dataset_search_document
+      SET so_approval_model = :soApprovalModel,
+          instant_approval = dataset_id = ANY(CAST(:instantApprovalIds AS int[])),
+          document = jsonb_set(
+              jsonb_set(
+                  document, '{soApprovalModel}', to_jsonb(CAST(:documentSoApprovalModel AS text))),
+              '{instantApprovalEligible}',
+              to_jsonb(dataset_id = ANY(CAST(:instantApprovalIds AS int[])))),
+          update_date = now()
+      WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))
+      RETURNING dataset_id
+      """)
+  List<Integer> updateRuleFields(
+      @Bind("datasetIds") List<Integer> datasetIds,
+      @Bind("instantApprovalIds") List<Integer> instantApprovalIds,
+      @Bind("soApprovalModel") String soApprovalModel,
+      @Bind("documentSoApprovalModel") String documentSoApprovalModel);
+
+  /**
+   * Locks the DAC against the share locks of {@link #lockDacs}, as a rule toggle must: a write that
+   * builds a search row for the DAC then waits for the toggle, and the toggle for it.
+   */
+  @SqlQuery(
+      """
+      SELECT dac_id
+      FROM dac
+      WHERE dac_id = :dacId
+        AND deleted IS NOT TRUE
+      FOR NO KEY UPDATE
+      """)
+  List<Integer> lockDacForUpdate(@Bind("dacId") int dacId);
+
+  /**
+   * The datasets of the DAC, in id order: each with that {@code dac_id} and each that names it in a
+   * {@code dataAccessCommitteeId} property. These are the datasets {@link #findDacIds} maps to the
+   * DAC: the property is a number as text, and both queries compare it as a number.
+   */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      WHERE d.dac_id = :dacId
+         OR EXISTS (
+             SELECT 1
+             FROM dataset_property dp
+             WHERE dp.dataset_id = d.dataset_id
+               AND dp.schema_property = 'dataAccessCommitteeId'
+               AND CASE
+                     WHEN dp.property_value ~ '^[0-9]{1,9}$'
+                     THEN CAST(dp.property_value AS int)
+                   END = :dacId)
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findDatasetIdsOfDac(@Bind("dacId") int dacId);
+
+  /** The published datasets of {@link #findDatasetIdsOfDac}. */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      WHERE d.indexed_date IS NOT NULL
+        AND (d.dac_id = :dacId
+         OR EXISTS (
+             SELECT 1
+             FROM dataset_property dp
+             WHERE dp.dataset_id = d.dataset_id
+               AND dp.schema_property = 'dataAccessCommitteeId'
+               AND CASE
+                     WHEN dp.property_value ~ '^[0-9]{1,9}$'
+                     THEN CAST(dp.property_value AS int)
+                   END = :dacId))
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findPublishedDatasetIdsOfDac(@Bind("dacId") int dacId);
+
   /**
    * The DACs of the datasets: each {@code dac_id} and each DAC a {@code dataAccessCommitteeId}
    * property names.
@@ -83,6 +189,30 @@ public interface DatasetSearchDocumentDAO {
       ORDER BY dac_id
       """)
   List<Integer> findDacIds(@Bind("datasetIds") List<Integer> datasetIds);
+
+  /**
+   * The datasets whose document holds, or would hold, the user's name, email or institution: as the
+   * dataset's creator or last updater or its study's creator, now or in a row written before that
+   * link changed.
+   */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      LEFT JOIN study s ON s.study_id = d.study_id
+      WHERE d.create_user_id = :userId
+         OR d.update_user_id = :userId
+         OR s.create_user_id = :userId
+      UNION
+      SELECT r.dataset_id
+      FROM dataset_search_document r
+      WHERE r.document ->> 'createUserId' = CAST(:userId AS text)
+         OR r.document -> 'submitter' ->> 'userId' = CAST(:userId AS text)
+         OR r.document -> 'updateUser' ->> 'userId' = CAST(:userId AS text)
+         OR r.document -> 'study' ->> 'dataSubmitterId' = CAST(:userId AS text)
+      ORDER BY dataset_id
+      """)
+  List<Integer> findDatasetIdsWithUser(@Bind("userId") Integer userId);
 
   /** Locks the datasets that exist, in id order. */
   @RegisterConstructorMapper(LockedDataset.class)
@@ -143,4 +273,40 @@ public interface DatasetSearchDocumentDAO {
   @SqlUpdate(
       "DELETE FROM dataset_search_document WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))")
   void deleteRows(@Bind("datasetIds") List<Integer> datasetIds);
+
+  /** The published datasets without a search row, in id order. */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      LEFT JOIN dataset_search_document r ON r.dataset_id = d.dataset_id
+      WHERE d.indexed_date IS NOT NULL
+        AND r.dataset_id IS NULL
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findPublishedWithoutRow();
+
+  /** The search rows of datasets that are not published, in id order. */
+  @SqlQuery(
+      """
+      SELECT r.dataset_id
+      FROM dataset_search_document r
+      JOIN dataset d ON d.dataset_id = r.dataset_id
+      WHERE d.indexed_date IS NULL
+      ORDER BY r.dataset_id
+      """)
+  List<Integer> findRowsWithoutPublication();
+
+  /** Up to {@code limit} published datasets after {@code afterDatasetId}, in id order. */
+  @SqlQuery(
+      """
+      SELECT dataset_id
+      FROM dataset
+      WHERE indexed_date IS NOT NULL
+        AND dataset_id > :afterDatasetId
+      ORDER BY dataset_id
+      LIMIT :limit
+      """)
+  List<Integer> findPublishedDatasetIds(
+      @Bind("afterDatasetId") int afterDatasetId, @Bind("limit") int limit);
 }

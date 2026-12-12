@@ -1,0 +1,65 @@
+name: Set up Maven
+description: Cache the Maven distribution and dependencies independently.
+inputs:
+  dependency-cache-read-only:
+    description: Restore dependencies without saving them at the end of the job.
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Get Maven cache date
+      id: cache-date
+      shell: bash
+      run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+    - name: Restore Maven wrapper distribution
+      id: maven-cache
+      uses: actions/cache/restore@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+      with:
+        path: ~/.m2/wrapper/dists
+        key: maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}-${{ steps.cache-date.outputs.date }}
+        # Refresh the cache daily, reusing the same distribution across days and pom.xml changes.
+        # Never restore a different wrapper version or checksum.
+        restore-keys: |
+          maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}-
+    - name: Install Maven wrapper distribution
+      shell: bash
+      env:
+        MVNW_VERBOSE: 'true'
+      # mvnw reuses the restored distribution and verifies the SHA-256 on a new download.
+      # Retry cold downloads when Maven Central limits the rate (HTTP 429).
+      run: |
+        for attempt in 1 2 3 4; do
+          ./mvnw -v --batch-mode && exit 0
+          echo "Maven wrapper download failed on attempt ${attempt}."
+          [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
+        done
+        exit 1
+    - name: Save Maven wrapper distribution
+      if: steps.maven-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+      with:
+        path: ~/.m2/wrapper/dists
+        # Save immediately, even if a later build or test step fails.
+        key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+    - name: Get Maven dependency cache key
+      id: dependencies
+      shell: bash
+      env:
+        DEPENDENCY_HASH: ${{ hashFiles('**/pom.xml', '**/.mvn/wrapper/maven-wrapper.properties', '**/.mvn/extensions.xml') }}
+      # Match setup-java's key and absolute path so existing dependency caches remain usable.
+      run: |
+        echo "key=setup-java-${RUNNER_OS}-$(node -p 'process.arch')-maven-${DEPENDENCY_HASH}" >> "$GITHUB_OUTPUT"
+        echo "path=${HOME}/.m2/repository" >> "$GITHUB_OUTPUT"
+    - name: Cache Maven dependencies
+      if: inputs.dependency-cache-read-only != 'true'
+      uses: actions/cache@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+      with:
+        path: ${{ steps.dependencies.outputs.path }}
+        key: ${{ steps.dependencies.outputs.key }}
+    - name: Restore Maven dependencies
+      if: inputs.dependency-cache-read-only == 'true'
+      uses: actions/cache/restore@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+      with:
+        path: ${{ steps.dependencies.outputs.path }}
+        key: ${{ steps.dependencies.outputs.key }}

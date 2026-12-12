@@ -463,7 +463,7 @@ Publication has three types of event today. The design must keep them separate:
 | --- | --- | --- |
 | First publication, automatic | Dataset registration. A dataset that a study update adds. Today also: DAC approval of a dataset, conversion of DAC datasets to external, and a DAC rule toggle, for each dataset of the DAC. | Creates the row (storage B) or sets the column (storage A and storage C). No admin call is necessary. In the new design, only registration and a dataset that a study update adds are in this group (section 4.1b). |
 | First publication, by an admin | `POST /api/dataset/index/{datasetId}` | Same result as the automatic event. |
-| Refresh | Each other dataset, study, or data use change. In the new design also: DAC approval, conversion of DAC datasets to external, and a DAC rule toggle (section 4.1b). | Changes a row only if the dataset is already published. Must not publish. |
+| Refresh | Each other dataset, study, or data use change. In the new design also: DAC approval, conversion of DAC datasets to external, and a DAC rule toggle (section 4.1b). The toggle does not build the document: it uses the Rule fields operation. | Changes a row only if the dataset is already published. Must not publish. |
 | Removal | `DELETE /api/dataset/index/{datasetId}`, dataset delete, study delete | Deletes the row or clears the column. |
 
 Consequences:
@@ -537,6 +537,7 @@ Proposal: each event uses one of three operations.
 | Publish | Locks the `dataset` row. If `indexed_date` is null, sets it and writes an `INDEXED` audit row. Builds the document and writes the search row. |
 | Refresh | Locks the `dataset` row. If `indexed_date` is null, does nothing. If not, builds the document and writes the search row. Writes no audit row. |
 | Remove | Locks the `dataset` row. Deletes the search row. If `indexed_date` is not null, clears it and writes a `DEINDEXED` audit row. A second call for the same dataset writes no audit row. |
+| Rule fields | For a rule change of one DAC. Locks the `dataset` rows with that `dac_id`, by id. Sets `soApprovalModel` and `instantApprovalEligible` in the search row of each one that has `indexed_date`. Builds no document, creates no row, and writes no audit row (DT-4525). |
 
 The delete of a dataset or of a study (rows 2 and 3 of the map) uses none of the three
 operations. The delete of the `dataset` row locks it, and the foreign key deletes the search row.
@@ -560,7 +561,7 @@ commits alone. "Forced" means that the write does not check `indexed_date`.
 | 10 | `DatasetRegistrationService.updateStudyFromRegistration` | One transaction in `DatasetServiceDAO.updateStudy` | After the commit and after the emails, through `indexStudy`. Published datasets, and each dataset that the update adds. | Refresh for each dataset that exists. First publication for each dataset that the update adds. | The transaction of `DatasetServiceDAO.updateStudy` |
 | 11 | `DatasetRegistrationService.updateDataset` | One transaction in `DatasetServiceDAO.updateDataset` | After the commit. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.updateDataset` |
 | 12 | `DacService.convertDacDatasetsToExternal` | One transaction in `DacServiceDAO.convertDacDatasetsToExternal` | After the commit. Forced. The list of ids comes from a separate read before the transaction. | Refresh | The transaction of `DacServiceDAO.convertDacDatasetsToExternal`, for the ids that this transaction converts. A dry run writes nothing. |
-| 13 | `DACAutomationRuleService.toggleRule` | One transaction for the rule and its audit row, in `DACAutomationRuleDAO`. The method that disables a rule calls `handle.commit()` in the callback. | On an executor, after the commit. Forced, for each dataset that `DatasetDAO.findDatasetsAssociatedWithDac` returns: `dataset.dac_id` is the DAC, or the `dataAccessCommitteeId` property names it. | Refresh | A new transaction on the request thread: the rule, its audit row, and the refresh of each dataset of that query |
+| 13 | `DACAutomationRuleService.toggleRule` | One transaction for the rule and its audit row, in `DACAutomationRuleDAO`. The method that disables a rule calls `handle.commit()` in the callback. | On an executor, after the commit. Forced, for each dataset that `DatasetDAO.findDatasetsAssociatedWithDac` returns: `dataset.dac_id` is the DAC, or the `dataAccessCommitteeId` property names it. | Refresh, with the Rule fields operation only | A new transaction on the request thread: the rule, its audit row, and the rule fields of the rows of the published datasets whose `dataset.dac_id` is the DAC (DT-4525). It is not a refresh, and it leaves a dataset that names the DAC only in the property |
 | 14 | `PATCH` of a dataset in `DatasetResource` | One transaction in `DatasetServiceDAO.patchDataset` | After the commit, in the resource. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.patchDataset`. The call in the resource goes. |
 | 15 | Admin: `POST /api/dataset/index` | No owner. One statement sets `indexed_date` for each dataset before the send. A second statement sets `index_confirmed_date` for each dataset that Elasticsearch accepts. No audit row. | Forced, for each row of `dataset` | Build all: a refresh for each dataset | One transaction for each dataset |
 | 16 | Admin: `POST /api/dataset/index/{datasetId}` | No owner. The same two statements as row 15, for one dataset. No audit row. | Forced | First publication, by an admin | A new transaction: the publish operation |
@@ -586,10 +587,44 @@ Notes for the map:
 - **Row 6** refreshes only the converted dataset today. If the conversion changes a study that
   exists, the documents of the other datasets of that study become stale. The new transaction
   must refresh each dataset of the study.
+- **Row 12, DT-4525:** the conversion takes the locks of a dataset write for each dataset of the
+  DAC (`DatasetPublication.lockForWrite`), and then reads the list again. If the list changed,
+  the conversion fails with 409. It refreshes the datasets that it converted as its last step.
+  The service sends to Elasticsearch only the ids that the refresh returns. A dry run takes no
+  lock and writes nothing. These changes apply while `searchRows.writes` is on.
+- **Row 13, DT-4525:** `DACAutomationRuleServiceDAO.toggleRule` owns the transaction, on the
+  request thread. It locks the `dac` row (`FOR NO KEY UPDATE`), reads the rule under that lock,
+  and writes the rule and its audit row. The lock and the read apply always.
+  `auditedDeleteDACRuleSetting` no longer commits. Toggles of one DAC that use this transaction
+  run in sequence, so each one reads the rule of the last commit. A toggle of a deleted DAC
+  fails with 404. `DACAutomationRuleService.toggleRule` calls this transaction, so the sequence
+  applies to the API. The removal of a chairperson deletes rules with no DAC lock (question 16
+  in section 11), so the sequence does not include it.
+- **Row 13 is not the refresh operation.** A full build of each document was too slow: 4 seconds
+  for 500 published datasets and 12 to 16 seconds for 2000, in a local test with small
+  documents, with the DAC locked. While `searchRows.writes` is on, the toggle uses
+  `DatasetPublication.updateRuleFields`: it locks the datasets with that `dac_id` by id, and
+  one `UPDATE` sets `soApprovalModel` and `instantApprovalEligible` in the columns and in the
+  document of each published dataset. The same local test then took 0.1 to 0.7 seconds for
+  2000 datasets. Three effects follow:
+  - The Java code of the document builder computes the two fields, so no SQL copy of the rule
+    conditions exists. A test compares the result with a full refresh.
+  - It creates no row. A published dataset with no row gets its row from the build of all rows
+    (row 15).
+  - It corrects no other stale field of a row, and it does not change the row of a dataset that
+    names the DAC only in the `dataAccessCommitteeId` property. The builder gives that dataset
+    fixed rule fields.
+- **Row 13, Elasticsearch:** the executor queue stays for Elasticsearch only. While the writes
+  are on, it sends only published datasets.
 - **Row 4** runs with a lock timeout of 5 seconds (`SYNC_LOCK_TIMEOUT`). A refresh in that
   transaction gets the same timeout on its dataset locks, and a timeout gives a 409 response.
 - **Row 13** writes one row for each published dataset of the DAC before the commit. Section 4.1 tells the
-  team to measure this for the largest DAC. That measurement is still necessary.
+  team to measure this for the largest DAC. **DT-4525:** measured in a local test only, and
+  changed to an update of the rule fields (see the note above). A measurement of the largest
+  DAC of production is still necessary.
+- **Row 12** builds each document that it converts: about 12 seconds for 2000 published datasets
+  in a local test with small documents. A measurement for the largest DAC of production is
+  still necessary.
 - **Row 15** publishes nothing. It builds a row only for a dataset with `indexed_date`. The first
   fill and a change to the document shape use this operation (sections 4.1 and 4.1a). A failure
   for one dataset rolls back only that dataset. The operation reports the failure and continues.
@@ -626,8 +661,10 @@ Notes for the map:
     without a lock, takes the share lock on that DAC, locks the dataset, and reads `dac_id`
     again. If the value changed, the transaction fails with a conflict.
     `DatasetServiceDAO.updateDataset` makes such a check today, through `lockDatasetDacId`.
-  - The toggle also refreshes a dataset that names the DAC only in the `dataAccessCommitteeId`
-    property (row 13). A write to such a dataset must take the share lock on that DAC too.
+  - The toggle does not change the row of a dataset that names the DAC only in the
+    `dataAccessCommitteeId` property (row 13, DT-4525). Such a dataset has no `dac_id`, and the
+    builder gives it fixed rule fields. The toggle thus needs no share lock on that DAC from a
+    write to such a dataset. `DatasetPublication.lockDacs` still takes that lock.
   - A transaction that needs more than one DAC locks them in the sequence of `dac_id`. Examples
     are a conversion that changes the DAC of a dataset (row 6) and a study with datasets of
     different DACs.

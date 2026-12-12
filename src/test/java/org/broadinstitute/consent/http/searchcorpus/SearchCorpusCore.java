@@ -290,7 +290,8 @@ public final class SearchCorpusCore {
     List<AssetRow> assets = new ArrayList<>();
     // The description holds the text that a search box splits: an identifier, an email address and
     // a URL. "MIT" is the license that modelLicense "MI" finds only on the server (registry section
-    // 4). The second model stores cloud as a lone string, as older registrations do.
+    // 4). The second model stores cloud as a lone string, as older registrations do. An open entry
+    // can have no primary data use (AssetDataUse), so the fourth model holds the second one.
     add(
         assets,
         STUDY_PUBLIC,
@@ -300,10 +301,14 @@ public final class SearchCorpusCore {
           "tags": ["genomics", "imaging"], "url": "https://corpus.invalid/models/a",
           "description": "Uses %s. Ask models@corpus.invalid, https://corpus.invalid/m?id=1",
           "maintainer": {"name": "Corpus Maintainer", "email": "maintainer@corpus.invalid"},
-          "accessManagement": "controlled"},
+          "accessManagement": "controlled",
+          "dataUse": {"generalUse": true, "nonProfitUse": true}},
          {"name": "Corpus model B", "format": "PyTorch", "license": "Apache-2.0",
-          "cloud": "Azure", "tags": ["Imaging"], "accessManagement": "open"},
-         {"name": "Corpus model without filtered fields"}]
+          "cloud": "Azure", "tags": ["Imaging"], "accessManagement": "open",
+          "dataUse": {"ethicsApprovalRequired": true}},
+         {"name": "Corpus model without filtered fields"},
+         {"name": "Corpus model C", "accessManagement": "external",
+          "dataUse": {"hmbResearch": true, "collaboratorRequired": true}}]
         """
             .formatted(Dataset.parseAliasToIdentifier(FIRST_ALIAS)));
     // The second workspace stores tools as a lone string, as older registrations do.
@@ -313,9 +318,12 @@ public final class SearchCorpusCore {
         AssetKind.WORKSPACES,
         """
         [{"name": "Corpus workspace A", "platform": "Terra", "tools": ["Jupyter", "RStudio"],
-          "cloud": ["GCP"], "url": "https://corpus.invalid/workspaces/a"},
+          "cloud": ["GCP"], "url": "https://corpus.invalid/workspaces/a",
+          "accessManagement": "controlled",
+          "dataUse": {"generalUse": true, "nonProfitUse": true}},
          {"name": "Corpus workspace B", "platform": "AnVIL", "tools": "Galaxy",
-          "cloud": ["AWS", "Azure"]},
+          "cloud": ["AWS", "Azure"], "accessManagement": "external",
+          "dataUse": {"hmbResearch": true, "collaboratorRequired": true}},
          {"name": "Corpus workspace without filtered fields"}]
         """);
     // The third has no postMortemInterval and no dateOfCollection. The browser fills both today, so
@@ -442,7 +450,7 @@ public final class SearchCorpusCore {
   private static void add(List<AssetRow> assets, String studyKey, AssetKind kind, String json) {
     List<JsonElement> entries = JsonParser.parseString(json).getAsJsonArray().asList();
     for (int position = 0; position < entries.size(); position++) {
-      String key = "%s-%s-%d".formatted(studyKey, kind.name().toLowerCase(Locale.ROOT), position);
+      String key = studyKey + "-" + kind.name().toLowerCase(Locale.ROOT) + "-" + position;
       assets.add(new AssetRow(key, studyKey, kind, entries.get(position).toString()));
     }
   }
