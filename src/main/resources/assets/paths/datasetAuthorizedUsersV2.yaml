@@ -19,7 +19,9 @@ get:
 
     The caller must have the Admin role or the Service Account role. As for
     `/api/dataset/{identifier}/approvedUsers`, the caller must also be an authorized access
-    reader of the dataset.
+    reader of the dataset. An Admin adds a reader with
+    `PUT /api/dataset/{id}/authorizedAccessReaders/{userId}`. That endpoint only accepts a user
+    that has the Researcher role.
 
     Accounts are compared without regard to case or surrounding spaces. A missing account is
     never the same as another account. Every field is always present; a field without a value
