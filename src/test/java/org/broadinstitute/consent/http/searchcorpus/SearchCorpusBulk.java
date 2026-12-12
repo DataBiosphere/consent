@@ -9,6 +9,7 @@ import java.util.Random;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
@@ -21,9 +22,9 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
  * not counts from a production export.
  *
  * <p>A fixed seed drives each draw, in a fixed order, and no output follows the order of a hash
- * set, so a preset gives the same rows in each run and on each JVM. The rows hold no dates. Each
- * key starts with {@link #KEY_PREFIX}, and each alias is {@link #FIRST_ALIAS} or above, so no bulk
- * row collides with a core row. The bulk has no assets and no data access requests yet.
+ * set, so a preset gives the same rows in each run and on each JVM. The rows hold no dates (a DAR
+ * holds its age in days). Each key starts with {@link #KEY_PREFIX}, and each alias is {@link
+ * #FIRST_ALIAS} or above, so no bulk row collides with a core row. The bulk has no assets yet.
  */
 public final class SearchCorpusBulk {
 
@@ -32,9 +33,14 @@ public final class SearchCorpusBulk {
    *
    * @param largestDac the datasets of the largest DAC: the widest scope of a DAC user's search. The
    *     bulk gives it exactly this many datasets, and each other DAC fewer.
+   * @param dars the original data access requests. A closeout is a row more, so the bulk has more
+   *     DAR rows than this.
    */
-  public record Parameters(int studies, int datasets, int dacs, int largestDac) {
+  public record Parameters(int studies, int datasets, int dacs, int largestDac, int dars) {
     public Parameters {
+      if (dars < 0) {
+        throw new IllegalArgumentException("the DAR count cannot be negative");
+      }
       if (studies < 1
           || datasets < studies
           || dacs < 2
@@ -51,19 +57,24 @@ public final class SearchCorpusBulk {
         throw new IllegalArgumentException("the other DACs cannot stay below the largest");
       }
     }
+
+    /** Sizes without data access requests: the bulk of slice 7. */
+    public Parameters(int studies, int datasets, int dacs, int largestDac) {
+      this(studies, datasets, dacs, largestDac, 0);
+    }
   }
 
   /** The sizes that the tests use. */
   public enum Preset {
     /** Small enough to load into the database in each test run of a pull request. */
-    SMALL(new Parameters(20, 200, 10, 80)),
+    SMALL(new Parameters(20, 200, 10, 80, 40)),
     /** The quantity of production (design section 9.4). */
-    LARGE(new Parameters(2_000, 10_000, 50, 2_000)),
+    LARGE(new Parameters(2_000, 10_000, 50, 2_000, 4_000)),
     /**
      * Five times production: headroom for growth, so the parity tests can show that a query plan
      * still holds when the data outgrows today's.
      */
-    EXTRA_LARGE(new Parameters(10_000, 50_000, 100, 10_000));
+    EXTRA_LARGE(new Parameters(10_000, 50_000, 100, 10_000, 20_000));
 
     private final Parameters parameters;
 
@@ -86,6 +97,12 @@ public final class SearchCorpusBulk {
   public static final int FIRST_ALIAS = 1_000_001;
 
   private static final long SEED = 4509;
+
+  /** The data access requests of a researcher, on average. */
+  private static final int DARS_PER_RESEARCHER = 4;
+
+  /** The signing official of each bulk closeout, at the institution of each bulk researcher. */
+  public static final String SIGNING_OFFICIAL = KEY_PREFIX + "signing-official";
 
   /** The words of a study description, so a text search matches some studies and not others. */
   private static final List<String> TOPICS =
@@ -116,6 +133,23 @@ public final class SearchCorpusBulk {
    *       that is not approved is published. Of the approved, 90% are published, 9% unpublished
    *       (the publication check reports them as never published, for an admin to decide) and 1% in
    *       a state where the index and the two dates disagree.
+   *   <li>Researchers: one for each {@value #DARS_PER_RESEARCHER} DARs, with the Researcher role
+   *       only and an institution, and a signing official there, if the bulk has DARs. Each DAR
+   *       draws its researcher at random, so a researcher may have no DAR.
+   *   <li>DARs, drawn after each other row, so they change none: a researcher at random, and one
+   *       dataset in seven of ten, two in two, three in one, drawn from the requestable datasets
+   *       (controlled, approved, published, of a public study or of none), more often the first
+   *       ones, so some datasets are popular. Each bulk DAC has a chair to cast the final vote, so
+   *       any of them may be decided. A researcher may name a dataset in two DARs: no rule of
+   *       DataAccessRequestService.validateDar reads their other DARs. The states: 10% draft, 15%
+   *       submitted, 40% approved, 10% denied, 5% canceled, 10% closed out (a closeout row more, by
+   *       the bulk signing official) and 10% expired. A closeout is newer than its parent and
+   *       inside the parent's term; half the closed-out parents are {@link SearchCorpus#TERM_DAYS}
+   *       days old or older, as each expired DAR is, and each other DAR is younger. One non-draft
+   *       DAR in ten names datasets of private studies instead: the study was hidden after the
+   *       submission, which the app allows (DataAccessRequestService checks visibility when a
+   *       researcher creates a draft, adds datasets to one, or submits, and never after), and which
+   *       the DAR grant of docs/plans/typed-search-contract.md section 3 is for.
    * </ul>
    */
   public static SearchCorpus generate(Parameters parameters) {
@@ -195,8 +229,103 @@ public final class SearchCorpusBulk {
               approval,
               Boolean.TRUE.equals(approval) ? publication(random) : Publication.PUBLISHED));
     }
+    List<DarRow> dars = dars(random, parameters.dars(), users, studies, datasets);
     return new SearchCorpus(
-        List.copyOf(users), List.copyOf(dacs), List.copyOf(studies), List.copyOf(datasets));
+        List.copyOf(users),
+        List.copyOf(dacs),
+        List.copyOf(studies),
+        List.copyOf(datasets),
+        List.of(),
+        dars);
+  }
+
+  /** Adds the researchers and signing official to users, and draws the DARs. */
+  private static List<DarRow> dars(
+      Random random,
+      int count,
+      List<UserRow> users,
+      List<StudyRow> studies,
+      List<DatasetRow> datasets) {
+    if (count == 0) {
+      return List.of();
+    }
+    Set<String> publicStudies = new LinkedHashSet<>();
+    studies.stream().filter(StudyRow::publicVisibility).forEach(s -> publicStudies.add(s.key()));
+    List<Integer> requestable = new ArrayList<>();
+    List<Integer> hidden = new ArrayList<>();
+    for (DatasetRow d : datasets) {
+      if ("controlled".equals(d.accessManagement())
+          && Boolean.TRUE.equals(d.dacApproval())
+          && d.publication() == Publication.PUBLISHED) {
+        boolean visible = d.studyKey() == null || publicStudies.contains(d.studyKey());
+        (visible ? requestable : hidden).add(d.alias());
+      }
+    }
+    if (requestable.isEmpty()) {
+      throw new IllegalArgumentException("no dataset is requestable, so no DAR can name one");
+    }
+    List<String> researchers = new ArrayList<>();
+    for (int i = 1; i <= Math.max(1, count / DARS_PER_RESEARCHER); i++) {
+      researchers.add(key("researcher", i));
+      users.add(user(key("researcher", i), UserRoles.RESEARCHER));
+    }
+    users.add(user(SIGNING_OFFICIAL, UserRoles.SIGNINGOFFICIAL));
+
+    int term = SearchCorpus.TERM_DAYS;
+    List<DarRow> dars = new ArrayList<>();
+    for (int i = 1; i <= count; i++) {
+      String key = key("dar", i);
+      int state = random.nextInt(20);
+      String researcher = researchers.get(random.nextInt(researchers.size()));
+      int draw = random.nextInt(10);
+      // A submitted DAR whose study was hidden after the submission: no check reads it again.
+      List<Integer> pool =
+          random.nextInt(10) == 0 && state >= 2 && !hidden.isEmpty() ? hidden : requestable;
+      int size = Math.min(pool.size(), draw < 7 ? 1 : draw < 9 ? 2 : 3);
+      List<Integer> aliases = new ArrayList<>();
+      while (aliases.size() < size) {
+        int alias = pool.get(skewed(random, pool.size()));
+        if (!aliases.contains(alias)) {
+          aliases.add(alias);
+        }
+      }
+      aliases = List.copyOf(aliases);
+      // Each age is below the term but those of an expired DAR (365 to 729 days) and of half the
+      // closed-out parents (365 to 728, below): 1 to 364 days.
+      int recent = 1 + random.nextInt(term - 1);
+      int expired = term + random.nextInt(term);
+      if (state < 2) {
+        dars.add(new DarRow(key, researcher, null, aliases, null, false, null, null));
+      } else if (state < 5) {
+        dars.add(new DarRow(key, researcher, null, aliases, recent, false, null, null));
+      } else if (state < 13) {
+        dars.add(new DarRow(key, researcher, null, aliases, recent, false, true, null));
+      } else if (state < 15) {
+        dars.add(new DarRow(key, researcher, null, aliases, recent, false, false, null));
+      } else if (state < 16) {
+        dars.add(new DarRow(key, researcher, null, aliases, recent, true, null, null));
+      } else if (state < 18) {
+        // The closeout is newer than its parent, inside the parent's term, and younger than the
+        // term. Half the parents are 365 to 728 days old: the closeout, not the term, ended their
+        // access.
+        int parentAge = state == 16 ? recent : recent + term - 1;
+        int oldest = Math.max(0, parentAge - term + 1);
+        dars.add(new DarRow(key, researcher, null, aliases, parentAge, false, true, null));
+        dars.add(
+            new DarRow(
+                key + "-closeout",
+                researcher,
+                key,
+                aliases,
+                oldest + random.nextInt(Math.min(parentAge, term) - oldest),
+                false,
+                null,
+                SIGNING_OFFICIAL));
+      } else {
+        dars.add(new DarRow(key, researcher, null, aliases, expired, false, true, null));
+      }
+    }
+    return List.copyOf(dars);
   }
 
   /**
