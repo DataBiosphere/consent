@@ -97,12 +97,10 @@ public class TDRService implements ConsentLogger {
    * The approved users of {@link #getApprovedUsersForDataset(AuthUser, Dataset)}, each with the NIH
    * account linked to their DUOS user now and the NIH accounts their approved DARs hold for them.
    *
-   * <p>The DAR account of a submitter is the linked account saved on the DAR at submission. The
-   * link expiration is only shown when the user account is the same as one or more of the DAR
-   * accounts.
-   *
-   * <p>This method does not yet include the lab and internal collaborators of a DAR, so it must not
-   * replace {@link #getApprovedUsersForDataset(AuthUser, Dataset)}.
+   * <p>For a DAR's submitter, the DAR account is the linked account saved on the DAR at submission.
+   * For a lab or internal collaborator, it is the eRA Commons ID the submitter typed on the DAR,
+   * and the user account is that of the DUOS user with the same email, if there is one. The link
+   * expiration is only shown when the user account is the same as one or more of the DAR accounts.
    */
   public ApprovedUsersWithNihAccounts getApprovedUsersWithNihAccountsForDataset(
       AuthUser authUser, Dataset dataset) {
@@ -110,6 +108,14 @@ public class TDRService implements ConsentLogger {
         dataAccessRequestService.getApprovedDARsForDataset(dataset);
     DarPeople people = collectDarPeople(dars);
     Map<String, String> approvedEmailsByKey = findEmailsWithLibraryCard(people);
+    // Sam has an endpoint for validating a single email at a time, so only ask about the
+    // collaborators that have a library card. A submitter does not need the check.
+    approvedEmailsByKey
+        .keySet()
+        .removeIf(
+            key ->
+                !people.submitterIdsByKey.containsKey(key)
+                    && !existsInSam(authUser, people.emailsByKey.get(key)));
     Map<String, UserNihLink> linksByKey = findNihLinks(people, approvedEmailsByKey.keySet());
 
     List<ApprovedUserWithNihAccounts> approvedUsers =
@@ -135,11 +141,15 @@ public class TDRService implements ConsentLogger {
     return new ApprovedUsersWithNihAccounts(approvedUsers);
   }
 
-  /** The submitters of a set of DARs, keyed on the lower-case email. */
+  /**
+   * The people named on a set of DARs. Everything is keyed on the lower-case email, so a person who
+   * is the submitter of one DAR and a collaborator on another is one entry.
+   */
   private static final class DarPeople {
     /** The email as first seen on a DAR. */
     private final Map<String, String> emailsByKey = new LinkedHashMap<>();
 
+    /** Only a submitter has a user id on the DAR. */
     private final Map<String, Integer> submitterIdsByKey = new HashMap<>();
 
     private final Map<String, Map<List<String>, DarNihAccount>> darAccountsByKey = new HashMap<>();
@@ -185,8 +195,21 @@ public class TDRService implements ConsentLogger {
         people.add(submitter.getEmail(), dar, dar.getEraCommonsId());
         people.submitterIdsByKey.putIfAbsent(emailKey(submitter.getEmail()), submitter.getUserId());
       }
+      collaboratorsOf(dar)
+          .forEach(
+              collaborator -> people.add(collaborator.email(), dar, collaborator.eraCommonsId()));
     }
     return people;
+  }
+
+  private static List<Collaborator> collaboratorsOf(DataAccessRequest dar) {
+    if (dar.getData() == null) {
+      return List.of();
+    }
+    return dar.getData().getLabAndInternalCollaborators().stream()
+        .filter(Objects::nonNull)
+        .filter(collaborator -> isNotBlank(collaborator.email()))
+        .toList();
   }
 
   /** Filter to people that have a library card. As in v1, the email shown is the library card's. */
@@ -204,7 +227,15 @@ public class TDRService implements ConsentLogger {
     return approvedEmailsByKey;
   }
 
-  /** The NIH link of each approved person. A submitter is found by the user id on the DAR. */
+  /**
+   * The NIH link of each approved person that has a DUOS user. A submitter is found by the user id
+   * on the DAR. A collaborator has no user id on the DAR, so is found by email.
+   *
+   * <p>Two users can have emails that differ only in case, because the unique constraint on the
+   * user email is case-sensitive. Such an email does not identify one user, so the result has no
+   * link for it. This holds for submitters, for collaborators, and for a submitter and a
+   * collaborator that are two different users.
+   */
   private Map<String, UserNihLink> findNihLinks(DarPeople people, Collection<String> approvedKeys) {
     if (approvedKeys.isEmpty()) {
       return Map.of();
@@ -212,12 +243,30 @@ public class TDRService implements ConsentLogger {
     List<Integer> submitterIds =
         approvedKeys.stream().map(people.submitterIdsByKey::get).filter(Objects::nonNull).toList();
     Map<Integer, UserNihLink> linksByUserId = new HashMap<>();
-    for (UserNihLink link : userDAO.findNihLinksByUserIdsOrEmails(submitterIds, List.of())) {
+    Map<String, Map<Integer, UserNihLink>> usersByEmailKey = new HashMap<>();
+    for (UserNihLink link :
+        userDAO.findNihLinksByUserIdsOrEmails(submitterIds, List.copyOf(approvedKeys))) {
       linksByUserId.putIfAbsent(link.userId(), link);
+      if (isNotBlank(link.email())) {
+        usersByEmailKey
+            .computeIfAbsent(emailKey(link.email()), k -> new LinkedHashMap<>())
+            .putIfAbsent(link.userId(), link);
+      }
     }
     Map<String, UserNihLink> linksByKey = new HashMap<>();
     for (String key : approvedKeys) {
-      UserNihLink link = linksByUserId.get(people.submitterIdsByKey.get(key));
+      Collection<UserNihLink> usersWithEmail = usersByEmailKey.getOrDefault(key, Map.of()).values();
+      if (usersWithEmail.size() > 1) {
+        logWarn(
+            "More than one user has the email of an approved person. User ids: %s"
+                .formatted(usersWithEmail.stream().map(UserNihLink::userId).toList()));
+        continue;
+      }
+      Integer submitterId = people.submitterIdsByKey.get(key);
+      UserNihLink link =
+          submitterId == null
+              ? usersWithEmail.stream().findFirst().orElse(null)
+              : linksByUserId.get(submitterId);
       if (link != null) {
         linksByKey.put(key, link);
       }
