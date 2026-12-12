@@ -1,0 +1,329 @@
+{
+  "requests": {
+    "counts-library-assets": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-assets-models-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match_phrase": {"study.assets.models.format": "onnx"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.models.license": "mit"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.models.cloud": "GCP"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.models.tags": "genomics"}}]}}, {"bool": {"should": [{"term": {"study.assets.models.accessManagement.keyword": "controlled"}}]}}, {"bool": {"should": [{"term": {"study.assets.models.dataUseSummary.primary.code.keyword": "GRU"}}]}}, {"bool": {"should": [{"term": {"study.assets.models.dataUseSummary.secondary.code.keyword": "NPU"}}]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-assets-workspaces-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match_phrase": {"study.assets.workspaces.tools": "Jupyter"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.workspaces.platform": "Terra"}}]}}, {"bool": {"should": [{"term": {"study.assets.workspaces.accessManagement.keyword": "controlled"}}]}}, {"bool": {"should": [{"term": {"study.assets.workspaces.dataUseSummary.primary.code.keyword": "HMB"}}]}}, {"bool": {"should": [{"term": {"study.assets.workspaces.dataUseSummary.secondary.code.keyword": "GSO"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.workspaces.cloud": "GCP"}}]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-assets-biospecimens-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"range": {"study.assets.biospecimens.postMortemInterval.value": {"gte": 0, "lte": 24}}}, {"bool": {"should": [{"match_phrase": {"study.assets.biospecimens.postMortemInterval.unit": "HOURS"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.biospecimens.specimenType": "BLOOD"}}]}}, {"range": {"study.assets.biospecimens.dateOfCollection": {"lte": "2023-06-30"}}}, {"bool": {"should": [{"match_phrase": {"study.assets.biospecimens.optionalDataUse": "GRU"}}]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-assets-clinical-trials-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match_phrase": {"study.assets.clinicalTrials.status": "Recruiting"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.clinicalTrials.phase": "Phase 2"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.clinicalTrials.interventionType": "Drug"}}]}}, {"bool": {"should": [{"match_phrase": {"study.assets.clinicalTrials.registry": "ClinicalTrials.gov"}}]}}, {"bool": {"must": [{"range": {"study.assets.clinicalTrials.startDate": {"gte": "2019-01-01"}}}, {"range": {"study.assets.clinicalTrials.endDate": {"lte": "2025-12-31"}}}]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-assets-publications-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"term": {"study.assets.publications.journal.keyword": "Nature Genetics"}}]}}, {"bool": {"should": [{"term": {"study.assets.publications.access.keyword": "Open Access"}}]}}, {"range": {"study.assets.publications.publishedDate": {"gte": "2018-01-01"}}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-assets-presentations-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"term": {"study.assets.presentations.event.keyword": "ASHG"}}]}}, {"bool": {"should": [{"term": {"study.assets.presentations.format.keyword": "Poster"}}]}}, {"bool": {"should": [{"term": {"study.assets.presentations.access.keyword": "Public"}}]}}, {"range": {"study.assets.presentations.date": {"gte": "2021-01-01", "lte": "2024-12-31"}}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-assets-intellectual-properties-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"term": {"study.assets.intellectualProperties.type.keyword": "Patent"}}]}}, {"bool": {"should": [{"term": {"study.assets.intellectualProperties.status.keyword": "Granted"}}]}}, {"range": {"study.assets.intellectualProperties.filingDate": {"gte": "2015-01-01"}}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    },
+    "counts-library-assets-funding-resources-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts (tab counts)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"term": {"study.assets.funding.funderName.keyword": "NIH"}}]}}, {"bool": {"must": [{"range": {"study.assets.funding.startDate": {"gte": "2016-01-01"}}}]}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.*"]}}}}}}
+    }
+  },
+  "pairs": [
+    {
+      "id": "models-sort",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "eachSort": ["name", "studyName", "duosIdentifier", "format", "license", "accessManagement"],
+      "browser": {"assetType": "models", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "accessManagement sorts by the stored value; the browser sorts by its label", "status": "proposed"}]
+    },
+    {
+      "id": "models-sort-page",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "models", "sort": {"field": "name", "order": "asc"}, "page": {"page": 0, "pageSize": 25}},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "sort": {"key": "name", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts every row before it takes the page; the browser sorts only the 25 rows of the page", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "models-sort-maintainerName",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "models", "sort": {"field": "maintainer", "order": "asc"}, "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "sort": {"key": "maintainerName", "order": "asc"}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "workspaces-sort",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "eachSort": ["name", "studyName", "duosIdentifier", "platform", "description", "accessManagement"],
+      "browser": {"assetType": "workspaces", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "accessManagement sorts by the stored value; the browser sorts by its label", "status": "proposed"}]
+    },
+    {
+      "id": "biospecimens-sort",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "eachSort": ["studyName", "duosIdentifier", "sampleId", "specimenType", "donorId", "dateOfCollection"],
+      "browser": {"assetType": "biospecimens", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "biospecimens", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "clinical_trials-sort",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "eachSort": ["title", "studyName", "identifier", "status", "phase", "interventionType", "sponsor", "startDate"],
+      "browser": {"assetType": "clinical_trials", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "clinical_trials", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "publications-sort",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "eachSort": ["title", "studyName", "journal", "publishedDate", "pubmedId", "doi", "access", "citation"],
+      "browser": {"assetType": "publications", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "publications", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "presentations-sort",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "eachSort": ["title", "studyName", "event", "date", "location", "format", "access", "citation"],
+      "browser": {"assetType": "presentations", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "presentations", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "intellectual_properties-sort",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "eachSort": ["title", "studyName", "type", "patentNumber", "assignee", "status", "filingDate", "contact"],
+      "browser": {"assetType": "intellectual_properties", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "intellectual_properties", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "funding_resources-sort",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "eachSort": ["studyName", "fundingId", "funderName", "funderProgram", "grantNumber", "projectTitle", "startDate"],
+      "browser": {"assetType": "funding_resources", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "funding_resources", "scope": {"library": null}, "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "order", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "models-row-filters",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-models-filters",
+      "browser": {"assetType": "models", "page": {"page": 0, "pageSize": 10000}, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "filters": [{"key": "modelFormat", "values": ["onnx"]}, {"key": "modelLicense", "values": ["mit"]}, {"key": "modelCloud", "values": ["GCP"]}, {"key": "modelTags", "values": ["genomics"]}, {"key": "modelAccessManagement", "values": ["controlled"]}, {"key": "modelDataUse", "values": ["GRU"]}, {"key": "modelDataUseModifiers", "values": ["NPU"]}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "workspaces-row-filters",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-workspaces-filters",
+      "browser": {"assetType": "workspaces", "page": {"page": 0, "pageSize": 10000}, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "filters": [{"key": "workspaceTools", "values": ["Jupyter"]}, {"key": "workspacePlatform", "values": ["Terra"]}, {"key": "workspaceCloud", "values": ["GCP"]}, {"key": "workspaceAccessManagement", "values": ["controlled"]}, {"key": "workspaceDataUse", "values": ["HMB"]}, {"key": "workspaceDataUseModifiers", "values": ["GSO"]}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "biospecimens-row-filters",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-biospecimens-filters",
+      "browser": {"assetType": "biospecimens", "page": {"page": 0, "pageSize": 10000}, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "biospecimens", "scope": {"library": null}, "filters": [{"key": "biospecimenType", "values": ["BLOOD"]}, {"key": "biospecimenPostMortemIntervalUnit", "values": ["HOURS"]}, {"key": "biospecimenDataUse", "values": ["GRU"]}, {"key": "biospecimenPostMortemInterval", "gte": 0, "lte": 24}, {"key": "biospecimenCollectionDate", "lte": "2023-06-30"}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a biospecimen without a post-mortem interval or a collection date does not match", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "clinical_trials-row-filters",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-clinical-trials-filters",
+      "browser": {"assetType": "clinical_trials", "page": {"page": 0, "pageSize": 10000}, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "clinical_trials", "scope": {"library": null}, "filters": [{"key": "clinicalTrialStatus", "values": ["Recruiting"]}, {"key": "clinicalTrialPhase", "values": ["Phase 2"]}, {"key": "clinicalTrialInterventionType", "values": ["Drug"]}, {"key": "clinicalTrialRegistry", "values": ["ClinicalTrials.gov"]}, {"key": "clinicalTrialDates", "gte": "2019-01-01", "lte": "2025-12-31"}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "publications-row-filters",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-publications-filters",
+      "browser": {"assetType": "publications", "page": {"page": 0, "pageSize": 10000}, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "publications", "scope": {"library": null}, "filters": [{"key": "publicationJournal", "values": ["Nature Genetics"]}, {"key": "publicationAccess", "values": ["Open Access"]}, {"key": "publicationPublishedDate", "gte": "2018-01-01"}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "presentations-row-filters",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-presentations-filters",
+      "browser": {"assetType": "presentations", "page": {"page": 0, "pageSize": 10000}, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "presentations", "scope": {"library": null}, "filters": [{"key": "presentationEvent", "values": ["ASHG"]}, {"key": "presentationFormat", "values": ["Poster"]}, {"key": "presentationAccess", "values": ["Public"]}, {"key": "presentationDate", "gte": "2021-01-01", "lte": "2024-12-31"}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "intellectual_properties-row-filters",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-intellectual-properties-filters",
+      "browser": {"assetType": "intellectual_properties", "page": {"page": 0, "pageSize": 10000}, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "intellectual_properties", "scope": {"library": null}, "filters": [{"key": "ipType", "values": ["Patent"]}, {"key": "ipStatus", "values": ["Granted"]}, {"key": "ipFiledDate", "gte": "2015-01-01"}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "funding_resources-row-filters",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-funding-resources-filters",
+      "browser": {"assetType": "funding_resources", "page": {"page": 0, "pageSize": 10000}, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "funding_resources", "scope": {"library": null}, "filters": [{"key": "fundingFunderName", "values": ["NIH"]}, {"key": "fundingDate", "gte": "2016-01-01"}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "models-filter-of-another-asset-type",
+      "caller": "Asset tabs",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets-publications-filters",
+      "browser": {"assetType": "models", "page": {"page": 0, "pageSize": 10000}},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "filters": [{"key": "publicationJournal", "values": ["Nature Genetics"]}, {"key": "publicationAccess", "values": ["Open Access"]}, {"key": "publicationPublishedDate", "gte": "2018-01-01"}], "page": {"offset": 0, "limit": 10000}},
+      "compare": ["ids", "total"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "models-options",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "models", "options": true},
+      "typed": {"view": "assets", "assetType": "models", "scope": {"library": null}, "facets": [{"key": "modelFormat", "size": 10000}, {"key": "modelLicense", "size": 10000}, {"key": "modelCloud", "size": 10000}, {"key": "modelTags", "size": 10000}, {"key": "modelAccessManagement", "size": 10000}, {"key": "modelDataUse", "size": 10000}, {"key": "modelDataUseModifiers", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    },
+    {
+      "id": "workspaces-options",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "workspaces", "options": true},
+      "typed": {"view": "assets", "assetType": "workspaces", "scope": {"library": null}, "facets": [{"key": "workspaceTools", "size": 10000}, {"key": "workspacePlatform", "size": 10000}, {"key": "workspaceCloud", "size": 10000}, {"key": "workspaceAccessManagement", "size": 10000}, {"key": "workspaceDataUse", "size": 10000}, {"key": "workspaceDataUseModifiers", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    },
+    {
+      "id": "biospecimens-options",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "biospecimens", "options": true},
+      "typed": {"view": "assets", "assetType": "biospecimens", "scope": {"library": null}, "facets": [{"key": "biospecimenDataUse", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    },
+    {
+      "id": "clinical_trials-options",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "clinical_trials", "options": true},
+      "typed": {"view": "assets", "assetType": "clinical_trials", "scope": {"library": null}, "facets": [{"key": "clinicalTrialRegistry", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    },
+    {
+      "id": "publications-options",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "publications", "options": true},
+      "typed": {"view": "assets", "assetType": "publications", "scope": {"library": null}, "facets": [{"key": "publicationJournal", "size": 10000}, {"key": "publicationAccess", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    },
+    {
+      "id": "presentations-options",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "presentations", "options": true},
+      "typed": {"view": "assets", "assetType": "presentations", "scope": {"library": null}, "facets": [{"key": "presentationEvent", "size": 10000}, {"key": "presentationFormat", "size": 10000}, {"key": "presentationAccess", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    },
+    {
+      "id": "intellectual_properties-options",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "intellectual_properties", "options": true},
+      "typed": {"view": "assets", "assetType": "intellectual_properties", "scope": {"library": null}, "facets": [{"key": "ipType", "size": 10000}, {"key": "ipStatus", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    },
+    {
+      "id": "funding_resources-options",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "counts-library-assets",
+      "browser": {"assetType": "funding_resources", "options": true},
+      "typed": {"view": "assets", "assetType": "funding_resources", "scope": {"library": null}, "facets": [{"key": "fundingFunderName", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    }
+  ]
+}

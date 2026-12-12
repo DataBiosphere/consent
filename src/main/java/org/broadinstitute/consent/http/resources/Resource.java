@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.broadinstitute.consent.http.cloudstore.UploadTooLargeException;
@@ -305,20 +306,29 @@ public abstract class Resource implements ConsentLogger {
       if (handler != null) {
         return handler.handle(e);
       } else {
-        logException(e);
-        return Response.serverError()
-            .type(MediaType.APPLICATION_JSON)
-            .entity(
-                new Error(e.getMessage(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()))
-            .build();
+        return internalServerError(e);
       }
     } catch (Throwable t) {
       logThrowable(t);
-      return Response.serverError()
-          .type(MediaType.APPLICATION_JSON)
-          .entity(new Error(e.getMessage(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()))
-          .build();
+      return internalServerError(e);
     }
+  }
+
+  /**
+   * Answers an exception no handler maps with a generic 500. The exception's message can hold
+   * internal detail, such as a host or a query, so it goes only to the log, under a reference the
+   * body also carries for support to find it.
+   */
+  private Response internalServerError(Exception e) {
+    String reference = UUID.randomUUID().toString();
+    logException("Internal server error, reference %s:".formatted(reference), e);
+    return Response.serverError()
+        .type(MediaType.APPLICATION_JSON)
+        .entity(
+            new Error(
+                "Internal server error (reference %s)".formatted(reference),
+                Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()))
+        .build();
   }
 
   StreamingOutput createStreamingOutput(InputStream inputStream) {

@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.broadinstitute.consent.http.AbstractTestHelper;
@@ -23,6 +24,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -76,8 +78,8 @@ class StudyPatchTest extends AbstractTestHelper {
             null,
             null,
             List.of("EMAIL1", "EMAIL2"),
-            "01/01/2020",
-            "01/01/2020",
+            "2020-01-01",
+            "2020-01-01",
             mockStudy.getPublicVisibility(),
             null,
             null);
@@ -300,6 +302,179 @@ class StudyPatchTest extends AbstractTestHelper {
             null,
             null);
     assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableDataCustodiansWithoutAStoredValue() {
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("custodian@example.com"),
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertTrue(patch.isPatchable(new Study()));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "String|custodian@example.com",
+        "Json|\"custodian@example.com\"",
+        "Json|null",
+        "Json|"
+      })
+  void testIsPatchableDataCustodiansOverAValueThatIsNotAList(PropertyType type, String value) {
+    Study study = new Study();
+    StudyProperty stored = new StudyProperty();
+    stored.setKey("dataCustodianEmail");
+    stored.setType(type);
+    stored.setValue(value);
+    study.addProperties(stored);
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("custodian@example.com"),
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableDataCustodiansWithADuplicateRow() {
+    Study study = mockStudy();
+    study.addProperties(
+        duplicateRow(
+            DATA_CUSTODIAN_EMAIL,
+            GsonUtil.getInstance().toJson(List.of("EMAIL1", "EMAIL2")),
+            PropertyType.Json));
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("EMAIL1", "EMAIL2"),
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableStudyTypeWithADuplicateRow() {
+    Study study = mockStudy();
+    study.addProperties(
+        duplicateRow(STUDY_TYPE, StudyType.OBSERVATIONAL.value(), PropertyType.String));
+    StudyPatch patch =
+        new StudyPatch(
+            null,
+            StudyType.OBSERVATIONAL,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableStringPropertyWithADuplicateRow() {
+    Study study = mockStudy();
+    study.addProperties(duplicateRow(PHENOTYPE_INDICATION, "CANCER", PropertyType.String));
+    StudyPatch patch =
+        new StudyPatch(
+            null, null, null, null, "CANCER", null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+
+    assertTrue(patch.isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableTargetDateResentAsStored() {
+    Study study = new Study();
+    study.addProperties(
+        new StudyProperty(
+            ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
+            Instant.parse("2025-06-01T00:00:00Z"),
+            PropertyType.Date));
+
+    assertFalse(
+        StudyPatchBuilder.patch().targetDeliveryDate("2025-06-01").build().isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableTargetDateOverAStoredStringRow() {
+    Study study = new Study();
+    study.addProperties(
+        new StudyProperty(
+            ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE, "2025-06-01", PropertyType.String));
+
+    assertTrue(
+        StudyPatchBuilder.patch().targetDeliveryDate("2025-06-01").build().isPatchable(study));
+  }
+
+  @Test
+  void testIsPatchableInvalidTargetDateResentAsStored() {
+    Study study = new Study();
+    study.addProperties(
+        new StudyProperty(
+            ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE, "soon", PropertyType.String));
+
+    assertTrue(StudyPatchBuilder.patch().targetDeliveryDate("soon").build().isPatchable(study));
   }
 
   @Test
@@ -703,6 +878,13 @@ class StudyPatchTest extends AbstractTestHelper {
     assertEquals("Single Cell Portal", patch.externalIdentifierType());
   }
 
+  // mockStudy's rows have no id, so an id keeps this equal-valued row distinct in the set.
+  private StudyProperty duplicateRow(String key, String value, PropertyType type) {
+    StudyProperty duplicate = new StudyProperty(key, value, type);
+    duplicate.setStudyPropertyId(1);
+    return duplicate;
+  }
+
   private Study mockStudy() {
     Study study = new Study();
     study.setName(randomAlphabetic(20));
@@ -720,11 +902,13 @@ class StudyPatchTest extends AbstractTestHelper {
             GsonUtil.getInstance().toJson(List.of("EMAIL1", "EMAIL2")),
             PropertyType.Json),
         new StudyProperty(
-            ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE, "01/01/2020", PropertyType.String),
+            ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
+            Instant.parse("2020-01-01T00:00:00Z"),
+            PropertyType.Date),
         new StudyProperty(
             ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE,
-            "01/01/2020",
-            PropertyType.String));
+            Instant.parse("2020-01-01T00:00:00Z"),
+            PropertyType.Date));
     return study;
   }
 }
