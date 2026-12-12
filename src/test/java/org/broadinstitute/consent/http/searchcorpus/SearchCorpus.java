@@ -1,12 +1,18 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.models.PublicationCheck;
+import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
 import org.broadinstitute.consent.http.models.StudyAssets;
 
 /**
@@ -40,47 +46,85 @@ public record SearchCorpus(
     this(users, dacs, studies, datasets, List.of(), List.of());
   }
 
+  /** This corpus, then another: each list holds the rows of this one, then those of the other. */
+  public SearchCorpus plus(SearchCorpus other) {
+    return new SearchCorpus(
+        concat(users, other.users),
+        concat(dacs, other.dacs),
+        concat(studies, other.studies),
+        concat(datasets, other.datasets),
+        concat(assets, other.assets),
+        concat(dars, other.dars));
+  }
+
+  private static <T> List<T> concat(List<T> first, List<T> second) {
+    return Stream.concat(first.stream(), second.stream()).toList();
+  }
+
   /** The email domain of each corpus user. No message can reach a {@code .invalid} address. */
   public static final String EMAIL_DOMAIN = "corpus.invalid";
 
   /**
-   * Where a dataset is published. Only {@link #PUBLISHED} and {@link #UNPUBLISHED} are consistent;
-   * the others are the differences of the publication check (design section 9.4).
+   * Where a dataset is published: whether it has a document in Elasticsearch, {@code indexed_date}
+   * and {@code index_confirmed_date} (design section 9.4). {@link #disagreement()} is what the
+   * publication check ({@link PublicationCheck}) reports for the dataset. Some names here and there
+   * differ: each constant names its own three sets, and the check names fewer cases.
+   *
+   * <p>Only {@link #PUBLISHED} passes the check. The corpus records no removal from the index (a
+   * {@code DEINDEXED} audit row), so the check reports {@link #UNPUBLISHED} as {@link
+   * Disagreement#NEVER_PUBLISHED}: a dataset an admin may publish, not a broken one. The corpus has
+   * no case of {@link Disagreement#DOCUMENT_WITHOUT_DATASET}, a document of no dataset.
    */
   public enum Publication {
-    PUBLISHED(true, true, true),
-    UNPUBLISHED(false, false, false),
+    PUBLISHED(true, true, true, null),
+    UNPUBLISHED(false, false, false, Disagreement.NEVER_PUBLISHED),
     /** Elasticsearch rejected the write: the date is set and no document exists. */
-    INDEXED_WITHOUT_DOCUMENT(false, true, false),
+    INDEXED_WITHOUT_DOCUMENT(false, true, false, Disagreement.INDEXED_WITHOUT_DOCUMENT),
     /** An old document that no row claims. */
-    DOCUMENT_WITHOUT_INDEXED_DATE(true, false, false),
+    DOCUMENT_WITHOUT_INDEXED_DATE(true, false, false, Disagreement.DOCUMENT_WITHOUT_INDEXED_DATE),
     /**
      * A delete from Elasticsearch failed: {@code deleteIndex} clears {@code indexed_date} first and
-     * {@code index_confirmed_date} only after a clean delete.
+     * {@code index_confirmed_date} only after a clean delete. The check reports the document first.
      */
-    CONFIRMED_WITHOUT_INDEXED_DATE(true, false, true),
-    /** The write was before {@code index_confirmed_date} existed, or was not confirmed. */
-    INDEXED_UNCONFIRMED(true, true, false),
+    CONFIRMED_WITHOUT_INDEXED_DATE(true, false, true, Disagreement.DOCUMENT_WITHOUT_INDEXED_DATE),
+    /**
+     * The write was before {@code index_confirmed_date} existed, or was not confirmed. The check
+     * names it for the document that it has.
+     */
+    INDEXED_UNCONFIRMED(true, true, false, Disagreement.DOCUMENT_NOT_CONFIRMED),
     /**
      * A delete removed the document, but {@code deleteIndex} could not read the database time or
-     * clear {@code index_confirmed_date}: it logs the error and goes on.
+     * clear {@code index_confirmed_date}: it logs the error and goes on. The check names the date
+     * it lacks, not the document.
      */
-    CONFIRMED_WITHOUT_DOCUMENT(false, false, true),
+    CONFIRMED_WITHOUT_DOCUMENT(false, false, true, Disagreement.CONFIRMED_WITHOUT_INDEXED_DATE),
     /**
      * A delete removed the document and left both dates: a reindex set {@code indexed_date} and
      * confirmed after the delete cleared the date, or {@code deleteIndex} could clear neither date
-     * (it logs each database error and goes on).
+     * (it logs each database error and goes on). The check calls it {@link
+     * Disagreement#CONFIRMED_WITHOUT_DOCUMENT}, which is not the corpus constant of that name.
      */
-    DATES_WITHOUT_DOCUMENT(false, true, true);
+    DATES_WITHOUT_DOCUMENT(false, true, true, Disagreement.CONFIRMED_WITHOUT_DOCUMENT);
 
     private final boolean document;
     private final boolean indexedDate;
     private final boolean indexConfirmedDate;
+    private final Disagreement disagreement;
 
-    Publication(boolean document, boolean indexedDate, boolean indexConfirmedDate) {
+    Publication(
+        boolean document,
+        boolean indexedDate,
+        boolean indexConfirmedDate,
+        Disagreement disagreement) {
       this.document = document;
       this.indexedDate = indexedDate;
       this.indexConfirmedDate = indexConfirmedDate;
+      this.disagreement = disagreement;
+    }
+
+    /** What the publication check reports for a dataset of this state, or null for nothing. */
+    public Disagreement disagreement() {
+      return disagreement;
     }
   }
 
@@ -92,7 +136,13 @@ public record SearchCorpus(
   public record UserRow(
       String key, String email, String displayName, Set<UserRoles> roles, boolean hasInstitution) {}
 
-  public record DacRow(String key, String name, Set<String> chairKeys, Set<String> memberKeys) {}
+  public record DacRow(String key, String name, Set<String> chairKeys, Set<String> memberKeys) {
+    /** Read-only copies that keep their order, so a cached corpus cannot change between tests. */
+    public DacRow {
+      chairKeys = Collections.unmodifiableSet(new LinkedHashSet<>(chairKeys));
+      memberKeys = Collections.unmodifiableSet(new LinkedHashSet<>(memberKeys));
+    }
+  }
 
   /**
    * @param publicVisibility never null: {@code study.public_visibility} is {@code NOT NULL}
@@ -134,8 +184,21 @@ public record SearchCorpus(
    * (docs/plans/typed-search-assets-registry.md section 1).
    */
   public enum AssetKind {
-    MODELS(StudyAssets.MODELS, "study_model", "format", "license", "cloud", "tags"),
-    WORKSPACES(StudyAssets.WORKSPACES, "study_workspace", "tools", "platform", "cloud"),
+    MODELS(
+        StudyAssets.MODELS,
+        "study_model",
+        "format",
+        "license",
+        "cloud",
+        "tags",
+        AssetDataUse.ACCESS_MANAGEMENT),
+    WORKSPACES(
+        StudyAssets.WORKSPACES,
+        "study_workspace",
+        "tools",
+        "platform",
+        "cloud",
+        AssetDataUse.ACCESS_MANAGEMENT),
     BIOSPECIMENS(
         StudyAssets.BIOSPECIMENS,
         "study_biospecimen",
@@ -184,10 +247,21 @@ public record SearchCorpus(
 
     /**
      * The entry fields that a row filter key reads (registry section 4), a nested field by its
-     * dotted path. {@code startDate} and {@code endDate} are the two fields of one date key.
+     * dotted path. {@code startDate} and {@code endDate} are the two fields of one date key. The
+     * data use keys are not here: they read codes that the server derives from the entry's {@code
+     * dataUse} (see {@link #hasDataUse()}).
      */
     public List<String> filteredFields() {
       return filteredFields;
+    }
+
+    /**
+     * Whether an entry of the list has a {@code dataUse}, whose summary codes the keys {@code
+     * <type>DataUse} ({@code dataUse.primary[].code}) and {@code <type>DataUseModifiers} ({@code
+     * dataUse.secondary[].code}) read (registry section 4, DT-4689; {@link AssetDataUse}).
+     */
+    public boolean hasDataUse() {
+      return this == MODELS || this == WORKSPACES;
     }
   }
 
@@ -197,8 +271,9 @@ public record SearchCorpus(
    * AssetKind#propertyKey()} (type {@code json}). For a kind with a table, StudyAssetRecordSync
    * then makes a row of each entry: an entry field goes to the column of the same name in snake
    * case ({@code postMortemInterval.value} to {@code post_mortem_interval_value}), and the sync
-   * writes the row id back into the entry. The order matters: the assets view keys an entry of a
-   * kind without a table by its position ({@code pos:<n>}).
+   * writes the row id back into the entry. The order matters: the planned assets view of the typed
+   * search (docs/plans/typed-search-contract.md) keys an entry of a kind without a table by its
+   * position ({@code pos:<n>}).
    *
    * @param entry the JSON object of the entry, with the field names of the asset schemas. A field
    *     without a value is absent. It holds no record id: the sync gives those out.
@@ -253,10 +328,10 @@ public record SearchCorpus(
    * One {@code data_access_request} row. A loader gives each submitted original DAR its own {@code
    * dar_collection}, and a closeout the collection of its parent; a draft has none. It writes a
    * {@code dar_dataset} row for each alias, for a draft too (DataAccessRequestService
-   * .insertDraftDataAccessRequest); a closeout, each dataset of the collection
-   * (DataAccessRequestService replaces the selection with findDatasetIdsByCollectionId). The
-   * researcher needs a library card to file a DAR, and the approval rules join {@code
-   * library_card}, so the loader gives each researcher one.
+   * .insertDraftDataAccessRequest). A closeout names each dataset of its parent, the one original
+   * of the collection (DataAccessRequestService replaces the selection with
+   * findDatasetIdsByCollectionId). The researcher needs a library card to file a DAR, and the
+   * approval rules join {@code library_card}, so the loader gives each researcher one.
    *
    * @param parentKey null for an original DAR; the DAR that a closeout closes
    * @param submittedDaysAgo null for a draft. The approval rules compare {@code submission_date}
@@ -265,11 +340,14 @@ public record SearchCorpus(
    * @param canceled true for {@code data.status} {@code Canceled}. A researcher cannot cancel a DAR
    *     with elections (DarCollectionService.cancelDarCollectionAsResearcher), so it has none.
    * @param approved null for a DAR without elections. Otherwise each dataset of the DAR has one
-   *     DataAccess election with status {@code Closed} and one FINAL vote with this value, as
-   *     VoteServiceDAO.updateVotesWithValue leaves them. Only a chair has a FINAL vote
-   *     (VoteService.createVotesForUser), so the voter is a chair of the dataset's DAC. The loader
-   *     dates the election and vote after the submission (DarCollectionService.hasCurrentElection)
-   *     and before any closeout of the collection, since VoteService rejects a later vote.
+   *     DataAccess election with status {@code Closed} and the votes that the app opens
+   *     (DarCollectionServiceDAO.createElectionsForDarByUser, DarCollectionService
+   *     .createVotesForAllUsers): a DAC vote for each chair and member of the dataset's DAC, and a
+   *     CHAIRPERSON, a FINAL and an AGREEMENT vote for each chair. As
+   *     VoteServiceDAO.updateVotesWithValue leaves them, the FINAL vote of one chair carries this
+   *     value, so the dataset's DAC needs a chair. The loader dates the election and its votes
+   *     after the submission (DarCollectionService.hasCurrentElection) and before any closeout of
+   *     the collection, since VoteService rejects a later vote.
    * @param signingOfficialKey for a closeout only: the signing official of {@code
    *     data.closeoutSupplement}, at the institution of the researcher
    *     (DataAccessRequestService.validateCloseoutSigningOfficial). The supplement also needs
@@ -288,7 +366,8 @@ public record SearchCorpus(
   /**
    * The state of each original DAR, by its key. A closeout has none of its own. As in
    * DarMetricsDAO.EXPIRATIONS, a closeout ends the access when it is filed before the term runs
-   * out; otherwise the term does. A closeout on the parent's own day counts.
+   * out; otherwise the term does. A closeout is a day or more newer than its parent: the loader
+   * rejects one that is not, since the election falls between the two.
    */
   public Map<String, DarState> darStates() {
     Map<String, DarRow> byKey =

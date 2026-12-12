@@ -1,13 +1,14 @@
 package org.broadinstitute.consent.http.service.dao;
 
-import com.google.inject.Inject;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.broadinstitute.consent.http.db.DaaDAO;
 import org.broadinstitute.consent.http.db.DacDAO;
 import org.broadinstitute.consent.http.enumeration.AuditActions;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.Dac;
 import org.broadinstitute.consent.http.models.DacDatasetExternalizationRequest;
 import org.broadinstitute.consent.http.models.DacDatasetExternalizationResponse;
@@ -161,9 +162,15 @@ public class DacServiceDAO implements ConsentLogger {
             WHERE d.dataset_id IN (<datasetIds>)
           """;
 
-  @Inject
+  private final boolean searchRowWrites;
+
   public DacServiceDAO(Jdbi jdbi) {
+    this(jdbi, false);
+  }
+
+  public DacServiceDAO(Jdbi jdbi, boolean searchRowWrites) {
     this.jdbi = jdbi;
+    this.searchRowWrites = searchRowWrites;
   }
 
   public void deleteDacAndRemoveDaaAssociation(User user, Dac dac) throws IllegalArgumentException {
@@ -220,14 +227,37 @@ public class DacServiceDAO implements ConsentLogger {
         });
   }
 
-  public DacDatasetExternalizationResponse convertDacDatasetsToExternal(
+  /**
+   * The response of a conversion to external, and the ids to send to Elasticsearch after the
+   * commit: each dataset that the transaction read as convertible and then wrote or, while the
+   * search row writes are on, only those published at the commit. A dry run has none.
+   *
+   * <p>While the search row writes are off, the read takes no lock. A write that commits between
+   * the read and the updates can thus change a dataset of this list, and the list still has it.
+   * Elasticsearch reads each dataset again, so it gets the committed state. While the writes are
+   * on, the transaction locks the datasets before the read, so a write that takes the locks of
+   * {@link DatasetPublication#lockForWrite} waits.
+   */
+  public record Externalization(
+      DacDatasetExternalizationResponse response, List<Integer> indexIds) {}
+
+  public Externalization convertDacDatasetsToExternal(
       Integer dacId, Integer userId, DacDatasetExternalizationRequest request) {
     Instant startedAt = Instant.now();
     return jdbi.inTransaction(
         handle -> {
           List<Integer> datasetIds = findDatasetIdsForDac(handle, dacId);
           if (datasetIds.isEmpty()) {
-            return buildEmptyResponse(dacId, request, startedAt);
+            return new Externalization(buildEmptyResponse(dacId, request, startedAt), List.of());
+          }
+          if (searchRowWrites && !request.isDryRun()) {
+            // The locks of a dataset write, before the first read that the updates depend on: the
+            // DACs, then the datasets by id. The conversion changes no study, so it locks none.
+            DatasetPublication.lockForWrite(handle, datasetIds);
+            if (!Set.copyOf(datasetIds).equals(Set.copyOf(findDatasetIdsForDac(handle, dacId)))) {
+              throw new ConsentConflictException(
+                  "The datasets of the DAC changed during the conversion");
+            }
           }
 
           List<Integer> convertibleDatasetIds =
@@ -236,18 +266,25 @@ public class DacServiceDAO implements ConsentLogger {
 
           ExternalizationMetrics metrics = computeMetrics(handle, convertibleDatasetIds, request);
 
+          List<Integer> indexIds = List.of();
           if (!request.isDryRun() && !convertibleDatasetIds.isEmpty()) {
             executeExternalizationUpdates(handle, convertibleDatasetIds, userId, request);
+            indexIds =
+                searchRowWrites
+                    ? DatasetPublication.refresh(handle, convertibleDatasetIds)
+                    : convertibleDatasetIds.stream().sorted().toList();
           }
 
-          return buildResponse(
-              dacId,
-              request,
-              startedAt,
-              datasetIds.size(),
-              convertibleDatasetIds.size(),
-              externalDatasets,
-              metrics);
+          return new Externalization(
+              buildResponse(
+                  dacId,
+                  request,
+                  startedAt,
+                  datasetIds.size(),
+                  convertibleDatasetIds.size(),
+                  externalDatasets,
+                  metrics),
+              indexIds);
         });
   }
 
@@ -413,26 +450,4 @@ public class DacServiceDAO implements ConsentLogger {
 
   private record ExternalizationMetrics(
       int darDatasetApprovalsRevoked, int usersWithAccessRemoved, int openElectionsCanceled) {}
-
-  public List<Integer> findConvertibleDatasetIds(
-      Integer dacId, DacDatasetExternalizationRequest request) {
-    return jdbi.withHandle(
-        handle -> {
-          List<Integer> datasetIds;
-          try (var dacQuery = handle.createQuery(FIND_DATASET_IDS_FOR_DAC_STATEMENT)) {
-            datasetIds = dacQuery.bind(DAC_ID, dacId).mapTo(Integer.class).list();
-          }
-          if (datasetIds.isEmpty()) {
-            return List.of();
-          }
-          List<String> accessManagementValues = getAccessManagementValues(request);
-          try (var convertibleQuery = handle.createQuery(FIND_CONVERTIBLE_DATASET_IDS_STATEMENT)) {
-            return convertibleQuery
-                .bindList(DATASET_IDS, datasetIds)
-                .bindList(ACCESS_MANAGEMENT_VALUES, accessManagementValues)
-                .mapTo(Integer.class)
-                .list();
-          }
-        });
-  }
 }

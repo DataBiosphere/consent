@@ -5,6 +5,7 @@ import static org.broadinstitute.consent.http.models.StudyPatch.EXTERNAL_IDENTIF
 import static org.broadinstitute.consent.http.models.dataset_registration_v1.builder.DatasetRegistrationSchemaV1Builder.data;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -134,18 +135,7 @@ public class DatasetDocumentBuilder implements ConsentLogger {
         .ifPresent(prop -> term.setSpecies(prop.getValue().toString()));
 
     findStudyProperty(study.getProperties(), "dataCustodianEmail")
-        .ifPresent(
-            prop -> {
-              JsonArray jsonArray = (JsonArray) prop.getValue();
-              List<String> dataCustodianEmail = new ArrayList<>();
-              jsonArray.forEach(
-                  email -> {
-                    if (!email.isJsonNull()) {
-                      dataCustodianEmail.add(email.getAsString());
-                    }
-                  });
-              term.setDataCustodianEmail(dataCustodianEmail);
-            });
+        .ifPresent(prop -> term.setDataCustodianEmail(dataCustodianEmails(prop.getValue())));
 
     if (Objects.nonNull(study.getCreateUserId())) {
       term.setDataSubmitterId(study.getCreateUserId());
@@ -206,6 +196,24 @@ public class DatasetDocumentBuilder implements ConsentLogger {
     return (props == null)
         ? Optional.empty()
         : props.stream().filter(p -> p.getKey().equals(key)).findFirst();
+  }
+
+  /** A JSON array of emails, skipping nulls, or a plain string read as one email. */
+  private static List<String> dataCustodianEmails(Object value) {
+    if (value instanceof JsonArray jsonArray) {
+      List<String> emails = new ArrayList<>();
+      jsonArray.forEach(
+          email -> {
+            if (!email.isJsonNull()) {
+              emails.add(email.getAsString());
+            }
+          });
+      return emails;
+    }
+    if (value instanceof JsonElement element) {
+      return element.isJsonPrimitive() ? List.of(element.getAsString()) : List.of();
+    }
+    return List.of(value.toString());
   }
 
   /**

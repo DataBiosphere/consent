@@ -37,6 +37,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,6 +46,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.AbstractTestHelper;
@@ -57,6 +59,7 @@ import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.DataUseTranslationType;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.mail.message.DatasetApprovedMessage;
 import org.broadinstitute.consent.http.mail.message.DatasetDeniedMessage;
 import org.broadinstitute.consent.http.models.ApprovedDataset;
@@ -87,6 +90,7 @@ import org.broadinstitute.consent.http.service.DatasetService.StudyPageAccess;
 import org.broadinstitute.consent.http.service.ElasticSearchService.Reindex;
 import org.broadinstitute.consent.http.service.dao.DatasetDeletionException;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
+import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO.ApprovalUpdate;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.BeforeEach;
@@ -683,13 +687,69 @@ class DatasetServiceTest extends AbstractTestHelper {
     Dac dac = new Dac();
     dac.setName("DAC NAME");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, true, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
     assertTrue(returnedDataset.getDacApproval());
+    verify(elasticSearchService).indexDatasets(List.of(1));
 
     // send approved email
     verify(emailService, times(1)).sendMessage(any(DatasetApprovedMessage.class), any());
+  }
+
+  @Test
+  void testApproveDatasetSendsNothingToElasticsearchForAnUnpublishedDataset() throws Exception {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    dataset.setDacId(3);
+    User user = new User();
+    user.setUserId(1);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, true, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of()));
+    when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
+
+    datasetService.approveDataset(dataset, user, true);
+
+    verify(elasticSearchService, never()).indexDatasets(any());
+  }
+
+  @Test
+  void testApproveDatasetStillSendsTheEmailWhenTheElasticsearchSendThrows() throws Exception {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    dataset.setDacId(3);
+    User user = new User();
+    user.setUserId(1);
+    dataset.setCreateUser(user);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, true, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
+    when(elasticSearchService.indexDatasets(List.of(1))).thenThrow(new IllegalStateException());
+    when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
+    when(dacDAO.findById(3)).thenReturn(new Dac());
+
+    datasetService.approveDataset(dataset, user, true);
+
+    verify(emailService).sendMessage(any(DatasetApprovedMessage.class), any());
+  }
+
+  @Test
+  void testApproveDatasetSendsNoEmailWhenAnotherChairApprovedFirst() throws Exception {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    dataset.setDacId(3);
+    User user = new User();
+    user.setUserId(1);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, true, 1))
+        .thenReturn(new ApprovalUpdate(true, List.of()));
+    when(datasetDAO.findDatasetWithoutFSOInformation(1)).thenReturn(dataset);
+
+    datasetService.approveDataset(dataset, user, true);
+
+    verify(elasticSearchService, never()).indexDatasets(any());
+    verify(dacDAO, never()).findById(any());
+    verify(emailService, never()).sendMessage(any(), any());
   }
 
   @Test
@@ -719,6 +779,8 @@ class DatasetServiceTest extends AbstractTestHelper {
     dac.setName("DAC NAME");
     dac.setEmail("dacEmail@gmail.com");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, false, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
@@ -755,6 +817,8 @@ class DatasetServiceTest extends AbstractTestHelper {
     Dac dac = new Dac();
     dac.setName("DAC NAME");
     when(dacDAO.findById(3)).thenReturn(dac);
+    when(datasetServiceDAO.updateDatasetApproval(1, 3, false, 1))
+        .thenReturn(new ApprovalUpdate(null, List.of(1)));
 
     Dataset returnedDataset = datasetService.approveDataset(dataset, user, payloadBool);
     assertEquals(dataset.getDatasetId(), returnedDataset.getDatasetId());
@@ -790,6 +854,54 @@ class DatasetServiceTest extends AbstractTestHelper {
     InOrder order = inOrder(datasetServiceDAO, elasticSearchService);
     order.verify(datasetServiceDAO).deleteDataset(dataset, mockUser.getUserId());
     order.verify(elasticSearchService).deleteIndex(1, mockUser.getUserId());
+  }
+
+  @Test
+  void testPublishDatasetChangesTheLibraryBeforeTheIndex() throws Exception {
+    Response response = mock(Response.class);
+    when(elasticSearchService.indexDataset(1)).thenReturn(response);
+
+    assertEquals(response, datasetService.publishDataset(1, mockUser.getUserId()));
+
+    InOrder order = inOrder(datasetServiceDAO, elasticSearchService);
+    order.verify(datasetServiceDAO).publishInLibrary(1, mockUser.getUserId());
+    order.verify(elasticSearchService).indexDataset(1);
+  }
+
+  @Test
+  void testPublishDatasetSendsNothingToTheIndexWhenTheLibraryFails() {
+    Integer userId = mockUser.getUserId();
+    doThrow(new ConsentConflictException("changed"))
+        .when(datasetServiceDAO)
+        .publishInLibrary(1, userId);
+
+    assertThrows(ConsentConflictException.class, () -> datasetService.publishDataset(1, userId));
+
+    verifyNoInteractions(elasticSearchService);
+  }
+
+  @Test
+  void testRemoveDatasetChangesTheLibraryBeforeTheIndex() throws Exception {
+    Response response = mock(Response.class);
+    when(elasticSearchService.deleteIndex(1, mockUser.getUserId())).thenReturn(response);
+
+    assertEquals(response, datasetService.removeDataset(1, mockUser.getUserId()));
+
+    InOrder order = inOrder(datasetServiceDAO, elasticSearchService);
+    order.verify(datasetServiceDAO).removeFromLibrary(1, mockUser.getUserId());
+    order.verify(elasticSearchService).deleteIndex(1, mockUser.getUserId());
+  }
+
+  @Test
+  void testRemoveDatasetKeepsTheIndexDocumentWhenTheLibraryFails() {
+    Integer userId = mockUser.getUserId();
+    doThrow(new ConsentConflictException("changed"))
+        .when(datasetServiceDAO)
+        .removeFromLibrary(1, userId);
+
+    assertThrows(ConsentConflictException.class, () -> datasetService.removeDataset(1, userId));
+
+    verifyNoInteractions(elasticSearchService);
   }
 
   private static Dataset deletableDataset(int datasetId, boolean deletable) {
@@ -1294,38 +1406,6 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getApprovedDatasets(anyInt())).thenReturn(List.of(example));
     assertEquals(1, datasetService.getApprovedDatasets(user).size());
     assertTrue(datasetService.getApprovedDatasets(user).getFirst().isApprovedDatasetEqual(example));
-  }
-
-  @Test
-  void testUpdateStudyCustodiansExisting() {
-    User user = new User();
-    user.setEmail("test@gmail.com");
-    Study study = new Study();
-    study.setStudyId(randomInt(100, 10000));
-    StudyProperty prop = new StudyProperty();
-    prop.setValue("[test@gmail.com]");
-    prop.setStudyId(study.getStudyId());
-    prop.setType(PropertyType.Json);
-    prop.setKey(dataCustodianEmail);
-    study.addProperties(prop);
-    when(studyDAO.findStudyById(any())).thenReturn(study);
-
-    datasetService.updateStudyCustodians(user, study.getStudyId(), "[new-user@test.com]");
-    verify(studyDAO, times(1)).updateStudyProperty(any(), any(), any(), any());
-    verify(studyDAO, never()).insertStudyProperty(any(), any(), any(), any());
-  }
-
-  @Test
-  void testUpdateStudyCustodiansNew() {
-    User user = new User();
-    user.setEmail("test@gmail.com");
-    Study study = new Study();
-    study.setStudyId(randomInt(100, 10000));
-    when(studyDAO.findStudyById(any())).thenReturn(study);
-
-    datasetService.updateStudyCustodians(user, study.getStudyId(), "[new-user@test.com]");
-    verify(studyDAO, never()).updateStudyProperty(any(), any(), any(), any());
-    verify(studyDAO, times(1)).insertStudyProperty(any(), any(), any(), any());
   }
 
   @Test
@@ -1978,7 +2058,45 @@ class DatasetServiceTest extends AbstractTestHelper {
     assertDoesNotThrow(() -> datasetService.patchStudy(study.getStudyId(), user, patch));
   }
 
+  @Test
+  void testUpdateStudyCustodiansWritesInOneTransactionThenSyncsTheIndex() {
+    Study study = new Study();
+    study.setStudyId(1);
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(2);
+    User user = new User();
+    user.setEmail("admin@example.com");
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.updateStudyCustodians(1, "[\"custodian@example.com\"]"))
+        .thenReturn(Set.of(2));
+    when(datasetDAO.findDatasetsByIdList(Set.of(2))).thenReturn(List.of(dataset));
+
+    datasetService.updateStudyCustodians(user, 1, "[\"custodian@example.com\"]");
+
+    InOrder order = inOrder(datasetServiceDAO, elasticSearchService);
+    order.verify(datasetServiceDAO).updateStudyCustodians(1, "[\"custodian@example.com\"]");
+    order.verify(elasticSearchService).synchronizeDatasetInESIndex(dataset, false);
+    verify(studyDAO, never()).updateStudyProperty(any(), any(), any(), any());
+    verify(studyDAO, never()).insertStudyProperty(any(), any(), any(), any());
+  }
+
+  @Test
+  void testUpdateStudyCustodiansNotFound() {
+    User user = new User();
+    when(studyDAO.findStudyById(1)).thenReturn(null);
+
+    assertThrows(
+        NotFoundException.class, () -> datasetService.updateStudyCustodians(user, 1, "[]"));
+    verifyNoInteractions(datasetServiceDAO);
+  }
+
   // ==================== convertDatasetToStudy ====================
+
+  private void runsConversionInATransaction(Dataset dataset) {
+    when(datasetDAO.findDatasetById(dataset.getDatasetId())).thenReturn(dataset);
+    when(datasetServiceDAO.convertDatasetToStudy(any(), any(), any(), any()))
+        .thenAnswer(invocation -> invocation.<Supplier<Integer>>getArgument(3).get());
+  }
 
   @Test
   void testConvertDatasetToStudy_NonAdminThrows() {
@@ -2008,6 +2126,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction(dataset);
     Study result = datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     assertNotNull(result);
@@ -2033,9 +2152,12 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetDacId(10, 99);
+    // The transaction's share lock is the only lock on the new DAC
+    verify(datasetServiceDAO).convertDatasetToStudy(eq(10), any(), eq(99), any());
   }
 
   @Test
@@ -2058,9 +2180,58 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
     when(ontologyService.translateDataUse(any(), any())).thenReturn("GRU");
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
-    verify(datasetServiceDAO).updateDatasetDataUse(eq(admin), eq(dataset), eq(dataUse), any());
+    verify(datasetServiceDAO).writeDatasetDataUse(eq(admin), eq(dataset), eq(dataUse), any());
+    verify(datasetServiceDAO, never()).updateDatasetDataUse(any(), any(), any(), any());
+  }
+
+  @Test
+  void testConvertDatasetToStudy_DataUseIsCheckedAgainstTheLockedDataset() {
+    User admin = getAdmin();
+    Dataset dataset = buildDataset(10, 5);
+    setAccessManagement(dataset, AccessManagement.OPEN);
+    DataUse dataUse = new DataUseBuilder().setMethodsResearch(true).build();
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName("Study");
+    conversion.setDataUse(dataUse);
+
+    when(studyDAO.findStudyByName("Study")).thenReturn(null);
+    when(studyDAO.insertStudy(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(42);
+    when(studyDAO.findStudyById(42)).thenReturn(new Study());
+    runsConversionInATransaction(dataset);
+    // Controlled by the time the conversion holds the lock
+    when(datasetDAO.findDatasetById(10)).thenReturn(buildDataset(10, 5));
+    assertThrows(
+        BadRequestException.class,
+        () -> datasetService.convertDatasetToStudy(admin, dataset, conversion));
+    verify(datasetServiceDAO, never()).writeDatasetDataUse(any(), any(), any(), any());
+  }
+
+  @Test
+  void testConvertDatasetToStudy_TargetStudyRenamedIsAConflict() {
+    User admin = getAdmin();
+    Dataset dataset = buildDataset(10, 5);
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName("Existing Study");
+    Study existingStudy = new Study();
+    existingStudy.setStudyId(77);
+    existingStudy.setName("Existing Study");
+    Study renamed = new Study();
+    renamed.setStudyId(77);
+    renamed.setName("Renamed Study");
+    when(studyDAO.findStudyByName("Existing Study")).thenReturn(existingStudy);
+    when(studyDAO.findStudyById(77)).thenReturn(renamed);
+
+    runsConversionInATransaction(dataset);
+    assertThrows(
+        ConsentConflictException.class,
+        () -> datasetService.convertDatasetToStudy(admin, dataset, conversion));
+    verify(studyDAO, never())
+        .updateStudy(
+            any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -2111,6 +2282,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetName(10, "New Dataset Name");
@@ -2141,6 +2313,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getDictionaryTerms())
         .thenReturn(List.of(phenotypeDict, speciesDict, participantsDict));
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO, times(3)).insertDatasetProperties(any());
@@ -2170,6 +2343,36 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of(phenotypeDict));
 
+    runsConversionInATransaction(dataset);
+    datasetService.convertDatasetToStudy(admin, dataset, conversion);
+
+    verify(datasetDAO).updateDatasetProperty(10, 1, "UpdatedPhenotype");
+    verify(datasetDAO, never()).insertDatasetProperties(any());
+  }
+
+  @Test
+  void testConvertDatasetToStudy_LegacyPropWriteUsesTheLockedDataset() {
+    User admin = getAdmin();
+    Dataset dataset = buildDataset(10, 5);
+    DatasetProperty addedBeforeTheLock = new DatasetProperty();
+    addedBeforeTheLock.setPropertyName("Phenotype/Indication");
+    addedBeforeTheLock.setPropertyKey(1);
+    Dataset locked = buildDataset(10, 5);
+    locked.setProperties(Set.of(addedBeforeTheLock));
+
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName("Study");
+    conversion.setPhenotype("UpdatedPhenotype");
+
+    when(studyDAO.findStudyByName("Study")).thenReturn(null);
+    when(studyDAO.insertStudy(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(42);
+    when(studyDAO.findStudyById(42)).thenReturn(new Study());
+    when(datasetDAO.getDictionaryTerms())
+        .thenReturn(List.of(new Dictionary(1, "Phenotype/Indication", false, 1, 1)));
+
+    runsConversionInATransaction(dataset);
+    when(datasetDAO.findDatasetById(10)).thenReturn(locked);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetProperty(10, 1, "UpdatedPhenotype");
@@ -2197,6 +2400,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of(dataLocationDict, urlDict));
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO, times(2)).insertDatasetProperties(any());
@@ -2225,6 +2429,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO).updateDatasetProperty(10, 4, "gs://new-bucket/data");
@@ -2252,9 +2457,11 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
     when(userDAO.findUserByEmail("submitter@test.com")).thenReturn(submitter);
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
-    verify(datasetDAO).updateDatasetCreateUserId(anyInt(), anyInt());
+    verify(datasetDAO).updateDatasetCreateUserId(10, 99);
+    verify(studyDAO).insertStudy(any(), any(), any(), any(), any(), any(), eq(99), any());
   }
 
   @Test
@@ -2276,9 +2483,57 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
     when(userDAO.findUserByEmail("unknown@test.com")).thenReturn(null);
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(datasetDAO, never()).updateDatasetCreateUserId(any(), any());
+    verify(studyDAO).insertStudy(any(), any(), any(), any(), any(), any(), eq(5), any());
+  }
+
+  @Test
+  void testConvertDatasetToStudy_DataSubmitterEmailFoundForAnExistingStudy() {
+    User admin = getAdmin();
+    Dataset dataset = buildDataset(10, 5);
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName("Existing Study");
+    conversion.setDataSubmitterEmail("submitter@test.com");
+    Study existingStudy = new Study();
+    existingStudy.setStudyId(77);
+    existingStudy.setName("Existing Study");
+    User submitter = new User();
+    submitter.setUserId(99);
+
+    when(studyDAO.findStudyByName("Existing Study")).thenReturn(existingStudy);
+    when(studyDAO.findStudyById(77)).thenReturn(existingStudy);
+    when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
+    when(userDAO.findUserByEmail("submitter@test.com")).thenReturn(submitter);
+
+    runsConversionInATransaction(dataset);
+    datasetService.convertDatasetToStudy(admin, dataset, conversion);
+
+    verify(datasetDAO).updateDatasetCreateUserId(10, 99);
+    verify(studyDAO)
+        .updateStudy(
+            eq(77), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(5));
+    verify(studyDAO, never()).insertStudy(any(), any(), any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void testConvertDatasetToStudy_TargetStudyGoneIsNotFound() {
+    User admin = getAdmin();
+    Dataset dataset = buildDataset(10, 5);
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName("Existing Study");
+    Study existingStudy = new Study();
+    existingStudy.setStudyId(77);
+    when(studyDAO.findStudyByName("Existing Study")).thenReturn(existingStudy);
+    when(studyDAO.findStudyById(77)).thenReturn(null);
+
+    runsConversionInATransaction(dataset);
+    assertThrows(
+        NotFoundException.class,
+        () -> datasetService.convertDatasetToStudy(admin, dataset, conversion));
+    verify(datasetDAO, never()).updateStudyId(any(), any());
   }
 
   @Test
@@ -2290,6 +2545,7 @@ class DatasetServiceTest extends AbstractTestHelper {
 
     Study existingStudy = new Study();
     existingStudy.setStudyId(77);
+    existingStudy.setName("Existing Study");
     // Stored PI details a conversion does not carry, so it must pass them straight through
     Institution institution = new Institution();
     institution.setId(9);
@@ -2307,6 +2563,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(77)).thenReturn(existingStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction(dataset);
     Study result = datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     assertNotNull(result);
@@ -2351,6 +2608,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(studyDAO).insertStudyProperty(eq(newStudyId), eq("nihAnvilUse"), any(), any());
@@ -2376,9 +2634,38 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction(dataset);
     datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     verify(studyDAO).updateStudyProperty(eq(newStudyId), eq("nihAnvilUse"), any(), any());
+  }
+
+  @Test
+  void testConvertDatasetToStudy_StudyPropWithANewValueIsUpdated() {
+    User admin = getAdmin();
+    Dataset dataset = buildDataset(10, 5);
+    StudyConversion conversion = new StudyConversion();
+    conversion.setName("Study");
+    conversion.setNihAnvilUse("Yes");
+
+    int studyId = 42;
+    Study study = new Study();
+    study.setStudyId(studyId);
+    StudyProperty stored = new StudyProperty("nihAnvilUse", "No", PropertyType.String);
+    stored.setStudyPropertyId(7);
+    study.addProperties(stored);
+
+    when(studyDAO.findStudyByName("Study")).thenReturn(null);
+    when(studyDAO.insertStudy(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(studyId);
+    when(studyDAO.findStudyById(studyId)).thenReturn(study);
+    when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
+
+    runsConversionInATransaction(dataset);
+    datasetService.convertDatasetToStudy(admin, dataset, conversion);
+
+    verify(studyDAO).updateStudyProperty(studyId, "nihAnvilUse", "string", "Yes");
+    verify(studyDAO, never()).insertStudyProperty(any(), any(), any(), any());
   }
 
   @Test
@@ -2399,6 +2686,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(newStudyId)).thenReturn(createdStudy);
     when(datasetDAO.getDictionaryTerms()).thenReturn(List.of());
 
+    runsConversionInATransaction(dataset);
     Study result = datasetService.convertDatasetToStudy(admin, dataset, conversion);
 
     assertNotNull(result);
@@ -2473,6 +2761,39 @@ class DatasetServiceTest extends AbstractTestHelper {
     when(studyDAO.findStudyById(1)).thenReturn(study);
     when(datasetServiceDAO.patchStudy(any(), any(), any()))
         .thenThrow(new RuntimeException("DB error"));
+
+    assertThrows(
+        InternalServerErrorException.class, () -> datasetService.patchStudy(1, user, patch));
+  }
+
+  @Test
+  void testPatchStudy_DeadlockIsAConflict() {
+    Study study = new Study();
+    study.setStudyId(1);
+    User user = new User();
+    StudyPatch patch =
+        new StudyPatch(
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.patchStudy(any(), any(), any()))
+        .thenThrow(new RuntimeException(new SQLException("deadlock detected", "40P01")));
+
+    assertThrows(ConsentConflictException.class, () -> datasetService.patchStudy(1, user, patch));
+  }
+
+  @Test
+  void testPatchStudy_OtherDatabaseErrorIsAServerError() {
+    Study study = new Study();
+    study.setStudyId(1);
+    User user = new User();
+    StudyPatch patch =
+        new StudyPatch(
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
+    when(studyDAO.findStudyById(1)).thenReturn(study);
+    when(datasetServiceDAO.patchStudy(any(), any(), any()))
+        .thenThrow(new RuntimeException(new SQLException("disk full", "53100")));
 
     assertThrows(
         InternalServerErrorException.class, () -> datasetService.patchStudy(1, user, patch));

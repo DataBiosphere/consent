@@ -422,9 +422,8 @@ class DacServiceTest extends AbstractTestHelper {
     DacDatasetExternalizationResponse expected =
         new DacDatasetExternalizationResponse(
             1, false, "policy update", Instant.now(), Instant.now(), 2, 1, 1, 3, 0, 2);
-    when(dacServiceDAO.findConvertibleDatasetIds(anyInt(), any())).thenReturn(List.of(101, 102));
     when(dacServiceDAO.convertDacDatasetsToExternal(anyInt(), anyInt(), any()))
-        .thenReturn(expected);
+        .thenReturn(new DacServiceDAO.Externalization(expected, List.of(101, 102)));
 
     DacDatasetExternalizationResponse actual = service.convertDacDatasetsToExternal(1, 10, request);
     assertEquals(expected, actual);
@@ -439,11 +438,12 @@ class DacServiceTest extends AbstractTestHelper {
     when(dacDAO.findMembersByDacIdAndRoleId(anyInt(), anyInt())).thenReturn(List.of());
     DacDatasetExternalizationRequest request =
         new DacDatasetExternalizationRequest("policy update", true, true, true, null);
-    when(dacServiceDAO.findConvertibleDatasetIds(anyInt(), any())).thenReturn(List.of(101, 102));
     when(dacServiceDAO.convertDacDatasetsToExternal(anyInt(), anyInt(), any()))
         .thenReturn(
-            new DacDatasetExternalizationResponse(
-                1, true, "policy update", Instant.now(), Instant.now(), 2, 1, 1, 3, 0, 2));
+            new DacServiceDAO.Externalization(
+                new DacDatasetExternalizationResponse(
+                    1, true, "policy update", Instant.now(), Instant.now(), 2, 1, 1, 3, 0, 2),
+                List.of()));
 
     service.convertDacDatasetsToExternal(1, 10, request);
 

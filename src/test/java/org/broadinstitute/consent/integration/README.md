@@ -128,15 +128,16 @@ profile in `pom.xml` — activated by the `CI=true` GitHub Actions sets in every
 to surefire's `excludedGroups`. They start up to three Elasticsearch containers and exist to qualify
 an Elasticsearch version or the Epic D security behavior, which is a deliberate act, not something
 every PR should pay for. The tag sits on `ElasticSearchContainerTests` as well, so a new subclass
-inherits the exclusion.
+inherits the exclusion. (CI also skips the large search corpus loads, tagged
+`large-search-corpus`, which are not Elasticsearch tests.)
 
 Locally, and in the IDE, nothing is excluded — `excludedTestGroups` defaults to empty. To exclude
 them locally as CI does, or to include them in CI, override the property on the command line, which
 takes precedence over the profile:
 
 ```shell
-./mvnw clean test -DexcludedTestGroups=elasticsearch   # skip them, as CI does
-./mvnw clean test -DexcludedTestGroups=                # run everything, even with CI set
+./mvnw clean test -DexcludedTestGroups=elasticsearch,large-search-corpus   # skip them, as CI does
+./mvnw clean test -DexcludedTestGroups=                                    # run everything, even with CI set
 ```
 
 ## Running via Maven

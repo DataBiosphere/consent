@@ -1,5 +1,6 @@
 package org.broadinstitute.consent.http.service.dao;
 
+import jakarta.ws.rs.NotFoundException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -7,12 +8,15 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDacDataset;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.LockedDataset;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
+import org.broadinstitute.consent.http.db.StudyAssetRecordDAO;
+import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.mapper.DataUseParser;
 import org.broadinstitute.consent.http.enumeration.AuditActions;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
@@ -67,6 +71,60 @@ public final class DatasetPublication {
     if (!dacIds.equals(dao.findDacIds(ids))) {
       throw new ConsentConflictException("The DAC of a dataset changed during the update");
     }
+  }
+
+  /**
+   * Takes the locks of a write to a study, before its data change: the DACs of its datasets and the
+   * {@code writtenDacIds} the write gives its datasets, the study, then its datasets. A dataset
+   * that joined or left the study, or a DAC that changed, before the locks fails the write with a
+   * conflict.
+   *
+   * @return the ids of the study's datasets, in id order
+   * @throws NotFoundException when the study is gone
+   */
+  public static List<Integer> lockForStudyWrite(
+      Handle handle, Integer studyId, Collection<Integer> writtenDacIds) {
+    return lockForStudyWrite(handle, studyId, List.of(), writtenDacIds);
+  }
+
+  /**
+   * As {@link #lockForStudyWrite(Handle, Integer, Collection)}, for a write that also moves the
+   * {@code joiningDatasetIds} into the study. A null {@code studyId} stands for a study the write
+   * creates: only the joining datasets and their DACs are locked.
+   *
+   * @return the ids of the study's datasets and of the joining datasets, in id order
+   * @throws NotFoundException when the study or a joining dataset is gone
+   */
+  public static List<Integer> lockForStudyWrite(
+      Handle handle,
+      Integer studyId,
+      Collection<Integer> joiningDatasetIds,
+      Collection<Integer> writtenDacIds) {
+    DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
+    StudyDAO studyDAO = handle.attach(StudyDAO.class);
+    List<Integer> members =
+        studyId == null ? List.of() : sorted(studyDAO.findDatasetIdsByStudyId(studyId));
+    List<Integer> ids =
+        sorted(Stream.concat(members.stream(), joiningDatasetIds.stream()).toList());
+    List<Integer> dacIds = ids.isEmpty() ? List.of() : dao.findDacIds(ids);
+    lockDacs(handle, Stream.concat(dacIds.stream(), writtenDacIds.stream()).toList());
+    if (studyId != null && handle.attach(StudyAssetRecordDAO.class).lockStudy(studyId).isEmpty()) {
+      throw new NotFoundException("Study not found");
+    }
+    if (!ids.isEmpty()) {
+      List<Integer> lockedIds = ids(dao.lockDatasets(ids));
+      if (!lockedIds.containsAll(joiningDatasetIds)) {
+        throw new NotFoundException("Dataset not found");
+      }
+    }
+    // Checked once the datasets are locked: until then one can still leave the study.
+    if (studyId != null && !members.equals(sorted(studyDAO.findDatasetIdsByStudyId(studyId)))) {
+      throw new ConsentConflictException("The datasets of the study changed during the update");
+    }
+    if (!ids.isEmpty() && !dacIds.equals(dao.findDacIds(ids))) {
+      throw new ConsentConflictException("The DAC of a dataset changed during the update");
+    }
+    return ids;
   }
 
   /**
