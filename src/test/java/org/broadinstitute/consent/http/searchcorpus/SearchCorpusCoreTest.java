@@ -9,7 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -22,6 +25,10 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.PublicationCheck;
+import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
+import org.broadinstitute.consent.http.models.PublicationCheck.DocumentScan;
+import org.broadinstitute.consent.http.models.PublicationCheck.IndexState;
 import org.broadinstitute.consent.http.models.StudyAssets;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
@@ -257,6 +264,42 @@ class SearchCorpusCoreTest {
                         withConfirmedDate.contains(alias)))
             .collect(Collectors.toSet());
     assertEquals(8, combinations.size());
+  }
+
+  /**
+   * The publication check of production reports for each dataset what its {@link Publication} says,
+   * so the corpus cannot drift from the check's cases.
+   */
+  @Test
+  void theCheckReportsEachPublicationAsItSays() {
+    List<String> documentIds = core.aliasesWithDocument().stream().map(String::valueOf).toList();
+    List<IndexState> states =
+        core.datasets().stream()
+            .map(
+                d ->
+                    new IndexState(
+                        d.alias(),
+                        core.aliasesWithIndexedDate().contains(d.alias()),
+                        core.aliasesWithIndexConfirmedDate().contains(d.alias()),
+                        false))
+            .toList();
+    Map<Disagreement, List<Integer>> expected = new EnumMap<>(Disagreement.class);
+    core.datasets().stream()
+        .filter(d -> d.publication().disagreement() != null)
+        .sorted(Comparator.comparingInt(DatasetRow::alias))
+        .forEach(
+            d ->
+                expected
+                    .computeIfAbsent(d.publication().disagreement(), k -> new ArrayList<>())
+                    .add(d.alias()));
+
+    PublicationCheck check = PublicationCheck.of(new DocumentScan(documentIds, null), states);
+
+    assertTrue(check.complete());
+    assertEquals(expected, check.disagreements());
+    assertEquals(
+        EnumSet.complementOf(EnumSet.of(Disagreement.DOCUMENT_WITHOUT_DATASET)),
+        EnumSet.copyOf(check.disagreements().keySet()));
   }
 
   @Test
