@@ -1,13 +1,19 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.AssetDataUse;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
@@ -22,9 +28,10 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
  * not counts from a production export.
  *
  * <p>A fixed seed drives each draw, in a fixed order, and no output follows the order of a hash
- * set, so a preset gives the same rows in each run and on each JVM. The rows hold no dates (a DAR
- * holds its age in days). Each key starts with {@link #KEY_PREFIX}, and each alias is {@link
- * #FIRST_ALIAS} or above, so no bulk row collides with a core row. The bulk has no assets yet.
+ * set, so a preset gives the same rows in each run and on each JVM. No row holds a date relative to
+ * today (a DAR holds its age in days; an asset's dates are fixed). Each key starts with {@link
+ * #KEY_PREFIX}, and each alias is {@link #FIRST_ALIAS} or above, so no bulk row collides with a
+ * core row.
  */
 public final class SearchCorpusBulk {
 
@@ -136,7 +143,7 @@ public final class SearchCorpusBulk {
    *   <li>Researchers: one for each {@value #DARS_PER_RESEARCHER} DARs, with the Researcher role
    *       only and an institution, and a signing official there, if the bulk has DARs. Each DAR
    *       draws its researcher at random, so a researcher may have no DAR.
-   *   <li>DARs, drawn after each other row, so they change none: a researcher at random, and one
+   *   <li>DARs, drawn after the rows above, so they change none: a researcher at random, and one
    *       dataset in seven of ten, two in two, three in one, drawn from the requestable datasets
    *       (controlled, approved, published, of a public study or of none), more often the first
    *       ones, so some datasets are popular. Each bulk DAC has a chair to cast the final vote, so
@@ -150,6 +157,8 @@ public final class SearchCorpusBulk {
    *       submission, which the app allows (DataAccessRequestService checks visibility when a
    *       researcher creates a draft, adds datasets to one, or submits, and never after), and which
    *       the DAR grant of docs/plans/typed-search-contract.md section 3 is for.
+   *   <li>Assets, drawn last, so they change no other row: a study has a list of a kind one time in
+   *       four, of one or two entries, and a filtered field is often absent (see {@link #assets}).
    * </ul>
    */
   public static SearchCorpus generate(Parameters parameters) {
@@ -230,12 +239,13 @@ public final class SearchCorpusBulk {
               Boolean.TRUE.equals(approval) ? publication(random) : Publication.PUBLISHED));
     }
     List<DarRow> dars = dars(random, parameters.dars(), users, studies, datasets);
+    List<AssetRow> assets = assets(random, studies);
     return new SearchCorpus(
         List.copyOf(users),
         List.copyOf(dacs),
         List.copyOf(studies),
         List.copyOf(datasets),
-        List.of(),
+        List.copyOf(assets),
         dars);
   }
 
@@ -343,6 +353,164 @@ public final class SearchCorpusBulk {
     return draw < 90
         ? Publication.PUBLISHED
         : draw < 99 ? Publication.UNPUBLISHED : DIFFERENCES.get(random.nextInt(DIFFERENCES.size()));
+  }
+
+  /**
+   * Draws the asset lists last, so they change no other row. A study has a list of a kind one time
+   * in four, of one or two entries. A filtered field (AssetKind#filteredFields) is absent one time
+   * in five, and otherwise takes a value from a short list or a small range, so a filter keeps some
+   * entries and drops others. Some fields come and go together: the two ends of a date range, the
+   * value and unit of a post-mortem interval, and the access management of a model or workspace
+   * with its data use, absent one time in four. The pairs of access management and data use are the
+   * core models', which consent accepts (AssetDataUse).
+   */
+  private static List<AssetRow> assets(Random random, List<StudyRow> studies) {
+    List<AssetRow> assets = new ArrayList<>();
+    for (StudyRow study : studies) {
+      for (AssetKind kind : AssetKind.values()) {
+        if (random.nextInt(4) != 0) {
+          continue;
+        }
+        int count = 1 + random.nextInt(2);
+        for (int position = 0; position < count; position++) {
+          String key = study.key() + "-" + kind.name().toLowerCase(Locale.ROOT) + "-" + position;
+          assets.add(new AssetRow(key, study.key(), kind, entry(random, kind).toString()));
+        }
+      }
+    }
+    return assets;
+  }
+
+  private static JsonObject entry(Random random, AssetKind kind) {
+    JsonObject entry = new JsonObject();
+    switch (kind) {
+      case MODELS -> {
+        entry.addProperty("name", "Corpus bulk model");
+        put(random, entry, "format", pick(random, "ONNX", "PyTorch", "TensorFlow"));
+        put(random, entry, "license", pick(random, "MIT", "Apache-2.0", "CC-BY-4.0"));
+        put(random, entry, "cloud", array(pick(random, "GCP", "AWS", "Azure")));
+        put(random, entry, "tags", array(pick(random, TOPICS.toArray(String[]::new))));
+        putAccess(random, entry);
+      }
+      case WORKSPACES -> {
+        entry.addProperty("name", "Corpus bulk workspace");
+        put(random, entry, "tools", array(pick(random, "Jupyter", "RStudio", "Galaxy")));
+        put(random, entry, "platform", pick(random, "Terra", "AnVIL"));
+        put(random, entry, "cloud", array(pick(random, "GCP", "AWS", "Azure")));
+        putAccess(random, entry);
+      }
+      case BIOSPECIMENS -> {
+        put(random, entry, "specimenType", pick(random, "BLOOD", "TISSUE", "SALIVA"));
+        if (random.nextInt(5) > 0) {
+          JsonObject interval = new JsonObject();
+          interval.addProperty("value", 1 + random.nextInt(48));
+          interval.addProperty("unit", pick(random, "HOURS", "DAYS"));
+          entry.add("postMortemInterval", interval);
+        }
+        put(random, entry, "dateOfCollection", date(random));
+        put(
+            random,
+            entry,
+            "optionalDataUse",
+            pick(random, "General research use", "Disease-specific research"));
+      }
+      case CLINICAL_TRIALS -> {
+        entry.addProperty("title", "Corpus bulk trial");
+        put(random, entry, "status", pick(random, "Recruiting", "Completed", "Terminated"));
+        put(random, entry, "phase", pick(random, "Phase 1", "Phase 2", "Phase 3"));
+        put(random, entry, "interventionType", pick(random, "Drug", "Device", "Behavioral"));
+        put(random, entry, "registry", pick(random, "ClinicalTrials.gov", "ISRCTN"));
+        putTerm(random, entry, "startDate", "endDate");
+      }
+      case PUBLICATIONS -> {
+        entry.addProperty("title", "Corpus bulk publication");
+        put(random, entry, "journal", pick(random, "Corpus Journal of Genomics", "Corpus Reviews"));
+        put(random, entry, "access", pick(random, "Open", "Restricted"));
+        put(random, entry, "publishedDate", date(random));
+      }
+      case PRESENTATIONS -> {
+        entry.addProperty("title", "Corpus bulk presentation");
+        put(random, entry, "event", pick(random, "Corpus Annual Meeting", "Corpus Workshop"));
+        put(random, entry, "format", pick(random, "Poster", "Talk"));
+        put(random, entry, "access", pick(random, "Open", "Restricted"));
+        put(random, entry, "date", date(random));
+      }
+      case INTELLECTUAL_PROPERTIES -> {
+        entry.addProperty("title", "Corpus bulk property");
+        put(random, entry, "type", pick(random, "Patent", "Copyright"));
+        put(random, entry, "status", pick(random, "Granted", "Pending"));
+        put(random, entry, "filingDate", date(random));
+      }
+      case FUNDING_RESOURCES -> {
+        put(random, entry, "funderName", pick(random, "Corpus Foundation", "Corpus Institute"));
+        putTerm(random, entry, "startDate", "endDate");
+      }
+    }
+    return entry;
+  }
+
+  /** Puts the value four times in five; the draw is made either way, so the next ones stay. */
+  private static void put(Random random, JsonObject entry, String field, Object value) {
+    boolean present = random.nextInt(5) > 0;
+    if (!present) {
+      return;
+    }
+    if (value instanceof JsonArray array) {
+      entry.add(field, array);
+    } else {
+      entry.addProperty(field, (String) value);
+    }
+  }
+
+  /** A start and an end two years later, both absent one time in five. */
+  private static void putTerm(Random random, JsonObject entry, String start, String end) {
+    if (random.nextInt(5) > 0) {
+      int year = 2015 + random.nextInt(10);
+      entry.addProperty(start, year + "-01-01");
+      entry.addProperty(end, (year + 2) + "-12-31");
+    }
+  }
+
+  /** An access management with a data use consent accepts with it, or neither. */
+  private static void putAccess(Random random, JsonObject entry) {
+    JsonObject dataUse = new JsonObject();
+    switch (random.nextInt(4)) {
+      case 0 -> {
+        entry.addProperty(AssetDataUse.ACCESS_MANAGEMENT, "controlled");
+        dataUse.addProperty("generalUse", true);
+        dataUse.addProperty("nonProfitUse", true);
+      }
+      case 1 -> {
+        entry.addProperty(AssetDataUse.ACCESS_MANAGEMENT, "open");
+        dataUse.addProperty("ethicsApprovalRequired", true);
+      }
+      case 2 -> {
+        entry.addProperty(AssetDataUse.ACCESS_MANAGEMENT, "external");
+        dataUse.addProperty("hmbResearch", true);
+        dataUse.addProperty("collaboratorRequired", true);
+      }
+      default -> {
+        return;
+      }
+    }
+    entry.add(AssetDataUse.DATA_USE, dataUse);
+  }
+
+  private static String pick(Random random, String... values) {
+    return values[random.nextInt(values.length)];
+  }
+
+  private static JsonArray array(String value) {
+    JsonArray array = new JsonArray();
+    array.add(value);
+    return array;
+  }
+
+  /**
+   * A date in 2015 to 2024. Concatenation, not a format, so the default locale cannot change it.
+   */
+  private static String date(Random random) {
+    return (2015 + random.nextInt(10)) + "-0" + (1 + random.nextInt(9)) + "-15";
   }
 
   /** A number below n, more often a small one: the square of a uniform draw leans to zero. */

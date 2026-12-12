@@ -1,9 +1,14 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -14,6 +19,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.broadinstitute.consent.http.models.AssetDataUse;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarState;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
@@ -150,14 +158,71 @@ class SearchCorpusBulkTest {
             bulk.dars().stream().map(DarRow::key),
             bulk.dars().stream().map(DarRow::researcherKey),
             bulk.dars().stream().map(DarRow::parentKey).filter(Objects::nonNull),
-            bulk.dars().stream().map(DarRow::signingOfficialKey).filter(Objects::nonNull))
+            bulk.dars().stream().map(DarRow::signingOfficialKey).filter(Objects::nonNull),
+            bulk.assets().stream().map(AssetRow::key),
+            bulk.assets().stream().map(AssetRow::studyKey))
         .flatMap(Function.identity())
         .forEach(key -> assertTrue(key.startsWith(SearchCorpusBulk.KEY_PREFIX), key));
   }
 
   /**
-   * Adding DARs changes no other bulk row: the generator draws them last and appends their users,
-   * so the bulk of slice 7, without DARs, is the start of each list.
+   * The assets of each preset. They are drawn last, so the counts of the other tests here hold with
+   * them: adding them changed no other row.
+   */
+  @ParameterizedTest
+  @CsvSource({"SMALL, 79", "LARGE, 5914", "EXTRA_LARGE, 30295"})
+  void eachPresetHasItsAssets(Preset preset, int count) {
+    assertEquals(count, SearchCorpusBulk.generate(preset.parameters()).assets().size());
+  }
+
+  /**
+   * Each kind has bulk assets, and each filtered field, and the data use of a model or workspace,
+   * has two values or more and is absent from some asset, so a filter keeps some assets and drops
+   * others. A list field holds a list. The small preset has too few assets of a kind for that; the
+   * core holds those cases. SearchCorpusCoreTest checks each preset's data use is valid.
+   */
+  @ParameterizedTest
+  @EnumSource(value = Preset.class, names = "SMALL", mode = EnumSource.Mode.EXCLUDE)
+  void bulkAssetsVary(Preset preset) {
+    List<AssetRow> assets = SearchCorpusBulk.generate(preset.parameters()).assets();
+    for (AssetKind kind : AssetKind.values()) {
+      List<JsonObject> entries =
+          assets.stream()
+              .filter(a -> a.kind() == kind)
+              .map(a -> JsonParser.parseString(a.entry()).getAsJsonObject())
+              .toList();
+      assertFalse(entries.isEmpty(), kind.name());
+      List<String> fields = new ArrayList<>(kind.filteredFields());
+      if (kind.hasDataUse()) {
+        fields.add(AssetDataUse.DATA_USE);
+      }
+      for (String field : fields) {
+        List<String> values = entries.stream().map(e -> value(e, field)).toList();
+        if (Set.of("cloud", "tags", "tools").contains(field)) {
+          assertTrue(values.stream().allMatch(v -> v == null || v.startsWith("[")), field);
+        }
+        assertTrue(values.stream().filter(Objects::nonNull).distinct().count() >= 2, field);
+        assertTrue(values.contains(null), field);
+      }
+    }
+  }
+
+  /** The field at a dotted path, as text, or null where it is absent. */
+  private static String value(JsonObject entry, String field) {
+    JsonElement element = entry;
+    for (String part : field.split("\\.")) {
+      if (element == null || !element.isJsonObject()) {
+        return null;
+      }
+      element = element.getAsJsonObject().get(part);
+    }
+    return element == null ? null : element.toString();
+  }
+
+  /**
+   * Adding DARs changes no user, DAC, study or dataset: the generator draws them after those and
+   * appends their users, so the bulk of slice 7, without DARs, is the start of each list. The
+   * assets, drawn after the DARs, do change.
    */
   @ParameterizedTest
   @EnumSource(Preset.class)
