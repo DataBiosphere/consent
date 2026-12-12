@@ -81,7 +81,7 @@ class SearchCorpusCoreTest {
   private Map<String, DarRow> dars;
   private Map<String, List<AssetRow>> assetsByStudy;
 
-  @BeforeParameterizedClassInvocation(injectArguments = false)
+  @BeforeParameterizedClassInvocation
   void setUpCorpus() {
     core = build(preset);
     users = byKey(core.users(), UserRow::key);
