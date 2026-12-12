@@ -305,11 +305,12 @@ class DacSearchRowWritesTest extends DAOTestHelper {
         CREATE TRIGGER fail_search_row_write BEFORE INSERT OR UPDATE ON dataset_search_document
             FOR EACH ROW EXECUTE FUNCTION fail_search_row_write();
         """);
+    Integer userId = user.getUserId();
     try {
       RuntimeException e =
           assertThrows(
               RuntimeException.class,
-              () -> serviceDAO.convertDacDatasetsToExternal(dacId, user.getUserId(), CONVERT));
+              () -> serviceDAO.convertDacDatasetsToExternal(dacId, userId, CONVERT));
       assertTrue(
           ExceptionUtils.getThrowableList(e).stream()
               .anyMatch(t -> String.valueOf(t.getMessage()).contains("search row write failed")));
