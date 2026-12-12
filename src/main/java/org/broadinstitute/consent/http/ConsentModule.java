@@ -96,6 +96,7 @@ import org.broadinstitute.consent.http.service.UserService;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
 import org.broadinstitute.consent.http.service.VoteService;
 import org.broadinstitute.consent.http.service.dao.AssetCatalogServiceDAO;
+import org.broadinstitute.consent.http.service.dao.DACAutomationRuleServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DaaServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DacServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DarCollectionServiceDAO;
@@ -677,6 +678,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
+  private DACAutomationRuleServiceDAO providesDACAutomationRuleServiceDAO(Jdbi jdbi) {
+    return new DACAutomationRuleServiceDAO(jdbi);
+  }
+
+  @Provides
+  @Singleton
   private NihServiceDAO providesNIHServiceDAO(Jdbi jdbi) {
     return new NihServiceDAO(jdbi);
   }
@@ -803,12 +810,13 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private DACAutomationRuleService providesRuleService(
       Jdbi jdbi,
+      DACAutomationRuleServiceDAO ruleServiceDAO,
       VoteServiceDAO voteServiceDAO,
       VoteService voteService,
       ElasticSearchService elasticSearchService,
       ExecutorService executorService) {
     return new DACAutomationRuleService(
-        jdbi, voteServiceDAO, voteService, elasticSearchService, executorService);
+        jdbi, ruleServiceDAO, voteServiceDAO, voteService, elasticSearchService, executorService);
   }
 
   @Provides
