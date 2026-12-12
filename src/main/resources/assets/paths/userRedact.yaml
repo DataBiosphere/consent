@@ -3,7 +3,10 @@ post:
   operationId: apiUserRedactPost
   description: |
     Replaces a user's email and display name with anonymised placeholders and writes
-    an audit record preserving the original values. Only administrators may call this endpoint.
+    an audit record preserving the original values. With search row writes on, it also rebuilds
+    the published search rows that hold the account's name, email or institution, and deletes the
+    search rows left for unpublished datasets, in the same transaction.
+    Only administrators may call this endpoint.
   tags:
     - Admin
   parameters:
@@ -25,6 +28,8 @@ post:
       description: Administrator required to redact a user.
     404:
       description: No user found with the supplied email address.
+    409:
+      description: Another write changed the DAC of a dataset that holds the user, or deadlocked with the redaction; retry.
     429:
       description: Too Many Requests - rate limit exceeded
       content:

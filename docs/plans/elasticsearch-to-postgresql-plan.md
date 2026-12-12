@@ -586,6 +586,11 @@ Notes for the map:
 - **Row 6** refreshes only the converted dataset today. If the conversion changes a study that
   exists, the documents of the other datasets of that study become stale. The new transaction
   must refresh each dataset of the study.
+- **Row 12, DT-4525:** the conversion takes the locks of a dataset write for each dataset of the
+  DAC (`DatasetPublication.lockForWrite`), and then reads the list again. If the list changed,
+  the conversion fails with 409. It refreshes the datasets that it converted as its last step.
+  The service sends to Elasticsearch only the ids that the refresh returns. A dry run takes no
+  lock and writes nothing. These changes apply while `searchRows.writes` is on.
 - **Row 13, DT-4525:** `DACAutomationRuleServiceDAO.toggleRule` owns the transaction, on the
   request thread. It locks the `dac` row (`FOR NO KEY UPDATE`), reads the rule under that lock,
   and writes the rule and its audit row. The lock and the read apply always.
@@ -598,6 +603,9 @@ Notes for the map:
   transaction gets the same timeout on its dataset locks, and a timeout gives a 409 response.
 - **Row 13** writes one row for each published dataset of the DAC before the commit. Section 4.1 tells the
   team to measure this for the largest DAC. That measurement is still necessary.
+- **Row 12** builds each document that it converts: about 12 seconds for 2000 published datasets
+  in a local test with small documents. A measurement for the largest DAC of production is
+  still necessary.
 - **Row 15** publishes nothing. It builds a row only for a dataset with `indexed_date`. The first
   fill and a change to the document shape use this operation (sections 4.1 and 4.1a). A failure
   for one dataset rolls back only that dataset. The operation reports the failure and continues.

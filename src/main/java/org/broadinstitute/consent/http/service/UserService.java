@@ -26,7 +26,6 @@ import org.broadinstitute.consent.http.db.DaaDAO;
 import org.broadinstitute.consent.http.db.InstitutionDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.db.UserPropertyDAO;
-import org.broadinstitute.consent.http.db.UserRedactionAuditDAO;
 import org.broadinstitute.consent.http.db.UserRoleDAO;
 import org.broadinstitute.consent.http.enumeration.UserFields;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
@@ -61,7 +60,6 @@ public class UserService implements ConsentLogger {
   private final DaaDAO daaDAO;
   private final InstitutionService institutionService;
   private final InstitutionAndLibraryCardEnforcement institutionAndLibraryCardEnforcement;
-  private final UserRedactionAuditDAO userRedactionAuditDAO;
 
   @Inject
   public UserService(
@@ -77,7 +75,6 @@ public class UserService implements ConsentLogger {
     this.daaDAO = jdbi.onDemand(DaaDAO.class);
     this.institutionService = institutionService;
     this.institutionAndLibraryCardEnforcement = institutionAndLibraryCardEnforcement;
-    this.userRedactionAuditDAO = jdbi.onDemand(UserRedactionAuditDAO.class);
   }
 
   /**
@@ -444,7 +441,8 @@ public class UserService implements ConsentLogger {
    * Redact PII from a user account. The database captures the original values atomically — no PII
    * is passed through the application layer. The user's email and display name are replaced with
    * anonymised placeholders, institution_id is nulled, and email_preference is disabled. An audit
-   * record is written in the same SQL statement.
+   * record is written in the same SQL statement. With search row writes on, the published search
+   * rows that hold the user are refreshed in the same transaction.
    *
    * @param adminUser the administrator performing the redaction
    * @param email the email address of the user to redact
@@ -452,7 +450,7 @@ public class UserService implements ConsentLogger {
    */
   public void redactUser(User adminUser, String email) {
     User target = findUserByEmail(email);
-    userRedactionAuditDAO.redactUser(target.getUserId(), adminUser.getUserId());
+    userServiceDAO.redactUser(target.getUserId(), adminUser.getUserId());
   }
 
   public static class SigningOfficialUser extends SimplifiedUser {

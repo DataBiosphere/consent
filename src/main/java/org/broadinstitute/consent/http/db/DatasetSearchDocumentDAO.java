@@ -121,6 +121,30 @@ public interface DatasetSearchDocumentDAO {
       """)
   List<Integer> findDacIds(@Bind("datasetIds") List<Integer> datasetIds);
 
+  /**
+   * The datasets whose document holds, or would hold, the user's name, email or institution: as the
+   * dataset's creator or last updater or its study's creator, now or in a row written before that
+   * link changed.
+   */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      LEFT JOIN study s ON s.study_id = d.study_id
+      WHERE d.create_user_id = :userId
+         OR d.update_user_id = :userId
+         OR s.create_user_id = :userId
+      UNION
+      SELECT r.dataset_id
+      FROM dataset_search_document r
+      WHERE r.document ->> 'createUserId' = CAST(:userId AS text)
+         OR r.document -> 'submitter' ->> 'userId' = CAST(:userId AS text)
+         OR r.document -> 'updateUser' ->> 'userId' = CAST(:userId AS text)
+         OR r.document -> 'study' ->> 'dataSubmitterId' = CAST(:userId AS text)
+      ORDER BY dataset_id
+      """)
+  List<Integer> findDatasetIdsWithUser(@Bind("userId") Integer userId);
+
   /** Locks the datasets that exist, in id order. */
   @RegisterConstructorMapper(LockedDataset.class)
   @SqlQuery(
@@ -180,4 +204,40 @@ public interface DatasetSearchDocumentDAO {
   @SqlUpdate(
       "DELETE FROM dataset_search_document WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))")
   void deleteRows(@Bind("datasetIds") List<Integer> datasetIds);
+
+  /** The published datasets without a search row, in id order. */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      LEFT JOIN dataset_search_document r ON r.dataset_id = d.dataset_id
+      WHERE d.indexed_date IS NOT NULL
+        AND r.dataset_id IS NULL
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findPublishedWithoutRow();
+
+  /** The search rows of datasets that are not published, in id order. */
+  @SqlQuery(
+      """
+      SELECT r.dataset_id
+      FROM dataset_search_document r
+      JOIN dataset d ON d.dataset_id = r.dataset_id
+      WHERE d.indexed_date IS NULL
+      ORDER BY r.dataset_id
+      """)
+  List<Integer> findRowsWithoutPublication();
+
+  /** Up to {@code limit} published datasets after {@code afterDatasetId}, in id order. */
+  @SqlQuery(
+      """
+      SELECT dataset_id
+      FROM dataset
+      WHERE indexed_date IS NOT NULL
+        AND dataset_id > :afterDatasetId
+      ORDER BY dataset_id
+      LIMIT :limit
+      """)
+  List<Integer> findPublishedDatasetIds(
+      @Bind("afterDatasetId") int afterDatasetId, @Bind("limit") int limit);
 }

@@ -49,10 +49,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpEntity;
+import org.apache.http.HttpHost;
 import org.apache.http.HttpVersion;
 import org.apache.http.StatusLine;
 import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
+import org.apache.http.message.BasicRequestLine;
 import org.apache.http.message.BasicStatusLine;
 import org.apache.http.nio.entity.NStringEntity;
 import org.apache.http.util.EntityUtils;
@@ -93,6 +95,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.broadinstitute.consent.http.util.gson.JerseyGsonProvider;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.Response;
+import org.elasticsearch.client.ResponseException;
 import org.elasticsearch.client.RestClient;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.transaction.TransactionException;
@@ -1428,6 +1431,163 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     }
   }
 
+  private ElasticSearchService serviceWithRowWrites() {
+    ElasticSearchService writesOn =
+        new ElasticSearchService(
+            jdbi,
+            datasetServiceDAO,
+            esClient,
+            esConfig,
+            ontologyService,
+            new AssetDataUse(translationUtil),
+            true);
+    writesOn.setIndexKey("_index");
+    return writesOn;
+  }
+
+  /** A delete answer; with {@code ignore=404} the client returns it whatever its status. */
+  private void mockDeleteResponse(String body) throws IOException {
+    Response response = mock(Response.class);
+    when(esClient.performRequest(any())).thenReturn(response);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+  }
+
+  /** Dataset 1, found by the lookup and not published. */
+  private void unpublishedDataset() {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    when(datasetDAO.findDatasetsByIdList(List.of(1))).thenReturn(List.of(dataset));
+  }
+
+  @Test
+  void aSendWithRowWritesLeavesTheIndexedDateAlone() throws IOException {
+    indexedDataset();
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\",\"status\":200}}]}");
+
+    try (var response = serviceWithRowWrites().indexDataset(1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
+    verify(datasetDAO).confirmDatasetsIndexed(Set.of(1));
+  }
+
+  @Test
+  void aSendWithRowWritesSkipsADatasetThatIsNotPublished() throws IOException {
+    unpublishedDataset();
+
+    try (var response = serviceWithRowWrites().indexDataset(1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+      assertEquals(Optional.of(Set.of()), ElasticSearchService.rejectedIds(response));
+    }
+    verifyNoInteractions(esClient);
+    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
+  }
+
+  @Test
+  void aSendWithRowWritesSendsOnlyThePublishedDatasets() throws IOException {
+    Dataset unpublished = createDatasetRecord().dataset;
+    unpublished.setDatasetId(2);
+    unpublished.setIndexedDate(null);
+    indexedDatasetFoundWith(unpublished);
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\",\"status\":200}}]}");
+
+    try (var _ = serviceWithRowWrites().indexDatasets(List.of(1, 2))) {
+      verify(esClient).performRequest(request.capture());
+    }
+    String bulk =
+        new String(
+            request.getValue().getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+    assertTrue(bulk.contains("\"_id\": \"1\""));
+    assertFalse(bulk.contains("\"_id\": \"2\""));
+  }
+
+  @Test
+  void aStudyReindexWithRowWritesSkipsANewDatasetThatIsNotPublished() {
+    unpublishedDataset();
+    when(studyDAO.findDatasetIdsByStudyId(5)).thenReturn(List.of(1));
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(), Set.of()),
+        serviceWithRowWrites().indexStudy(5, Set.of(1)));
+    verifyNoInteractions(esClient);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"deleted", "not_found"})
+  void aRemovalWithRowWritesDeletesTheDocumentById(String result) throws IOException {
+    Instant boundary = Instant.parse("2026-12-11T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"%s\"}".formatted(result));
+
+    try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+    verify(esClient).performRequest(request.capture());
+    assertEquals("DELETE", request.getValue().getMethod());
+    assertEquals("/dataset/_doc/7", request.getValue().getEndpoint());
+    assertEquals("404", request.getValue().getParameters().get("ignore"));
+    assertEquals("true", request.getValue().getParameters().get("refresh"));
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+    verifyNoInteractions(datasetServiceDAO);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"result\":\"noop\"}",
+        "{\"error\":{\"type\":\"index_not_found_exception\"}}",
+        "not json"
+      })
+  void aRemovalWithRowWritesReportsAnUnconfirmedDelete(String body) throws IOException {
+    mockDeleteResponse(body);
+
+    try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+    }
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesAnswersAnErrorStatusWithItsBody() throws IOException {
+    String body = "{\"error\":{\"type\":\"index_closed_exception\"},\"status\":400}";
+    Response response = mock(Response.class);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+    ResponseException rejected = mock(ResponseException.class);
+    when(rejected.getResponse()).thenReturn(response);
+    when(esClient.performRequest(any())).thenThrow(rejected);
+
+    try (var answer = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, answer.getStatus());
+      assertEquals(body, answer.getEntity());
+    }
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesThrowsWhenElasticsearchDoesNotAnswer() throws IOException {
+    when(esClient.performRequest(any())).thenThrow(new IOException("timed out"));
+    ElasticSearchService writesOn = serviceWithRowWrites();
+
+    assertThrows(IOException.class, () -> writesOn.deleteIndex(7, 1));
+  }
+
+  @Test
+  void aRemovalWithRowWritesUsesTheDocumentTypeOfAnOldCluster() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset-v6");
+    mockDeleteResponse("{\"result\":\"deleted\"}");
+    ElasticSearchService writesOn = serviceWithRowWrites();
+    writesOn.setIndexKey("_type");
+
+    try (var _ = writesOn.deleteIndex(7, 1)) {
+      verify(esClient).performRequest(request.capture());
+    }
+    assertEquals("/dataset-v6/dataset/7", request.getValue().getEndpoint());
+  }
+
   @Test
   void testIndexDataset() throws Exception {
     DatasetRecord datasetRecord = createDatasetRecord();
@@ -1602,6 +1762,108 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
       String received = IOUtils.toString(inputStream, Charset.defaultCharset());
       assertEquals(mockResponse, received);
     }
+  }
+
+  /**
+   * Elasticsearch's client throws a ResponseException for a 400 whose message names the cluster
+   * host and holds Elasticsearch's error body. Both searches answer it with a generic IOException,
+   * which Resource returns as a 400, so neither reaches the caller.
+   */
+  @Test
+  void aRejectedStreamSearchThrowsAGenericError() throws IOException {
+    ResponseException rejected = esError(400);
+    assertTrue(rejected.getMessage().contains(ES_HOST));
+    when(esClient.performRequest(any())).thenThrow(rejected);
+
+    assertGenericQueryError(
+        assertThrows(IOException.class, () -> service.searchDatasetsStream(QUERY)));
+  }
+
+  /** The query passes validation, and Elasticsearch rejects the search itself. */
+  @Test
+  void aRejectedSearchThrowsAGenericError() throws IOException {
+    ResponseException rejected = esError(400);
+    Response valid = mock(Response.class);
+    when(valid.getStatusLine()).thenReturn(new BasicStatusLine(HttpVersion.HTTP_1_1, 200, "OK"));
+    when(valid.getEntity())
+        .thenReturn(new NStringEntity("{\"valid\":true}", ContentType.APPLICATION_JSON));
+    when(esClient.performRequest(any()))
+        .thenAnswer(
+            invocation -> {
+              Request request = invocation.getArgument(0);
+              if (request.getEndpoint().endsWith("/_search")) {
+                throw rejected;
+              }
+              return valid;
+            });
+
+    assertGenericQueryError(assertThrows(IOException.class, () -> service.searchDatasets(QUERY)));
+  }
+
+  private static void assertGenericQueryError(IOException thrown) {
+    assertEquals(IOException.class, thrown.getClass());
+    assertEquals("Invalid Elasticsearch query", thrown.getMessage());
+  }
+
+  /**
+   * Any other refusal, such as a 403 for an expired key or a 503, is not the caller's query, so it
+   * is thrown unchanged and Resource returns a generic 500.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {403, 404, 429, 503})
+  void anotherRefusalThrowsElasticsearchsError(int status) throws IOException {
+    ResponseException refused = esError(status);
+    when(esClient.performRequest(any())).thenThrow(refused);
+
+    assertSame(
+        refused, assertThrows(ResponseException.class, () -> service.searchDatasetsStream(QUERY)));
+  }
+
+  /**
+   * The client rewraps a transport failure, such as an unknown host, as a plain IOException with
+   * the host in its message, which Resource would return in a 400. It becomes an exception no
+   * handler maps, with a generic message.
+   */
+  @Test
+  void anUnreachableClusterThrowsAGenericError() throws IOException {
+    IOException transport = new IOException(ES_HOST + ": Name or service not known");
+    when(esClient.performRequest(any())).thenThrow(transport);
+
+    IOException thrown = assertThrows(IOException.class, () -> service.searchDatasetsStream(QUERY));
+    assertEquals(ElasticSearchService.ElasticSearchUnavailableException.class, thrown.getClass());
+    assertFalse(thrown.getMessage().contains(ES_HOST));
+    assertSame(transport, thrown.getCause());
+  }
+
+  /**
+   * A 400 for a request Consent built, such as the bulk index body, is Consent's own fault, not a
+   * query the caller wrote, so it is thrown unchanged and Resource returns a generic 500.
+   */
+  @Test
+  void aRejectedIndexRequestThrowsElasticsearchsError() throws IOException {
+    ResponseException rejected = esError(400);
+    when(esClient.performRequest(any())).thenThrow(rejected);
+
+    assertSame(
+        rejected,
+        assertThrows(ResponseException.class, () -> service.indexDatasetTerms(List.of(term(1)))));
+  }
+
+  private static final String QUERY = "{ \"query\": { \"query_string\": { \"query\": \"GRU\" } } }";
+
+  private static final String ES_HOST = "cluster.example.es.io";
+
+  private static ResponseException esError(int status) throws IOException {
+    Response response = mock(Response.class);
+    when(response.getRequestLine())
+        .thenReturn(new BasicRequestLine("GET", "/dataset/_search", HttpVersion.HTTP_1_1));
+    when(response.getHost()).thenReturn(new HttpHost(ES_HOST, 443, "https"));
+    when(response.getStatusLine())
+        .thenReturn(new BasicStatusLine(HttpVersion.HTTP_1_1, status, "reason"));
+    when(response.getEntity())
+        .thenReturn(
+            new StringEntity("{\"error\":\"index dataset\"}", ContentType.APPLICATION_JSON));
+    return new ResponseException(response);
   }
 
   @ParameterizedTest

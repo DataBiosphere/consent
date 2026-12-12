@@ -1,0 +1,104 @@
+{
+  "requests": {
+    "dashboard-library-researcher": {
+      "endpoint": "dashboard",
+      "source": "ElasticSearchDashboardSearchService.getDataLibraryCounts",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.assets.models", "study.assets.workspaces"]}}}}}}
+    },
+    "dashboard-library-admin": {
+      "endpoint": "dashboard",
+      "source": "ElasticSearchDashboardSearchService.getDataLibraryCounts",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.assets.models", "study.assets.workspaces"]}}}}}}
+    },
+    "dashboard-submissions": {
+      "endpoint": "dashboard",
+      "source": "ElasticSearchDashboardSearchService.getDataSubmissionCount",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"createUserId": 21}}, {"term": {"study.dataSubmitterId": 21}}, {"term": {"study.dataCustodianEmail": "dana@example.org"}}], "minimum_should_match": 1}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"match_all": {}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.assets.models", "study.assets.workspaces", "study.assets.clinicalTrials", "study.assets.biospecimens", "study.assets.publications", "study.assets.presentations", "study.assets.intellectualProperties"]}}}}}}
+    },
+    "dashboard-dac-chair": {
+      "endpoint": "dashboard",
+      "source": "ElasticSearchDashboardSearchService.getDacSearchCounts",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"study.publicVisibility": true}}, {"terms": {"dacId": [3, 8]}}], "minimum_should_match": 1}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.assets.models", "study.assets.workspaces"]}}}}, "all_datasets": {"global": {}, "aggs": {"my_dac_datasets": {"filter": {"terms": {"dacId": [3, 8]}}}}}}}
+    },
+    "dashboard-dac-chair-no-dacs": {
+      "endpoint": "dashboard",
+      "source": "ElasticSearchDashboardSearchService.getDacSearchCounts",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"study.publicVisibility": true}}], "minimum_should_match": 1}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.assets.models", "study.assets.workspaces"]}}}}, "all_datasets": {"global": {}, "aggs": {"my_dac_datasets": {"filter": {"match_none": {}}}}}}}
+    },
+    "dashboard-dac-member": {
+      "endpoint": "dashboard",
+      "source": "ElasticSearchDashboardSearchService.getDacSearchCounts",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"term": {"study.publicVisibility": true}}, {"terms": {"dacId": [8]}}], "minimum_should_match": 1}}]}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}, "datasets_count": {"filter": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1}}}, "studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.assets.models", "study.assets.workspaces"]}}}}}}
+    },
+    "dashboard-institution": {
+      "endpoint": "dashboard",
+      "source": "ElasticSearchDashboardSearchService.getInstitutionLibraryCounts",
+      "body": {"size": 0, "track_total_hits": true, "query": {"match_phrase": {"submitter.institution.id": 7}}, "aggs": {"total_studies": {"cardinality": {"field": "study.studyId"}}}}
+    }
+  },
+  "pairs": [
+    {
+      "id": "data-library-researcher",
+      "caller": "Data Library dashboard",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "dashboard-library-researcher",
+      "dashboard": {"method": "getDataLibraryCounts"},
+      "compare": ["counts"],
+      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "data-library-admin",
+      "caller": "Data Library dashboard",
+      "user": {"roles": ["ADMIN"]},
+      "es": "dashboard-library-admin",
+      "dashboard": {"method": "getDataLibraryCounts"},
+      "compare": ["counts"],
+      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "data-submissions",
+      "caller": "Data Submissions dashboard",
+      "user": {"roles": ["DATASUBMITTER"], "userId": 21, "email": "dana@example.org"},
+      "es": "dashboard-submissions",
+      "dashboard": {"method": "getDataSubmissionCount"},
+      "compare": ["counts"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "the total adds the studies, datasets and asset entries where the user is only a custodian", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "dac-chair",
+      "caller": "DAC dashboard",
+      "user": {"roles": ["CHAIRPERSON"], "chairDacIds": [3, 8], "userId": 31, "dacIds": [3, 8]},
+      "es": "dashboard-dac-chair",
+      "dashboard": {"method": "getDacSearchCounts", "isChair": true, "dacIds": [3, 8]},
+      "compare": ["counts"],
+      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "dac-chair-without-dacs",
+      "caller": "DAC dashboard",
+      "user": {"roles": ["CHAIRPERSON"], "chairDacIds": [], "userId": 32, "dacIds": []},
+      "es": "dashboard-dac-chair-no-dacs",
+      "dashboard": {"method": "getDacSearchCounts", "isChair": true, "dacIds": []},
+      "compare": ["counts"],
+      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "dac-member",
+      "caller": "DAC dashboard",
+      "user": {"roles": ["MEMBER"], "userId": 41, "dacIds": [8]},
+      "es": "dashboard-dac-member",
+      "dashboard": {"method": "getDacSearchCounts", "isChair": false, "dacIds": [8]},
+      "compare": ["counts"],
+      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+    },
+    {
+      "id": "institution-library",
+      "caller": "Institution library dashboard",
+      "user": {"roles": ["SIGNINGOFFICIAL"], "userId": 51, "institutionId": 7},
+      "es": "dashboard-institution",
+      "dashboard": {"method": "getInstitutionLibraryCounts"},
+      "compare": ["counts"],
+      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+    }
+  ]
+}

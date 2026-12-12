@@ -318,16 +318,15 @@ public class DacService implements ConsentLogger {
       throw new IllegalArgumentException("revokeApprovedAccess must be true");
     }
     findById(dacId);
-    List<Integer> modifiedDatasetIds = dacServiceDAO.findConvertibleDatasetIds(dacId, request);
-    DacDatasetExternalizationResponse response =
+    DacServiceDAO.Externalization result =
         dacServiceDAO.convertDacDatasetsToExternal(dacId, userId, request);
-    if (!request.isDryRun() && modifiedDatasetIds != null && !modifiedDatasetIds.isEmpty()) {
+    if (!result.indexIds().isEmpty()) {
       try {
-        elasticSearchService.indexDatasets(modifiedDatasetIds);
+        elasticSearchService.indexDatasets(result.indexIds());
       } catch (Exception e) {
         logException("Unable to reindex datasets after DAC externalization", e);
       }
     }
-    return response;
+    return result.response();
   }
 }

@@ -86,6 +86,7 @@ import org.broadinstitute.consent.http.service.OidcService;
 import org.broadinstitute.consent.http.service.OntologyService;
 import org.broadinstitute.consent.http.service.PostgresDashboardSearchService;
 import org.broadinstitute.consent.http.service.ResearcherDashboardService;
+import org.broadinstitute.consent.http.service.SearchRowService;
 import org.broadinstitute.consent.http.service.SigningOfficialDashboardService;
 import org.broadinstitute.consent.http.service.StudyAssetService;
 import org.broadinstitute.consent.http.service.StudyCommentService;
@@ -103,6 +104,7 @@ import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DraftFileStorageServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DraftServiceDAO;
 import org.broadinstitute.consent.http.service.dao.NihServiceDAO;
+import org.broadinstitute.consent.http.service.dao.SearchRowServiceDAO;
 import org.broadinstitute.consent.http.service.dao.UserServiceDAO;
 import org.broadinstitute.consent.http.service.dao.VoteServiceDAO;
 import org.broadinstitute.consent.http.service.feature.InstitutionAndLibraryCardEnforcement;
@@ -466,7 +468,8 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
         esClient,
         elasticSearchConfiguration,
         ontologyService,
-        assetDataUse);
+        assetDataUse,
+        config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides
@@ -669,7 +672,7 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private DacServiceDAO providesDacServiceDAO(Jdbi jdbi) {
-    return new DacServiceDAO(jdbi);
+    return new DacServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides
@@ -680,8 +683,20 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
+  private SearchRowServiceDAO providesSearchRowServiceDAO(Jdbi jdbi) {
+    return new SearchRowServiceDAO(jdbi);
+  }
+
+  @Provides
+  @Singleton
+  private SearchRowService providesSearchRowService(Jdbi jdbi, SearchRowServiceDAO serviceDAO) {
+    return new SearchRowService(jdbi, serviceDAO, config.getSearchRowsConfiguration().isWrites());
+  }
+
+  @Provides
+  @Singleton
   private UserServiceDAO providesUserServiceDAO(Jdbi jdbi) {
-    return new UserServiceDAO(jdbi);
+    return new UserServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides

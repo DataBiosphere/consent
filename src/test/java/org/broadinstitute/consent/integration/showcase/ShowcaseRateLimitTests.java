@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Instant;
+import java.util.concurrent.Callable;
 import org.broadinstitute.consent.http.configurations.RateLimitConfiguration;
 import org.broadinstitute.consent.http.filters.SignedClientIpVerifierTestSupport;
 import org.broadinstitute.consent.integration.ContainerTests;
@@ -36,17 +37,7 @@ class ShowcaseRateLimitTests extends ContainerTests {
 
   @Test
   void testRequestsOverTheLimitGet429PerRealIp() throws Exception {
-    int capacityPerPod = capacityPerPod();
-
-    for (int i = 0; i < capacityPerPod; i++) {
-      assertEquals(404, get("192.0.2.1").statusCode());
-    }
-    // The bucket refills continuously, so one more request can pass while the loop runs.
-    HttpResponse<Void> limited = get("192.0.2.1");
-    if (limited.statusCode() == 404) {
-      limited = get("192.0.2.1");
-    }
-    assertEquals(429, limited.statusCode());
+    HttpResponse<Void> limited = firstLimited(() -> get("192.0.2.1"));
     assertTrue(limited.headers().firstValue("Retry-After").isPresent());
 
     assertEquals(404, get("192.0.2.2").statusCode());
@@ -59,18 +50,33 @@ class ShowcaseRateLimitTests extends ContainerTests {
   @Test
   void testSignedClientIpsBehindOneRealIpGetTheirOwnBuckets() throws Exception {
     String bffEgress = "192.0.2.10";
-    int capacityPerPod = capacityPerPod();
 
-    for (int i = 0; i < capacityPerPod; i++) {
-      assertEquals(404, getSigned(bffEgress, "203.0.113.20").statusCode());
-    }
-    HttpResponse<Void> limited = getSigned(bffEgress, "203.0.113.20");
-    if (limited.statusCode() == 404) {
-      limited = getSigned(bffEgress, "203.0.113.20");
-    }
-    assertEquals(429, limited.statusCode());
+    firstLimited(() -> getSigned(bffEgress, "203.0.113.20"));
 
     assertEquals(404, getSigned(bffEgress, "203.0.113.21").statusCode());
+  }
+
+  /**
+   * Sends the request until the limit rejects it. The bucket refills continuously, so a slow run
+   * lets through more requests than the capacity: one for each token refilled since the start.
+   */
+  private HttpResponse<Void> firstLimited(Callable<HttpResponse<Void>> request) throws Exception {
+    int capacityPerPod = capacityPerPod();
+    long start = System.nanoTime();
+    int allowed = 0;
+    HttpResponse<Void> response = request.call();
+    while (response.statusCode() == 404 && allowed < 2 * capacityPerPod) {
+      allowed++;
+      response = request.call();
+    }
+    double refilled = (System.nanoTime() - start) / 1e9 * capacityPerPod / 60;
+
+    assertEquals(429, response.statusCode());
+    assertTrue(allowed >= capacityPerPod, "Limited after " + allowed + " requests");
+    assertTrue(
+        allowed <= capacityPerPod + Math.ceil(refilled),
+        "Allowed " + allowed + " requests with " + refilled + " tokens refilled");
+    return response;
   }
 
   private HttpResponse<Void> getSigned(String realIp, String clientIp) throws Exception {
