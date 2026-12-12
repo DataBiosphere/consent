@@ -647,6 +647,10 @@ public class DatasetResource extends Resource {
       if (Objects.isNull(dataset)) {
         return Response.status(Response.Status.NOT_FOUND).build();
       }
+      if (!datasetService.isAuthorizedToListUsers(
+          dataset.getDatasetId(), duosUser.getUser().getUserId())) {
+        return Response.status(Response.Status.FORBIDDEN).build();
+      }
       ApprovedUsersWithNihAccounts approvedUsers =
           tdrService.getApprovedUsersWithNihAccountsForDataset(duosUser, dataset);
       // Every key is always in the response: a field without a value is null, not left out.

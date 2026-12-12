@@ -1418,6 +1418,9 @@ class DatasetResourceTest extends AbstractTestHelper {
                     "user2@example.com", null, null, List.of(new DarNihAccount("DAR-2", null)))));
     when(datasetService.findMinimalDatasetByIdentifier(duosUser.getUser(), "ABC", false))
         .thenReturn(dataset);
+    // The ids are not the same, so the test fails if the resource swaps them.
+    user.setUserId(2);
+    when(datasetService.isAuthorizedToListUsers(1, 2)).thenReturn(true);
     when(tdrService.getApprovedUsersWithNihAccountsForDataset(duosUser, dataset))
         .thenReturn(approvedUsers);
 
@@ -1461,6 +1464,20 @@ class DatasetResourceTest extends AbstractTestHelper {
         .thenReturn(null);
     Response response = resource.getApprovedUsersV2(duosUser, "ABC");
     assertEquals(HttpStatusCodes.STATUS_CODE_NOT_FOUND, response.getStatus());
+  }
+
+  @Test
+  void testGetApprovedUsersV2NotAuthorizedReader() {
+    // As in v1, the caller must be an authorized access reader of the dataset.
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    when(datasetService.findMinimalDatasetByIdentifier(duosUser.getUser(), "ABC", false))
+        .thenReturn(dataset);
+    user.setUserId(2);
+    when(datasetService.isAuthorizedToListUsers(1, 2)).thenReturn(false);
+    Response response = resource.getApprovedUsersV2(duosUser, "ABC");
+    assertEquals(HttpStatusCodes.STATUS_CODE_FORBIDDEN, response.getStatus());
+    verify(tdrService, never()).getApprovedUsersWithNihAccountsForDataset(any(), any());
   }
 
   @Test
