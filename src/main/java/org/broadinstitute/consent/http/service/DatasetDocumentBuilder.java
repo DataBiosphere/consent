@@ -5,6 +5,7 @@ import static org.broadinstitute.consent.http.models.StudyPatch.EXTERNAL_IDENTIF
 import static org.broadinstitute.consent.http.models.dataset_registration_v1.builder.DatasetRegistrationSchemaV1Builder.data;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -134,18 +135,7 @@ public class DatasetDocumentBuilder implements ConsentLogger {
         .ifPresent(prop -> term.setSpecies(prop.getValue().toString()));
 
     findStudyProperty(study.getProperties(), "dataCustodianEmail")
-        .ifPresent(
-            prop -> {
-              JsonArray jsonArray = (JsonArray) prop.getValue();
-              List<String> dataCustodianEmail = new ArrayList<>();
-              jsonArray.forEach(
-                  email -> {
-                    if (!email.isJsonNull()) {
-                      dataCustodianEmail.add(email.getAsString());
-                    }
-                  });
-              term.setDataCustodianEmail(dataCustodianEmail);
-            });
+        .ifPresent(prop -> term.setDataCustodianEmail(dataCustodianEmails(prop.getValue())));
 
     if (Objects.nonNull(study.getCreateUserId())) {
       term.setDataSubmitterId(study.getCreateUserId());
@@ -208,6 +198,24 @@ public class DatasetDocumentBuilder implements ConsentLogger {
         : props.stream().filter(p -> p.getKey().equals(key)).findFirst();
   }
 
+  /** A JSON array of emails, skipping nulls, or a plain string read as one email. */
+  private static List<String> dataCustodianEmails(Object value) {
+    if (value instanceof JsonArray jsonArray) {
+      List<String> emails = new ArrayList<>();
+      jsonArray.forEach(
+          email -> {
+            if (!email.isJsonNull()) {
+              emails.add(email.getAsString());
+            }
+          });
+      return emails;
+    }
+    if (value instanceof JsonElement element) {
+      return element.isJsonPrimitive() ? List.of(element.getAsString()) : List.of();
+    }
+    return List.of(value.toString());
+  }
+
   /**
    * The automation rules each DAC currently has enabled, keyed by DAC id. {@code Optional.empty()}
    * means they could not be resolved at all, unlike an empty map, which means no DAC has any rule
@@ -237,13 +245,31 @@ public class DatasetDocumentBuilder implements ConsentLogger {
    * request for it. Only the dataset half of each rule applies; the request half is unknowable at
    * indexing time. Mirrors {@code DACAutomationRuleService.applyRule}, shape gate first.
    */
-  private boolean isInstantApprovalEligible(Dataset dataset, Set<DACAutomationRuleType> dacRules) {
+  private static boolean isInstantApprovalEligible(
+      Dataset dataset, Set<DACAutomationRuleType> dacRules) {
     if (!DataUsePrimaryClassifier.hasCanonicalSinglePrimary(dataset.getDataUse())) {
       return false;
     }
     return Rules.implementationList.stream()
         .filter(rule -> dacRules.contains(rule.getRuleType()))
         .anyMatch(rule -> rule.datasetQualifies(dataset));
+  }
+
+  /** The fields of a document that come from the enabled rules of the dataset's DAC. */
+  public record RuleFields(SoApprovalModel soApprovalModel, boolean instantApprovalEligible) {}
+
+  /**
+   * The rule fields of a dataset that has a DAC. Reads only the data use of the dataset, so a DAC
+   * rule toggle can compute them without the rest of the document.
+   *
+   * @param dacRules the enabled rules of the dataset's DAC
+   */
+  public static RuleFields ruleFields(Dataset dataset, Set<DACAutomationRuleType> dacRules) {
+    return new RuleFields(
+        dacRules.contains(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL)
+            ? SoApprovalModel.PER_REQUEST
+            : SoApprovalModel.PRE_AUTHORIZED,
+        isInstantApprovalEligible(dataset, dacRules));
   }
 
   /**
@@ -305,13 +331,10 @@ public class DatasetDocumentBuilder implements ConsentLogger {
       term.setSoApprovalModel(SoApprovalModel.PRE_AUTHORIZED);
       term.setInstantApprovalEligible(false);
     } else if (Objects.nonNull(enabledRulesByDacId)) {
-      Set<DACAutomationRuleType> dacRules =
-          enabledRulesByDacId.getOrDefault(dataset.getDacId(), Set.of());
-      term.setSoApprovalModel(
-          dacRules.contains(DACAutomationRuleType.REQUIRE_SO_DAR_APPROVAL)
-              ? SoApprovalModel.PER_REQUEST
-              : SoApprovalModel.PRE_AUTHORIZED);
-      term.setInstantApprovalEligible(isInstantApprovalEligible(dataset, dacRules));
+      RuleFields fields =
+          ruleFields(dataset, enabledRulesByDacId.getOrDefault(dataset.getDacId(), Set.of()));
+      term.setSoApprovalModel(fields.soApprovalModel());
+      term.setInstantApprovalEligible(fields.instantApprovalEligible());
     }
 
     if (Objects.nonNull(dataset.getDataUse())) {

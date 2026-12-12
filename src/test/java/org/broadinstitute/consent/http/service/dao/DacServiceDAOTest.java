@@ -43,6 +43,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -344,7 +346,8 @@ class DacServiceDAOTest extends DAOTestHelper {
       User admin,
       User darOwner,
       User openDarOwner,
-      DacDatasetExternalizationResponse response) {}
+      DacDatasetExternalizationResponse response,
+      List<Integer> indexIds) {}
 
   private ExternalizationTestFixture buildExternalizationFixture(
       Boolean shouldConvertOpenAccessDatasets) {
@@ -444,12 +447,13 @@ class DacServiceDAOTest extends DAOTestHelper {
         electionDAO.insertElection("DataAccess", "Open", referenceId, datasetId);
     Integer openElectionId =
         electionDAO.insertElection("DataAccess", "Open", openReferenceId, openDatasetId);
-    DacDatasetExternalizationResponse response =
+    DacServiceDAO.Externalization result =
         serviceDAO.convertDacDatasetsToExternal(
             dacId,
             admin.getUserId(),
             new DacDatasetExternalizationRequest(
                 "policy update", false, true, true, shouldConvertOpenAccessDatasets));
+    DacDatasetExternalizationResponse response = result.response();
     return new ExternalizationTestFixture(
         dacId,
         datasetId,
@@ -466,7 +470,8 @@ class DacServiceDAOTest extends DAOTestHelper {
         admin,
         darOwner,
         openDarOwner,
-        response);
+        response,
+        result.indexIds());
   }
 
   @Test
@@ -638,6 +643,23 @@ class DacServiceDAOTest extends DAOTestHelper {
         controlledDarAdminNotes.contains(expectedIdentifier),
         "Admin notes should contain %s but were: %s"
             .formatted(expectedIdentifier, controlledDarAdminNotes));
+  }
+
+  /** An open dataset that the conversion leaves does not go to Elasticsearch. */
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(booleans = {false})
+  void testConvertDacDatasetsToExternal_openDatasetNotInIndexIds(Boolean convertOpen) {
+    ExternalizationTestFixture f = buildExternalizationFixture(convertOpen);
+
+    assertEquals(List.of(f.controlledDatasetId()), f.indexIds());
+  }
+
+  @Test
+  void testConvertDacDatasetsToExternalIncludesOpenWhenRequested_indexIds() {
+    ExternalizationTestFixture f = buildExternalizationFixture(true);
+
+    assertEquals(List.of(f.controlledDatasetId(), f.openDatasetId()), f.indexIds());
   }
 
   @Test
@@ -877,10 +899,16 @@ class DacServiceDAOTest extends DAOTestHelper {
     dataAccessRequestDAO.insertDARDatasetRelation(referenceId, datasetIdA);
     dataAccessRequestDAO.insertDARDatasetRelation(referenceId, datasetIdB);
 
-    serviceDAO.convertDacDatasetsToExternal(
-        dacId,
-        admin.getUserId(),
-        new DacDatasetExternalizationRequest("policy update", false, true, false, true));
+    List<Integer> indexIds =
+        serviceDAO
+            .convertDacDatasetsToExternal(
+                dacId,
+                admin.getUserId(),
+                new DacDatasetExternalizationRequest("policy update", false, true, false, true))
+            .indexIds();
+
+    // The ids for Elasticsearch are the datasets that this transaction converted.
+    assertEquals(List.of(datasetIdA, datasetIdB), indexIds);
 
     String darAdminNotes =
         jdbi.withHandle(
@@ -937,12 +965,14 @@ class DacServiceDAOTest extends DAOTestHelper {
         new org.broadinstitute.consent.http.models.DataAccessRequestData());
     dataAccessRequestDAO.insertDARDatasetRelation(referenceId, datasetId);
 
-    DacDatasetExternalizationResponse response =
+    DacServiceDAO.Externalization result =
         serviceDAO.convertDacDatasetsToExternal(
             dacId,
             admin.getUserId(),
             new DacDatasetExternalizationRequest("policy update", true, true, true, null));
+    DacDatasetExternalizationResponse response = result.response();
 
+    assertTrue(result.indexIds().isEmpty());
     assertTrue(response.dryRun());
     assertEquals(1, response.datasetsConvertedToExternal());
     assertEquals(1, response.darDatasetApprovalsRevoked());
@@ -983,71 +1013,18 @@ class DacServiceDAOTest extends DAOTestHelper {
             "dac email: " + randomAlphabetic(10),
             admin.getUserId());
 
-    DacDatasetExternalizationResponse response =
+    DacServiceDAO.Externalization result =
         serviceDAO.convertDacDatasetsToExternal(
             dacId,
             admin.getUserId(),
             new DacDatasetExternalizationRequest("policy update", false, true, true, null));
+    DacDatasetExternalizationResponse response = result.response();
 
+    assertTrue(result.indexIds().isEmpty());
     assertEquals(0, response.datasetsTotalInDac());
     assertEquals(0, response.datasetsConvertedToExternal());
     assertEquals(0, response.darDatasetApprovalsRevoked());
     assertEquals(0, response.openElectionsCanceled());
-  }
-
-  @Test
-  void testFindConvertibleDatasetIds_EmptyDac() {
-    User admin = createUser();
-    Integer dacId =
-        dacDAO.createDac(
-            "dac name: " + randomAlphabetic(10),
-            "dac description: " + randomAlphabetic(10),
-            "dac email: " + randomAlphabetic(10),
-            admin.getUserId());
-
-    List<Integer> result =
-        serviceDAO.findConvertibleDatasetIds(
-            dacId, new DacDatasetExternalizationRequest("policy update", false, true, true, null));
-
-    assertTrue(result.isEmpty());
-  }
-
-  @Test
-  void testFindConvertibleDatasetIds_WithControlledDataset() {
-    User admin = createUser();
-    Integer dacId =
-        dacDAO.createDac(
-            "dac name: " + randomAlphabetic(10),
-            "dac description: " + randomAlphabetic(10),
-            "dac email: " + randomAlphabetic(10),
-            admin.getUserId());
-    Integer accessManagementKeyId =
-        datasetDAO.getDictionaryTerms().stream().map(d -> d.getKeyId()).findFirst().orElseThrow();
-    Integer datasetId =
-        datasetDAO.insertDataset(
-            "dataset name: " + randomAlphabetic(10),
-            admin.getUserId(),
-            "obj-" + randomAlphabetic(10),
-            new DataUseBuilder().setGeneralUse(true).build().toString(),
-            dacId);
-    jdbi.useHandle(
-        handle ->
-            handle
-                .createUpdate(
-                    """
-                        INSERT INTO dataset_property(dataset_id, property_key, schema_property, property_value, property_type, create_date)
-                        VALUES (:datasetId, :propertyKey, 'accessManagement', 'controlled', 'string', now())
-                        """)
-                .bind("datasetId", datasetId)
-                .bind("propertyKey", accessManagementKeyId)
-                .execute());
-
-    List<Integer> result =
-        serviceDAO.findConvertibleDatasetIds(
-            dacId, new DacDatasetExternalizationRequest("policy update", false, true, true, null));
-
-    assertEquals(1, result.size());
-    assertEquals(datasetId, result.get(0));
   }
 
   /**
