@@ -21,7 +21,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -49,6 +48,9 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpusBulk.Preset;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.BeforeParameterizedClassInvocation;
+import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -62,32 +64,32 @@ import org.junit.jupiter.params.provider.NullSource;
  * takes no case away from the core.
  */
 @ParameterizedClass(name = "{0}")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @NullSource
 @EnumSource(Preset.class)
 class SearchCorpusCoreTest {
 
-  /** Each preset's corpus, generated once for the whole class. */
-  private static final Map<Preset, SearchCorpus> CORPORA = new ConcurrentHashMap<>();
-
-  private final Preset preset;
+  @Parameter Preset preset;
 
   /** The corpus under test: the core, and the bulk of the preset if there is one. */
-  private final SearchCorpus core;
+  private SearchCorpus core;
 
-  private final Map<String, UserRow> users;
-  private final Map<String, StudyRow> studies;
-  private final Map<String, DacRow> dacs;
-  private final Map<Integer, DatasetRow> datasets;
-  private final Map<String, DarRow> dars;
+  private Map<String, UserRow> users;
+  private Map<String, StudyRow> studies;
+  private Map<String, DacRow> dacs;
+  private Map<Integer, DatasetRow> datasets;
+  private Map<String, DarRow> dars;
+  private Map<String, List<AssetRow>> assetsByStudy;
 
-  SearchCorpusCoreTest(Preset preset) {
-    this.preset = preset;
-    core = preset == null ? build(null) : CORPORA.computeIfAbsent(preset, p -> build(p));
+  @BeforeParameterizedClassInvocation
+  void setUpCorpus() {
+    core = build(preset);
     users = byKey(core.users(), UserRow::key);
     studies = byKey(core.studies(), StudyRow::key);
     dacs = byKey(core.dacs(), DacRow::key);
     datasets = byKey(core.datasets(), DatasetRow::alias);
     dars = byKey(core.dars(), DarRow::key);
+    assetsByStudy = core.assets().stream().collect(Collectors.groupingBy(AssetRow::studyKey));
   }
 
   private static SearchCorpus build(Preset preset) {
@@ -281,14 +283,16 @@ class SearchCorpusCoreTest {
   @Test
   void theCheckReportsEachPublicationAsItSays() {
     List<String> documentIds = core.aliasesWithDocument().stream().map(String::valueOf).toList();
+    Set<Integer> withIndexedDate = core.aliasesWithIndexedDate();
+    Set<Integer> withConfirmedDate = core.aliasesWithIndexConfirmedDate();
     List<IndexState> states =
         core.datasets().stream()
             .map(
                 d ->
                     new IndexState(
                         d.alias(),
-                        core.aliasesWithIndexedDate().contains(d.alias()),
-                        core.aliasesWithIndexConfirmedDate().contains(d.alias()),
+                        withIndexedDate.contains(d.alias()),
+                        withConfirmedDate.contains(d.alias()),
                         false))
             .toList();
     Map<Disagreement, List<Integer>> expected = new EnumMap<>(Disagreement.class);
@@ -418,15 +422,17 @@ class SearchCorpusCoreTest {
       assertFalse(
           AssetDataUse.violations(kind.propertyKey(), openWithAPrimary, List.of()).isEmpty(),
           kind.name());
-      for (String study : core.studies().stream().map(StudyRow::key).toList()) {
+      for (StudyRow study : core.studies()) {
         List<Object> entries =
-            assetsOf(study)
+            assetsOf(study.key())
                 .filter(a -> a.kind() == kind)
                 .<Object>map(a -> GsonUtil.getInstance().fromJson(a.entry(), Map.class))
                 .toList();
 
         assertEquals(
-            List.of(), AssetDataUse.violations(kind.propertyKey(), entries, List.of()), study);
+            List.of(),
+            AssetDataUse.violations(kind.propertyKey(), entries, List.of()),
+            study.key());
       }
     }
   }
@@ -655,7 +661,7 @@ class SearchCorpusCoreTest {
   }
 
   private Stream<AssetRow> assetsOf(String studyKey) {
-    return core.assets().stream().filter(a -> a.studyKey().equals(studyKey));
+    return assetsByStudy.getOrDefault(studyKey, List.of()).stream();
   }
 
   /** The text values of a field, by its dotted path: a list gives each element. */
