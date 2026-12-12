@@ -9,8 +9,9 @@ package org.broadinstitute.consent.http.configurations;
  * DatasetServiceDAO}, and the admin publish and removal. With it on, Elasticsearch sends leave
  * {@code indexed_date} alone and skip unpublished datasets.
  *
- * <p>It also covers a user's redaction, in {@code UserServiceDAO}, and the conversion of DAC
- * datasets to external, in {@code DacServiceDAO}.
+ * <p>It also covers a user's redaction, in {@code UserServiceDAO}, the conversion of DAC datasets
+ * to external, in {@code DacServiceDAO}, and the rule fields that a DAC rule toggle changes, in
+ * {@code DACAutomationRuleServiceDAO}.
  */
 public class SearchRowsConfiguration {
 

@@ -147,6 +147,26 @@ public interface DatasetSearchDocumentDAO {
       """)
   List<Integer> findDatasetIdsOfDac(@Bind("dacId") int dacId);
 
+  /** The published datasets of {@link #findDatasetIdsOfDac}. */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      WHERE d.indexed_date IS NOT NULL
+        AND (d.dac_id = :dacId
+         OR EXISTS (
+             SELECT 1
+             FROM dataset_property dp
+             WHERE dp.dataset_id = d.dataset_id
+               AND dp.schema_property = 'dataAccessCommitteeId'
+               AND CASE
+                     WHEN dp.property_value ~ '^[0-9]{1,9}$'
+                     THEN CAST(dp.property_value AS int)
+                   END = :dacId))
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findPublishedDatasetIdsOfDac(@Bind("dacId") int dacId);
+
   /**
    * The DACs of the datasets: each {@code dac_id} and each DAC a {@code dataAccessCommitteeId}
    * property names.
