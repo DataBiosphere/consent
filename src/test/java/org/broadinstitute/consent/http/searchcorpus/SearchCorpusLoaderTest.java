@@ -27,6 +27,7 @@ import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.enumeration.AccessEndReason;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.enumeration.VoteType;
+import org.broadinstitute.consent.http.models.ApprovedDataset;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -36,16 +37,23 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpusBulk.Preset;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpusLoader.LoadedCorpus;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Reads the loaded rows back by natural key (email, DAC name, study name, alias) with SQL. */
 class SearchCorpusLoaderTest extends DAOTestHelper {
 
   private static final SearchCorpus CORPUS = SearchCorpusCore.build();
+
+  /** The JUnit tag of the tests that load a larger preset. */
+  static final String LARGE_CORPUS = "large-search-corpus";
 
   // Null until the setup reads it: a failed setup must not let the teardown empty the dictionary.
   private Integer lastDictionaryKey;
@@ -92,44 +100,48 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
   @Test
   void writesOneRowPerCorpusRow() {
     load(CORPUS);
+    assertOneRowPerCorpusRow(CORPUS);
+  }
+
+  private static void assertOneRowPerCorpusRow(SearchCorpus corpus) {
 
     long plainRoles =
-        CORPUS.users().stream()
+        corpus.users().stream()
             .flatMap(u -> u.roles().stream())
             .filter(r -> r != UserRoles.CHAIRPERSON && r != UserRoles.MEMBER)
             .count();
     long dacRoles =
-        CORPUS.dacs().stream().mapToLong(d -> d.chairKeys().size() + d.memberKeys().size()).sum();
-    assertEquals(CORPUS.users().size(), count("users"));
+        corpus.dacs().stream().mapToLong(d -> d.chairKeys().size() + d.memberKeys().size()).sum();
+    assertEquals(corpus.users().size(), count("users"));
     assertEquals(plainRoles + dacRoles, count("user_role"));
     assertEquals(1, count("institution"));
-    assertEquals(CORPUS.dacs().size(), count("dac"));
-    assertEquals(CORPUS.studies().size(), count("study"));
+    assertEquals(corpus.dacs().size(), count("dac"));
+    assertEquals(corpus.studies().size(), count("study"));
     // A study property for each list of custodian emails, and for each asset list.
     assertEquals(
-        CORPUS.studies().stream().filter(s -> !s.custodianEmails().isEmpty()).count()
-            + assetLists().values().stream().mapToInt(Map::size).sum(),
+        corpus.studies().stream().filter(s -> !s.custodianEmails().isEmpty()).count()
+            + assetLists(corpus).values().stream().mapToInt(Map::size).sum(),
         count("study_property"));
     // StudyAssetRecordSync gives each row of a kind with a table its DUOS identifier.
     assertEquals(
-        CORPUS.assets().stream().filter(a -> a.kind().table() != null).count(),
+        corpus.assets().stream().filter(a -> a.kind().table() != null).count(),
         count("asset_catalog"));
-    assertEquals(CORPUS.datasets().size(), count("dataset"));
+    assertEquals(corpus.datasets().size(), count("dataset"));
     assertEquals(
-        CORPUS.datasets().stream().filter(d -> d.accessManagement() != null).count(),
+        corpus.datasets().stream().filter(d -> d.accessManagement() != null).count(),
         count("dataset_property"));
     assertEquals(0, count("dataset_search_document"));
-    assertEquals(CORPUS.dars().size(), count("data_access_request"));
+    assertEquals(corpus.dars().size(), count("data_access_request"));
     assertEquals(
-        CORPUS.dars().stream()
+        corpus.dars().stream()
             .filter(d -> d.parentKey() == null && d.submittedDaysAgo() != null)
             .count(),
         count("dar_collection"));
     assertEquals(
-        CORPUS.dars().stream().map(DarRow::researcherKey).distinct().count(),
+        corpus.dars().stream().map(DarRow::researcherKey).distinct().count(),
         count("library_card"));
     assertEquals(
-        CORPUS.dars().stream()
+        corpus.dars().stream()
             .filter(d -> d.approved() != null)
             .mapToInt(d -> d.datasetAliases().size())
             .sum(),
@@ -222,8 +234,12 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
   @Test
   void theAppGivesEachDarItsState() {
     LoadedCorpus loaded = load(CORPUS);
+    assertDarStates(CORPUS, loaded);
+  }
+
+  private static void assertDarStates(SearchCorpus corpus, LoadedCorpus loaded) {
     Map<String, DarRow> dars =
-        CORPUS.dars().stream().collect(Collectors.toMap(DarRow::key, d -> d));
+        corpus.dars().stream().collect(Collectors.toMap(DarRow::key, d -> d));
     Map<String, String> keyOfDarId = new HashMap<>();
     loaded.darIds().forEach((key, id) -> keyOfDarId.put(String.valueOf(id), key));
     Map<String, String> darOfCollection = new HashMap<>();
@@ -232,12 +248,12 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     Instant now = Instant.now();
     Map<String, AccessEndReason> ends = new HashMap<>();
     jdbi.onDemand(DarMetricsDAO.class)
-        .findExpirations(Instant.EPOCH, now, null, now, 100, 0)
+        .findExpirations(Instant.EPOCH, now, null, now, corpus.dars().size(), 0)
         .forEach(e -> ends.put(darOfCollection.get(String.valueOf(e.collectionId())), e.reason()));
     DataAccessRequestDAO darDAO = jdbi.onDemand(DataAccessRequestDAO.class);
     DatasetDAO datasetDAO = jdbi.onDemand(DatasetDAO.class);
 
-    CORPUS
+    corpus
         .darStates()
         .forEach(
             (key, state) -> {
@@ -251,12 +267,6 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
                                   .stream()
                                   .anyMatch(d -> d.getId().equals(loaded.darIds().get(key))));
               assertEquals(state == DarState.APPROVED, grants, key);
-              assertEquals(
-                  state == DarState.APPROVED,
-                  !datasetDAO
-                      .getApprovedDatasets(loaded.userIds().get(dar.researcherKey()))
-                      .isEmpty(),
-                  key);
               AccessEndReason end =
                   switch (state) {
                     case CLOSED_OUT -> AccessEndReason.CLOSED_OUT;
@@ -265,6 +275,29 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
                   };
               assertEquals(end, ends.get(key), key);
             });
+    // A researcher may have several DARs: the app lists the datasets of the approved ones.
+    Map<String, Set<Integer>> approvedAliases = new HashMap<>();
+    corpus
+        .dars()
+        .forEach(d -> approvedAliases.computeIfAbsent(d.researcherKey(), k -> new HashSet<>()));
+    corpus
+        .darStates()
+        .forEach(
+            (key, state) -> {
+              if (state == DarState.APPROVED) {
+                approvedAliases
+                    .get(dars.get(key).researcherKey())
+                    .addAll(dars.get(key).datasetAliases());
+              }
+            });
+    approvedAliases.forEach(
+        (researcher, aliases) ->
+            assertEquals(
+                aliases,
+                datasetDAO.getApprovedDatasets(loaded.userIds().get(researcher)).stream()
+                    .map(ApprovedDataset::getAlias)
+                    .collect(Collectors.toSet()),
+                researcher));
   }
 
   /**
@@ -274,7 +307,7 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
    */
   @Test
   void opensEachElectionWithTheAppsVotes() {
-    assertVotes(CORPUS);
+    assertVotes(CORPUS, load(CORPUS));
   }
 
   /** The decided DARs are in DAC A, which has no member: give it the members of DAC B. */
@@ -285,7 +318,7 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
             .filter(d -> d.key().equals(SearchCorpusCore.DAC_B))
             .findFirst()
             .get();
-    assertVotes(
+    SearchCorpus corpus =
         new SearchCorpus(
             CORPUS.users(),
             CORPUS.dacs().stream()
@@ -298,11 +331,11 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
             CORPUS.studies(),
             CORPUS.datasets(),
             CORPUS.assets(),
-            CORPUS.dars()));
+            CORPUS.dars());
+    assertVotes(corpus, load(corpus));
   }
 
-  private static void assertVotes(SearchCorpus corpus) {
-    LoadedCorpus loaded = load(corpus);
+  private static void assertVotes(SearchCorpus corpus, LoadedCorpus loaded) {
     Map<String, DacRow> dacs =
         corpus.dacs().stream().collect(Collectors.toMap(DacRow::key, d -> d));
     Map<Integer, String> dacOfAlias = new HashMap<>();
@@ -352,6 +385,37 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
                     CASE WHEN v.vote IS NOT NULL THEN e.create_date END
                 """)));
     assertEquals(expected.size(), count("vote"));
+  }
+
+  /** The small preset, the core with a seeded bulk, loads in each test run: the app reads it. */
+  @Test
+  void loadsTheSmallPreset() {
+    SearchCorpus corpus = SearchCorpusBulk.corpus(Preset.SMALL);
+    LoadedCorpus loaded = load(corpus);
+
+    assertOneRowPerCorpusRow(corpus);
+    assertDarStates(corpus, loaded);
+    assertVotes(corpus, loaded);
+    // The load analyzes its tables, so a query over a large load gets a plan for its size.
+    assertEquals(
+        List.of(String.valueOf(count("vote"))),
+        rows("SELECT reltuples::bigint FROM pg_class WHERE relname = 'vote'"));
+  }
+
+  /**
+   * The larger presets load only where the {@value #LARGE_CORPUS} tag is not excluded: the {@code
+   * ci} profile in pom.xml excludes it, so CI generates them (SearchCorpusBulkTest) but does not
+   * load them. Locally, nothing is excluded.
+   */
+  @ParameterizedTest
+  @EnumSource(value = Preset.class, names = "SMALL", mode = EnumSource.Mode.EXCLUDE)
+  @Tag(LARGE_CORPUS)
+  void loadsALargerPreset(Preset preset) {
+    SearchCorpus corpus = SearchCorpusBulk.corpus(preset);
+    LoadedCorpus loaded = load(corpus);
+
+    assertOneRowPerCorpusRow(corpus);
+    assertVotes(corpus, loaded);
   }
 
   @Test
@@ -846,7 +910,7 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
   void storesEachAssetListInCorpusOrder() {
     LoadedCorpus loaded = load(CORPUS);
 
-    assetLists()
+    assetLists(CORPUS)
         .forEach(
             (studyKey, byKind) ->
                 byKind.forEach(
@@ -961,9 +1025,9 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
   }
 
   /** The asset lists of the corpus, by study and kind, each in corpus order. */
-  private static Map<String, Map<AssetKind, List<AssetRow>>> assetLists() {
+  private static Map<String, Map<AssetKind, List<AssetRow>>> assetLists(SearchCorpus corpus) {
     Map<String, Map<AssetKind, List<AssetRow>>> lists = new HashMap<>();
-    CORPUS
+    corpus
         .assets()
         .forEach(
             a ->
