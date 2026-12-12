@@ -1,0 +1,160 @@
+{
+  "requests": {
+    "library-datasets-sort-dataset-name": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match": {"study.dataTypes": "WGS"}}]}}, {"range": {"participantCount": {"gte": 100, "lte": 5000}}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-sort-study-name-list-facets": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"term": {"accessManagement.keyword": "controlled"}}]}}, {"bool": {"should": [{"match": {"dataUse.primary.code": "GRU"}}, {"match": {"dataUse.primary.code": "HMB"}}]}}]}}, "sort": [{"study.studyName.keyword": {"order": "desc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-sort-access-management-admin": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}], "filter": [{"bool": {"should": [{"match_phrase": {"dataUse.secondary.code": "NPU"}}, {"match_phrase": {"dataUse.secondary.code": "RS-G"}}]}}]}}, "sort": [{"accessManagement.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-sort-dac-branded": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"bool": {"should": [{"match_phrase": {"submitter.institution.name": "The Broad Institute of MIT and Harvard"}}, {"terms": {"study.data.tags.keyword": ["The Broad Institute of MIT and Harvard"]}}]}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match_phrase": {"dac.dacName": "Broad DAC"}}]}}]}}, "sort": [{"dac.dacName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-sort-dataset-identifier-my-institution": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"match_phrase": {"submitter.institution.id": 7}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"term": {"soApprovalModel.keyword": "PER_REQUEST"}}, {"term": {"soApprovalModel.keyword": "PRE_AUTHORIZED"}}]}}]}}, "sort": [{"datasetIdentifier.keyword": {"order": "desc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-sort-participant-count-instant-approval": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"term": {"instantApprovalEligible": true}}]}}, "sort": [{"participantCount": {"order": "desc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-instant-approval-false": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"term": {"instantApprovalEligible": false}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-search-identifier": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}, {"multi_match": {"query": "DUOS-000101", "type": "phrase_prefix", "fields": ["datasetName", "dataLocation", "study.description", "study.studyName", "study.species", "study.piName", "study.dataCustodianEmail", "study.dataTypes", "dataUse.primary.code", "dataUse.secondary.code", "dac.dacName", "datasetIdentifier", "study.data.tags", "study.phenotype", "study.assets.models.name", "study.assets.models.format", "study.assets.models.license", "study.assets.models.cloud", "study.assets.models.tags", "study.assets.models.description", "study.assets.models.url", "study.assets.models.trainedOnDatasets", "study.assets.models.maintainer.name", "study.assets.models.maintainer.email", "study.assets.models.duosIdentifier", "study.assets.workspaces.name", "study.assets.workspaces.platform", "study.assets.workspaces.description", "study.assets.workspaces.tools", "study.assets.workspaces.cloud", "study.assets.workspaces.tags", "study.assets.workspaces.url", "study.assets.workspaces.duosIdentifier", "study.assets.clinicalTrials.title", "study.assets.clinicalTrials.sponsor", "study.assets.clinicalTrials.identifier", "study.assets.clinicalTrials.registry", "study.assets.clinicalTrials.tags", "study.assets.clinicalTrials.interventionType", "study.assets.clinicalTrials.phase", "study.assets.clinicalTrials.status", "study.assets.biospecimens.sampleId", "study.assets.biospecimens.specimenType", "study.assets.biospecimens.donorId", "study.assets.biospecimens.duosIdentifier", "study.assets.publications.title", "study.assets.publications.journal", "study.assets.publications.doi", "study.assets.publications.pubmedId", "study.assets.publications.authors.name", "study.assets.publications.tags", "study.assets.presentations.title", "study.assets.presentations.event", "study.assets.presentations.location", "study.assets.presentations.authors", "study.assets.presentations.presenter.name", "study.assets.presentations.format", "study.assets.presentations.tags", "study.assets.intellectualProperties.title", "study.assets.intellectualProperties.type", "study.assets.intellectualProperties.assignee", "study.assets.intellectualProperties.patentNumber", "study.assets.intellectualProperties.status", "study.assets.intellectualProperties.contact", "study.assets.intellectualProperties.tags", "study.assets.funding.fundingId", "study.assets.funding.funderName", "study.assets.funding.funderProgram", "study.assets.funding.grantNumber", "study.assets.funding.projectTitle", "study.assets.funding.url", "study.assets.funding.tags"]}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-cross-asset-filters": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match_phrase": {"study.assets.models.license": "mit"}}]}}, {"bool": {"should": [{"term": {"study.assets.publications.journal.keyword": "Nature Genetics"}}]}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-signing-official": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 25, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}]}}, "sort": [{"datasetName.keyword": {"order": "asc"}}], "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    },
+    "library-datasets-facet-metadata": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryData.ts buildElasticsearchQuery",
+      "body": {"from": 0, "size": 0, "query": {"bool": {"should": [{"bool": {"must_not": [{"term": {"accessManagement": "controlled"}}]}}, {"bool": {"must": [{"term": {"accessManagement": "controlled"}}, {"term": {"dacApproval": true}}]}}], "minimum_should_match": 1, "must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}]}}, "aggs": {"access_management": {"terms": {"field": "accessManagement.keyword"}}, "data_use": {"terms": {"field": "dataUse.primary.code.keyword"}}, "data_use_modifiers": {"terms": {"field": "dataUse.secondary.code.keyword", "size": 50}}, "data_type": {"terms": {"field": "study.dataTypes.keyword"}}, "dac": {"terms": {"field": "dac.dacName.keyword"}}}}
+    }
+  },
+  "pairs": [
+    {
+      "id": "sort-dataset-name",
+      "caller": "Datasets tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-datasets-sort-dataset-name",
+      "typed": {"view": "datasets", "scope": {"library": null}, "filters": [{"key": "dataType", "values": ["WGS"]}, {"key": "participantCount", "gte": 100, "lte": 5000}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-datasets-registry.md#1-keys", "expect": "a dataType, dataUse or dac filter matches a whole value; ES matches words inside the value", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "sort-study-name-list-facets",
+      "caller": "Datasets tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-datasets-sort-study-name-list-facets",
+      "typed": {"view": "datasets", "scope": {"library": null}, "filters": [{"key": "accessManagement", "values": ["controlled"]}, {"key": "dataUse", "values": ["GRU", "HMB"]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "studyName", "order": "desc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-datasets-registry.md#1-keys", "expect": "a dataType, dataUse or dac filter matches a whole value; ES matches words inside the value", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "sort-access-management-admin",
+      "caller": "Datasets tab",
+      "user": {"roles": ["ADMIN"]},
+      "es": "library-datasets-sort-access-management-admin",
+      "typed": {"view": "datasets", "scope": {"library": null}, "filters": [{"key": "dataUseModifiers", "values": ["NPU", "RS-G"]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "accessManagement", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "sort-dac-branded",
+      "caller": "Datasets tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-datasets-sort-dac-branded",
+      "typed": {"view": "datasets", "scope": {"library": "broad"}, "filters": [{"key": "dac", "values": ["Broad DAC"]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "dac", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-datasets-registry.md#1-keys", "expect": "a dataType, dataUse or dac filter matches a whole value; ES matches words inside the value", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "sort-dataset-identifier-my-institution",
+      "caller": "Datasets tab",
+      "user": {"roles": ["RESEARCHER"], "userId": 51, "institutionId": 7},
+      "es": "library-datasets-sort-dataset-identifier-my-institution",
+      "typed": {"view": "datasets", "scope": {"library": "myinstitution"}, "filters": [{"key": "soApprovalModel", "values": ["PER_REQUEST", "PRE_AUTHORIZED"]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetIdentifier", "order": "desc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "sort-participant-count-instant-approval",
+      "caller": "Datasets tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-datasets-sort-participant-count-instant-approval",
+      "typed": {"view": "datasets", "scope": {"library": null}, "filters": [{"key": "instantApproval", "values": [true]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "participantCount", "order": "desc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "instant-approval-false",
+      "caller": "Datasets tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-datasets-instant-approval-false",
+      "typed": {"view": "datasets", "scope": {"library": null}, "filters": [{"key": "instantApproval", "values": [false]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "search-identifier",
+      "caller": "Datasets tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-datasets-search-identifier",
+      "typed": {"view": "datasets", "scope": {"library": null}, "search": "DUOS-000101", "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "cross-asset-filters",
+      "caller": "Datasets tab",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-datasets-cross-asset-filters",
+      "typed": {"view": "datasets", "scope": {"library": null}, "filters": [{"key": "modelLicense", "values": ["mit"]}, {"key": "publicationJournal", "values": ["Nature Genetics"]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "signing-official",
+      "caller": "Datasets tab",
+      "user": {"roles": ["SIGNINGOFFICIAL"]},
+      "es": "library-datasets-signing-official",
+      "typed": {"view": "datasets", "scope": {"library": null}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
+      "compare": ["ids", "order", "total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    },
+    {
+      "id": "facet-metadata",
+      "caller": "Facet metadata",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "library-datasets-facet-metadata",
+      "typed": {"view": "datasets", "scope": {"library": null}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["total", "facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians, and a dataset of it for the dataset creator", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+    }
+  ]
+}

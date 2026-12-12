@@ -24,6 +24,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -544,12 +545,54 @@ class DatasetResourceTest extends AbstractTestHelper {
 
   @Test
   void testIndexDataset() throws IOException {
-    Dataset dataset = new Dataset();
+    user.setUserId(7);
     when(mockResponse.getStatus()).thenReturn(HttpStatusCodes.STATUS_CODE_OK);
-    when(elasticSearchService.indexDataset(dataset.getDatasetId())).thenReturn(mockResponse);
+    when(datasetService.publishDataset(1, user.getUserId())).thenReturn(mockResponse);
 
-    try (var response = resource.indexDataset(duosUser, dataset.getDatasetId())) {
+    try (var response = resource.indexDataset(duosUser, 1)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+  }
+
+  @Test
+  void testIndexDatasetConflict() throws IOException {
+    user.setUserId(7);
+    when(datasetService.publishDataset(1, user.getUserId()))
+        .thenThrow(new ConsentConflictException("changed"));
+
+    try (var response = resource.indexDataset(duosUser, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_CONFLICT, response.getStatus());
+    }
+  }
+
+  @Test
+  void testIndexDatasetIndexFailure() throws IOException {
+    user.setUserId(7);
+    when(datasetService.publishDataset(1, user.getUserId())).thenThrow(new IOException("down"));
+
+    try (var response = resource.indexDataset(duosUser, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_BAD_REQUEST, response.getStatus());
+    }
+  }
+
+  @Test
+  void testIndexDeleteIndexFailure() throws IOException {
+    user.setUserId(7);
+    when(datasetService.removeDataset(1, user.getUserId())).thenThrow(new IOException("down"));
+
+    try (var response = resource.deleteDatasetIndex(duosUser, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_BAD_REQUEST, response.getStatus());
+    }
+  }
+
+  @Test
+  void thePublishAndRemoveEndpointsAreAdminOnly() throws NoSuchMethodException {
+    for (String name : List.of("indexDataset", "deleteDatasetIndex")) {
+      RolesAllowed roles =
+          DatasetResource.class
+              .getMethod(name, DuosUser.class, Integer.class)
+              .getAnnotation(RolesAllowed.class);
+      assertEquals(List.of(Resource.ADMIN), List.of(roles.value()), name);
     }
   }
 
@@ -584,11 +627,23 @@ class DatasetResourceTest extends AbstractTestHelper {
 
   @Test
   void testIndexDelete() throws IOException {
+    user.setUserId(7);
     when(mockResponse.getStatus()).thenReturn(HttpStatusCodes.STATUS_CODE_OK);
-    when(elasticSearchService.deleteIndex(any(), any())).thenReturn(mockResponse);
+    when(datasetService.removeDataset(1, user.getUserId())).thenReturn(mockResponse);
 
-    try (var response = resource.deleteDatasetIndex(duosUser, 0)) {
+    try (var response = resource.deleteDatasetIndex(duosUser, 1)) {
       assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+  }
+
+  @Test
+  void testIndexDeleteConflict() throws IOException {
+    user.setUserId(7);
+    when(datasetService.removeDataset(1, user.getUserId()))
+        .thenThrow(new ConsentConflictException("changed"));
+
+    try (var response = resource.deleteDatasetIndex(duosUser, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_CONFLICT, response.getStatus());
     }
   }
 

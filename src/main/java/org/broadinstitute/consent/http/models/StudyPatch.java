@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -16,10 +17,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.collections4.CollectionUtils;
+import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.DatasetRegistrationSchemaV1.StudyType;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 
@@ -104,6 +105,10 @@ public record StudyPatch(
       "alternativeDataSharingPlanTargetDeliveryDate";
   public static final String ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE =
       "alternativeDataSharingPlanTargetPublicReleaseDate";
+  public static final Set<String> DATE_KEYS =
+      Set.of(
+          ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
+          ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE);
   public static final String EXTERNAL_IDENTIFIER = "externalIdentifier";
   public static final String EXTERNAL_IDENTIFIER_TYPE = "externalIdentifierType";
 
@@ -260,14 +265,12 @@ public record StudyPatch(
   }
 
   private boolean checkStudyType(Study study) {
-    Optional<StudyProperty> studyTypeProp =
-        study.getProperties().stream().filter(p -> p.getKey().equals(STUDY_TYPE)).findFirst();
-    if (studyType() != null) {
-      return studyTypeProp
-          .map(studyProperty -> !studyType().value().equals(studyProperty.getValue()))
-          .orElse(true);
+    if (studyType() == null) {
+      return false;
     }
-    return false;
+    List<StudyProperty> studyTypeProps = propertiesWithKey(study, STUDY_TYPE);
+    return studyTypeProps.size() != 1
+        || !studyType().value().equals(studyTypeProps.getFirst().getValue());
   }
 
   private boolean checkDescription(Study study) {
@@ -373,36 +376,61 @@ public record StudyPatch(
   }
 
   private boolean checkDataCustodians(Study study) {
-    Optional<StudyProperty> custodiansProp =
-        study.getProperties().stream()
-            .filter(p -> p.getKey().equals(DATA_CUSTODIAN_EMAIL))
-            .findFirst();
-    if (dataCustodianEmail() != null) {
-      if (custodiansProp.isEmpty()) {
-        return true;
-      }
+    if (dataCustodianEmail() == null) {
+      return false;
+    }
+    List<StudyProperty> custodiansProps = propertiesWithKey(study, DATA_CUSTODIAN_EMAIL);
+    StudyProperty stored = custodiansProps.size() == 1 ? custodiansProps.getFirst() : null;
+    if (stored == null || stored.getType() != PropertyType.Json || stored.getValue() == null) {
+      return true;
+    }
+    try {
       List<String> existingCustodians =
           GsonUtil.getInstance()
               .fromJson(
-                  custodiansProp.get().getValue().toString(),
-                  new TypeToken<ArrayList<String>>() {}.getType());
-      return !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
+                  stored.getValue().toString(), new TypeToken<ArrayList<String>>() {}.getType());
+      return existingCustodians == null
+          || !CollectionUtils.isEqualCollection(dataCustodianEmail(), existingCustodians);
+    } catch (JsonSyntaxException _) {
+      return true;
     }
-    return false;
   }
 
   private boolean checkTargetDate(Study study) {
-    return checkStringProperty(
+    return checkDateProperty(
         study,
         ALTERNATIVE_DATA_SHARING_PLAN_TARGET_DELIVERY_DATE,
         alternativeDataSharingPlanTargetDeliveryDate());
   }
 
   private boolean checkTargetReleaseDate(Study study) {
-    return checkStringProperty(
+    return checkDateProperty(
         study,
         ALTERNATIVE_DATA_SHARING_PLAN_TARGET_PUBLIC_RELEASE_DATE,
         alternativeDataSharingPlanTargetPublicReleaseDate());
+  }
+
+  /** A date value as registration stores it, so a resent date compares equal. */
+  public static String normalizeDate(String value) {
+    return PropertyType.coerceToDate(value).toString();
+  }
+
+  // A stored String row or a value that is not a date counts as a change, so the write replaces
+  // the row with a Date row or rejects the value.
+  private boolean checkDateProperty(Study study, String key, String patchValue) {
+    if (patchValue == null) return false;
+    List<StudyProperty> props = propertiesWithKey(study, key);
+    if (patchValue.isBlank()) return !props.isEmpty();
+    if (props.size() != 1
+        || props.getFirst().getType() != PropertyType.Date
+        || props.getFirst().getValue() == null) {
+      return true;
+    }
+    try {
+      return !normalizeDate(patchValue).equals(props.getFirst().getValue().toString());
+    } catch (IllegalArgumentException _) {
+      return true;
+    }
   }
 
   private boolean checkPublicVisibility(Study study) {
@@ -420,10 +448,14 @@ public record StudyPatch(
   // null=no-op, blank=delete (patchable if property exists), non-blank=upsert
   private boolean checkStringProperty(Study study, String key, String patchValue) {
     if (patchValue == null) return false;
-    Optional<StudyProperty> prop =
-        study.getProperties().stream().filter(p -> p.getKey().equals(key)).findFirst();
-    if (patchValue.isBlank()) return prop.isPresent();
-    return prop.map(p -> !patchValue.equals(p.getValue())).orElse(true);
+    List<StudyProperty> props = propertiesWithKey(study, key);
+    if (patchValue.isBlank()) return !props.isEmpty();
+    return props.size() != 1 || !patchValue.equals(props.getFirst().getValue());
+  }
+
+  // More than one row for a key counts as a change, so the patch's replace collapses them.
+  private static List<StudyProperty> propertiesWithKey(Study study, String key) {
+    return study.getProperties().stream().filter(p -> p.getKey().equals(key)).toList();
   }
 
   // Returns all optional string-typed study properties from this patch (null values included).
