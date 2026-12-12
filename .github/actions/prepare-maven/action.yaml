@@ -1,0 +1,65 @@
+name: Prepare Maven
+description: Populate and verify the shared Maven distribution cache.
+outputs:
+  wrapper-cache-key:
+    description: Exact Maven distribution cache key for this workflow run.
+    value: ${{ steps.maven-cache.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    - name: Get Maven cache date
+      id: cache-date
+      shell: bash
+      run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+    - name: Restore Maven wrapper distribution
+      id: maven-cache
+      uses: actions/cache/restore@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+      with:
+        path: ~/.m2/wrapper/dists
+        key: maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}-${{ steps.cache-date.outputs.date }}
+        # Refresh the cache daily, reusing the same distribution across days and pom.xml changes.
+        # Never restore a different wrapper version or checksum.
+        restore-keys: |
+          maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}-
+    - name: Set up Java
+      if: steps.maven-cache.outputs.cache-matched-key == ''
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: 25
+        cache-jdk: 'true'
+        cache-read-only: 'true'
+    - name: Install Maven wrapper distribution
+      if: steps.maven-cache.outputs.cache-matched-key == ''
+      shell: bash
+      env:
+        MVNW_VERBOSE: 'true'
+      # Retry cold downloads when Maven Central limits the rate (HTTP 429).
+      run: |
+        for attempt in 1 2 3 4; do
+          ./mvnw -v --batch-mode && exit 0
+          echo "Maven wrapper download failed on attempt ${attempt}."
+          [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
+        done
+        exit 1
+    - name: Save Maven wrapper distribution
+      if: steps.maven-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+      with:
+        path: ~/.m2/wrapper/dists
+        # Save immediately, even if a later build or test step fails.
+        key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+    - name: Verify the Maven distribution cache
+      if: steps.maven-cache.outputs.cache-hit != 'true'
+      id: verify
+      uses: actions/cache/restore@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+      with:
+        path: ~/.m2/wrapper/dists
+        key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+        lookup-only: true
+    - name: Require a Maven distribution cache
+      if: steps.maven-cache.outputs.cache-hit != 'true' && steps.verify.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        echo "::error::The Maven distribution cache is unavailable."
+        exit 1
