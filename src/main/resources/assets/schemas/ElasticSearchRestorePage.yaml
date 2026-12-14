@@ -1,0 +1,18 @@
+type: object
+properties:
+  sent:
+    type: integer
+    description: How many published datasets Elasticsearch indexed in this page.
+  skipped:
+    type: array
+    description: Datasets listed as published that were removed or deleted before the send.
+    items:
+      type: integer
+  failed:
+    type: array
+    description: Datasets that Elasticsearch did not index; run the page again.
+    items:
+      type: integer
+  nextAfterDatasetId:
+    type: [integer, 'null']
+    description: The afterDatasetId of the next page; null on the last page.

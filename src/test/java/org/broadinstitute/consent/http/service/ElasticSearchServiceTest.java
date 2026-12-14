@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -1179,7 +1180,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     added.setCreateUserId(indexed.getCreateUserId());
     when(studyDAO.findDatasetIdsByStudyId(indexed.getStudyId())).thenReturn(List.of(1, 2));
     when(esConfig.getDatasetIndexName()).thenReturn("dataset");
-    mockElasticSearchResponse("{\"errors\":false,\"items\":[]}");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\"}},{\"index\":{\"_id\":\"2\"}}]}");
 
     assertEquals(
         new ElasticSearchService.Reindex(Set.of(1, 2), Set.of()),
@@ -1271,6 +1273,55 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testAcknowledgedIdsAreOnlyDatasetIdsWithNoError() {
+    JsonObject body =
+        JsonParser.parseString(
+                """
+                {"items":[{"index":{"_id":"1"}},{"index":{"_id":"2","error":{}}},
+                 {"index":{"_id":"stray"}},{"index":{"_id":{}}},{"index":{}}]}""")
+            .getAsJsonObject();
+
+    assertEquals(Set.of(1), ElasticSearchService.acknowledgedIds(body));
+  }
+
+  @Test
+  void testReindexIndexedDatasetsReportsOnlyTheDatasetNoItemAcknowledges() throws IOException {
+    DatasetRecord datasetRecord = createDatasetRecord();
+    Dataset acknowledged = datasetRecord.dataset;
+    Dataset unacknowledged =
+        createDataset(
+            datasetRecord.createUser,
+            datasetRecord.updateUser,
+            new DataUseBuilder().setGeneralUse(true).build(),
+            datasetRecord.dac);
+    unacknowledged.setStudyId(acknowledged.getStudyId());
+    acknowledged.setDatasetId(1);
+    unacknowledged.setDatasetId(2);
+    acknowledged.setIndexedDate(new Date());
+    unacknowledged.setIndexedDate(new Date());
+    when(datasetDAO.findDatasetsByIdList(any())).thenReturn(List.of(acknowledged, unacknowledged));
+    when(studyDAO.findStudyById(acknowledged.getStudyId())).thenReturn(datasetRecord.study);
+    when(userDao.findUserById(any())).thenReturn(datasetRecord.createUser);
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\"}}]}");
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(1, 2), Set.of(2)),
+        service.reindexIndexedDatasets(Set.of(1, 2)));
+  }
+
+  @Test
+  void testReindexIndexedDatasetsReportsADatasetNoItemAcknowledges() throws IOException {
+    indexedDataset();
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"errors\":false}");
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(1), Set.of(1)),
+        service.reindexIndexedDatasets(Set.of(1)));
+  }
+
+  @Test
   void testReindexIndexedDatasetsReportsEveryDatasetWhenNoRejectionNamesOne() throws IOException {
     Dataset dataset = new Dataset();
     dataset.setDatasetId(1);
@@ -1312,7 +1363,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
     assertEquals(
         new ElasticSearchService.Reindex(
-            Set.of(dataset.getDatasetId()), Set.of(dataset.getDatasetId())),
+            Set.of(dataset.getDatasetId()), Set.of(dataset.getDatasetId()), true),
         service.reindexIndexedDatasets(Set.of(dataset.getDatasetId())));
   }
 
