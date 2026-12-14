@@ -95,6 +95,14 @@ class ElasticSearchRestoreServiceTest {
   }
 
   @Test
+  void testSendRefusesALimitBelowOne() {
+    ElasticSearchRestoreService service = service();
+
+    assertThrows(IllegalArgumentException.class, () -> service.send(admin, 0, 0));
+    verifyNoInteractions(elasticSearchService, searchDocumentDAO);
+  }
+
+  @Test
   void testRefusedWhileIndexingIsDisabled() {
     ElasticSearchRestoreService disabled = service(true, true);
 

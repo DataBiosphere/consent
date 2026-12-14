@@ -686,20 +686,23 @@ public class ElasticSearchService implements ConsentLogger {
 
   private Reindex sendToIndex(List<Dataset> datasets, Set<Integer> sent) throws IOException {
     try (Response response = indexDatasetList(datasets)) {
-      if (!HttpStatusCodes.isSuccess(response.getStatus())) {
-        return new Reindex(sent, failed(response, sent));
-      }
-      Set<Integer> acknowledged = acknowledgedIds(bulkBody(response));
       return new Reindex(
           sent,
-          sent.stream()
-              .filter(id -> !acknowledged.contains(id))
-              .collect(Collectors.toUnmodifiableSet()));
+          HttpStatusCodes.isSuccess(response.getStatus())
+              ? unacknowledged(response, sent)
+              : failed(response, sent));
     }
   }
 
+  private static Set<Integer> unacknowledged(Response response, Set<Integer> sent) {
+    Set<Integer> acknowledged = acknowledgedIds(bulkBody(response));
+    return sent.stream()
+        .filter(id -> !acknowledged.contains(id))
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
   /** The datasets a bulk response names with no error; a body with no items names none. */
-  private static Set<Integer> acknowledgedIds(JsonObject body) {
+  static Set<Integer> acknowledgedIds(JsonObject body) {
     Set<Integer> ids = new HashSet<>();
     for (JsonObject item : bulkItems(body)) {
       if (!item.has("error") && item.get("_id") instanceof JsonPrimitive id) {
