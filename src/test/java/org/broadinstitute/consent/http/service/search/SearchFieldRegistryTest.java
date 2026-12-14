@@ -181,10 +181,11 @@ class SearchFieldRegistryTest {
   @Test
   void testDeniedMessageCutsALongKey() {
     int max = SearchFieldException.MAX_ECHOED_LENGTH;
+    String longKey = "😀".repeat(max + 1);
     SearchFieldException e =
         assertThrows(
             SearchFieldException.class,
-            () -> SearchFieldRegistry.require(SearchView.DATASETS, SORT, "😀".repeat(max + 1)));
+            () -> SearchFieldRegistry.require(SearchView.DATASETS, SORT, longKey));
 
     assertEquals("Unknown sort key: " + "😀".repeat(max) + "…", e.getMessage());
   }
