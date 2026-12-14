@@ -72,6 +72,7 @@ import org.broadinstitute.consent.http.service.DatasetRegistrationService;
 import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.ElasticSearchCapabilityService;
 import org.broadinstitute.consent.http.service.ElasticSearchDashboardSearchService;
+import org.broadinstitute.consent.http.service.ElasticSearchRestoreService;
 import org.broadinstitute.consent.http.service.ElasticSearchService;
 import org.broadinstitute.consent.http.service.ElectionService;
 import org.broadinstitute.consent.http.service.EmailService;
@@ -470,6 +471,19 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
         elasticSearchConfiguration,
         ontologyService,
         assetDataUse,
+        config.getSearchRowsConfiguration().isWrites());
+  }
+
+  @Provides
+  @Singleton
+  private ElasticSearchRestoreService providesElasticSearchRestoreService(
+      Jdbi jdbi,
+      ElasticSearchService elasticSearchService,
+      ElasticSearchConfiguration elasticSearchConfiguration) {
+    return new ElasticSearchRestoreService(
+        jdbi,
+        elasticSearchService,
+        elasticSearchConfiguration.isIndexingDisabled(),
         config.getSearchRowsConfiguration().isWrites());
   }
 

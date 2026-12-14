@@ -52,27 +52,16 @@ public class SearchRowResource extends Resource {
       @QueryParam("afterDatasetId") String afterDatasetId,
       @QueryParam("limit") String limit) {
     try {
-      int pageSize = parseInt("limit", limit, DEFAULT_REBUILD_LIMIT);
+      int pageSize = parseIntParam("limit", limit, DEFAULT_REBUILD_LIMIT);
       if (pageSize < 1 || pageSize > MAX_REBUILD_LIMIT) {
         throw new BadRequestException("limit must be from 1 to %d".formatted(MAX_REBUILD_LIMIT));
       }
       SearchRowRebuild page =
           service.rebuild(
-              duosUser.getUser(), parseInt("afterDatasetId", afterDatasetId, 0), pageSize);
+              duosUser.getUser(), parseIntParam("afterDatasetId", afterDatasetId, 0), pageSize);
       return Response.ok(NULL_SERIALIZING_GSON.toJson(page), MediaType.APPLICATION_JSON).build();
     } catch (Exception e) {
       return createExceptionResponse(e);
-    }
-  }
-
-  private static int parseInt(String name, String value, int absent) {
-    if (value == null) {
-      return absent;
-    }
-    try {
-      return Integer.parseInt(value);
-    } catch (NumberFormatException e) {
-      throw new BadRequestException(name + " must be an integer", e);
     }
   }
 }
