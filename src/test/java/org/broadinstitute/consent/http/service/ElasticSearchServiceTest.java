@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.ByteArrayInputStream;
@@ -68,6 +69,7 @@ import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
@@ -1429,6 +1431,82 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
           new String(
               capturedRequest.getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8));
     }
+  }
+
+  private ElasticSearchService serviceWithEsAccessDisabled() {
+    when(esConfig.isSearchesDisabled()).thenReturn(true);
+    when(esConfig.isIndexingDisabled()).thenReturn(true);
+    return new ElasticSearchService(
+        jdbi,
+        datasetServiceDAO,
+        esClient,
+        esConfig,
+        ontologyService,
+        new AssetDataUse(translationUtil),
+        true);
+  }
+
+  @Test
+  void testDisabledIndexingSendsAndDeletesNothing() throws IOException {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    Instant removedAt = Instant.parse("2026-12-15T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(removedAt);
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(), Set.of()),
+        disabled.reindexIndexedDatasets(List.of(1)));
+    try (var indexed = disabled.indexDataset(1);
+        var sent = disabled.indexDatasetTerms(List.of(new DatasetTerm()));
+        var deleted = disabled.deleteIndex(1, 2)) {
+      assertEquals(200, indexed.getStatus());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(indexed).orElseThrow());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(sent).orElseThrow());
+      assertEquals(200, deleted.getStatus());
+    }
+    verifyNoInteractions(esClient);
+    verify(datasetDAO).clearDatasetIndexConfirmed(1, removedAt);
+  }
+
+  @Test
+  void testDisabledIndexingSendsNoListAndSaysSo() throws IOException {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+
+    try (var response = disabled.indexDatasetList(List.of(new Dataset()))) {
+      assertEquals(200, response.getStatus());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(response).orElseThrow());
+    }
+    assertTrue(disabled.isIndexingDisabled());
+    assertFalse(service.isIndexingDisabled());
+    verifyNoInteractions(esClient);
+  }
+
+  @Test
+  void testDisabledIndexingRefusesTheBulkIndex() {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    List<Integer> datasetIds = List.of(1);
+
+    assertThrows(ConsentConflictException.class, () -> disabled.indexDatasetIds(datasetIds));
+    verifyNoInteractions(esClient);
+  }
+
+  @Test
+  void testDisabledIndexingLeavesThePublicationCheckIncomplete() {
+    PublicationCheck check = serviceWithEsAccessDisabled().checkPublication();
+
+    assertFalse(check.complete());
+    assertEquals("Elasticsearch indexing is disabled", check.problem());
+    verifyNoInteractions(esClient);
+    verify(datasetDAO, never()).findIndexStates();
+  }
+
+  @Test
+  void testDisabledSearchesAnswerUnavailable() {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    String query = "{\"query\": {\"match_all\": {}}}";
+
+    assertThrows(ServiceUnavailableException.class, () -> disabled.searchDatasets(query));
+    assertThrows(ServiceUnavailableException.class, () -> disabled.searchDatasetsStream(query));
+    verifyNoInteractions(esClient);
   }
 
   private ElasticSearchService serviceWithRowWrites() {

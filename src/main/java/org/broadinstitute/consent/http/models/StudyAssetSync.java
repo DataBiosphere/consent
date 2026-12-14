@@ -10,6 +10,8 @@ public record StudyAssetSync(Integer studyId, IndexOutcome index, Integer status
     UPDATED,
     /** None of the study's datasets is in the index, so there was nothing to update. */
     NOT_INDEXED,
+    /** Indexing is disabled, so nothing was sent. */
+    NOT_SENT,
     FAILED
   }
 

@@ -562,8 +562,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
-  private AssetLookupService providesAssetLookupService(Jdbi jdbi, DatasetService datasetService) {
-    return new AssetLookupService(jdbi, datasetService);
+  private AssetLookupService providesAssetLookupService(
+      Jdbi jdbi,
+      DatasetService datasetService,
+      ElasticSearchConfiguration elasticSearchConfiguration) {
+    return new AssetLookupService(
+        jdbi, datasetService, elasticSearchConfiguration.isIndexingDisabled());
   }
 
   @Provides
