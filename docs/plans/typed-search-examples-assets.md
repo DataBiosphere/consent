@@ -160,7 +160,7 @@ A date range, a "one of" row filter, and a sort on the published date.
       "title": "Variants in cardiac genes",
       "pubmedId": "12345678",
       "publishedDate": "2023-05-02",
-      "authors": [ { "name": "Example Author", "orcId": "0000-0000-0000-0000" } ],
+      "authors": [ { "name": "Example Author" } ],
       "citation": true,
       "datasetCitation": "DUOS-000101",
       "journal": "Nature Genetics",
@@ -244,18 +244,14 @@ of" compares with regard to case), it starts on or after 2019-01-01, and it ends
       "preservationMethod": "FRESH_FROZEN",
       "dateOfCollection": "2018-03-14",
       "postMortemInterval": { "value": 6, "unit": "HOURS" },
-      "sex": "FEMALE",
-      "age": 54,
-      "race": "Example",
-      "countryOfOrigin": "Example",
-      "extractedDiagnoses": ["Example"],
       "organization": "Example Biobank"
     }
   ]
 }
 ```
 
-- The row returns the donor fields, as today (registry section 7).
+- The row returns `donorId`, which the page shows. It does not return the other donor fields
+  (registry section 7).
 - `participantCount` is a study filter: the study must have a dataset with at least 100
   participants.
 - A biospecimen without a `postMortemInterval` is not a row of this result (registry section 4).

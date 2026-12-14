@@ -53,17 +53,19 @@ value gets a 400.
 
 Each type has one projection, `row`, which is the default. Another `projection` value gets a 400.
 Every row has `studyId`, `studyName` (`study.studyName`), and `assetKey`. The other fields are
-those that duos-ui reads into the row today, with the names of the source entry. The one exception
-is the `dataUse` of a `models` or `workspaces` row, which the notes below the table describe:
+those that duos-ui reads into the row today, with the names of the source entry. There are two
+exceptions. The first is the `dataUse` of a `models` or `workspaces` row, which the notes below the
+table describe. The second is the personal data that no page shows, which no row returns (section
+7):
 
 | `assetType` | Fields |
 | --- | --- |
 | `models` | `modelId`, `duosIdentifier`, `name`, `description`, `url`, `format`, `license`, `cloud`, `trainedOnDatasets`, `maintainer` (`name`, `email`), `tags`, `accessManagement`, `dataUse` |
 | `workspaces` | `workspaceId`, `duosIdentifier`, `name`, `platform`, `url`, `description`, `tools`, `cloud`, `tags`, `accessManagement`, `dataUse` |
-| `biospecimens` | `biospecimenId`, `sampleId`, `duosIdentifier`, `donorId`, `specimenType`, `preservationMethod`, `preservationDetails`, `dateOfCollection`, `postMortemInterval` (`value`, `unit`), `sex`, `age`, `race`, `countryOfOrigin`, `extractedDiagnoses`, `pathology`, `organization`, `sourceSite`, `optionalDataUse` |
+| `biospecimens` | `biospecimenId`, `sampleId`, `duosIdentifier`, `donorId`, `specimenType`, `preservationMethod`, `preservationDetails`, `dateOfCollection`, `postMortemInterval` (`value`, `unit`), `pathology`, `organization`, `sourceSite`, `optionalDataUse` |
 | `clinical_trials` | `clinicalTrialId`, `title`, `registry`, `identifier`, `status`, `sponsor`, `startDate`, `endDate`, `interventionType`, `description`, `phase`, `url`, `tags` |
-| `publications` | `publicationId`, `title`, `pubmedId`, `publishedDate`, `authors` (`name`, `orcId`), `bibliographicCitation`, `datasetCitation`, `citation`, `journal`, `doi`, `url`, `access`, `tags` |
-| `presentations` | `presentationId`, `title`, `date`, `url`, `authors`, `datasetCitation`, `citation`, `presenter` (`name`, `email`), `event`, `location`, `format`, `access`, `tags` |
+| `publications` | `publicationId`, `title`, `pubmedId`, `publishedDate`, `authors` (`name`), `bibliographicCitation`, `datasetCitation`, `citation`, `journal`, `doi`, `url`, `access`, `tags` |
+| `presentations` | `presentationId`, `title`, `date`, `url`, `datasetCitation`, `citation`, `presenter` (`name`), `event`, `location`, `format`, `access`, `tags` |
 | `intellectual_properties` | `ipId`, `type`, `title`, `assignee`, `patentNumber`, `filingDate`, `status`, `url`, `contact`, `tags` |
 | `funding_resources` | `fundingId`, `funderName`, `funderProgram`, `grantNumber`, `projectTitle`, `startDate`, `endDate`, `url`, `tags` |
 
@@ -71,8 +73,9 @@ is the `dataUse` of a `models` or `workspaces` row, which the notes below the ta
   The browser changes some values today, and keeps doing so after it reads the response: it trims
   text, wraps one text value of a list field (`cloud`, `tools`, `tags`, `trainedOnDatasets`) in a
   list (`toStringArray`), adds `authorNames` from `authors[].name`, reads a missing `citation` as
-  `false`, and fills a missing biospecimen `age` with 0 and a missing `postMortemInterval` with
-  `{ "value": 0, "unit": "HOURS" }`. The filters (section 4) do not use these fills.
+  `false`, and fills a missing `postMortemInterval` with `{ "value": 0, "unit": "HOURS" }`. The
+  filters (section 4) do not use these fills. The browser also fills a missing biospecimen `age`
+  with 0 today; the row no longer has that field (section 7).
 - **Dates** are stored as text. The schemas do not fix a format; the registration form writes
   `YYYY-MM-DD`, and the examples use that form. A date filter value must be `YYYY-MM-DD` (400
   otherwise). A stored value that is not a valid `YYYY-MM-DD` date matches no date range and sorts
@@ -302,20 +305,28 @@ Design section 4.2 gives the PostgreSQL match.
 
 ## 7. Personal data
 
-Each signed-in user can read these fields today through the ES endpoints, and the `row` projections
-return them, as decided for this migration (2026-11-25). Design section 3.1a does not list them yet.
-DT-3844, which enforces the field rules, decides whether a projection leaves them out. **The
-`assets` view does not ship to any environment before DT-3844's field rule is in place:** without
-it, each signed-in user would read the donor fields of each biospecimen and the contact emails of
-the rows below through one request. DT-3844 blocks the release of the `assets` view.
+Each signed-in user can read these fields today through the ES endpoints. DT-3844 enforces the
+field rule of the `assets` view. The rule is the default that DT-3844 assumes until DT-4503
+decides: a `row` projection returns a personal data field only if a page shows it today. No row returns the other
+fields, and no filter, facet, or sort key reads them. `AssetRowField` is the list of the fields that
+a row returns; a field that is not in that list is denied.
 
-| `assetType` | Personal data in the row | Also a search field | Shown today |
+**The `assets` view does not ship to any environment before its endpoint builds each row with
+`AssetRowProjector`.** Without it, each signed-in user would read the donor fields of each
+biospecimen and the contact emails of the rows below through one request.
+
+| `assetType` | Personal data that the row returns | Personal data that no row returns | Also a search field |
 | --- | --- | --- | --- |
-| `models` | `maintainer.name`, `maintainer.email` | Both | Name in the column, email in its tooltip |
-| `biospecimens` | `donorId`, `sex`, `age`, `race`, `countryOfOrigin`, `extractedDiagnoses` | `donorId` | `donorId` only |
-| `publications` | `authors[].name`, `authors[].orcId` | `authors.name` | Names |
-| `presentations` | `authors`, `presenter.name`, `presenter.email` | `authors`, `presenter.name` | `presenter.name` |
-| `intellectual_properties` | `contact`, `assignee` | Both | Both |
+| `models` | `maintainer.name`, `maintainer.email` | None | Both |
+| `biospecimens` | `donorId` | `sex`, `age`, `race`, `countryOfOrigin`, `extractedDiagnoses` | `donorId` |
+| `publications` | `authors[].name` | `authors[].orcId` | `authors.name` |
+| `presentations` | `presenter.name` | `authors`, `presenter.email` | `authors`, `presenter.name` |
+| `intellectual_properties` | `contact`, `assignee` | None | Both |
+
+- The page shows the maintainer email of a model in the tooltip of the Maintainer column.
+- **Open (DT-4503, point O4).** The `search` text still matches the `authors` of a presentation
+  (section 6), which no row returns. A match keeps the study, so a search can show that a name is
+  an author of a presentation of the study.
 
 The `workspaces`, `clinical_trials`, and `funding_resources` rows have no field that the asset
 schemas (`src/main/resources/assets/schemas/`) describe as personal data.

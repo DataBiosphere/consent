@@ -98,7 +98,7 @@ public final class DatasetRowProjector {
   }
 
   /** The value at the path, or null. Each step but the last must be an object. */
-  private static JsonElement read(JsonElement document, String... path) {
+  static JsonElement read(JsonElement document, String... path) {
     JsonElement current = document;
     for (String name : path) {
       if (current == null || !current.isJsonObject()) {
@@ -109,7 +109,7 @@ public final class DatasetRowProjector {
     return current;
   }
 
-  private static void write(JsonObject row, String[] path, JsonElement value) {
+  static void write(JsonObject row, String[] path, JsonElement value) {
     JsonObject target = row;
     for (int i = 0; i < path.length - 1; i++) {
       if (!target.has(path[i])) {
@@ -137,7 +137,7 @@ public final class DatasetRowProjector {
     };
   }
 
-  private static JsonElement integer(JsonElement value) {
+  static JsonElement integer(JsonElement value) {
     if (!(value instanceof JsonPrimitive p) || !p.isNumber()) {
       return null;
     }
@@ -147,13 +147,13 @@ public final class DatasetRowProjector {
         : null;
   }
 
-  private static JsonElement text(JsonElement value) {
+  static JsonElement text(JsonElement value) {
     return value instanceof JsonPrimitive p && p.isString() && !p.getAsString().isEmpty()
         ? new JsonPrimitive(p.getAsString())
         : null;
   }
 
-  private static JsonArray texts(JsonElement value) {
+  static JsonArray texts(JsonElement value) {
     JsonArray texts = new JsonArray();
     if (value != null && value.isJsonArray()) {
       for (JsonElement element : value.getAsJsonArray()) {
@@ -167,7 +167,7 @@ public final class DatasetRowProjector {
   }
 
   /** The two lists of code and description, and nothing else that the stored summary holds. */
-  private static JsonObject dataUse(JsonElement value) {
+  static JsonObject dataUse(JsonElement value) {
     JsonObject dataUse = new JsonObject();
     for (String list : DATA_USE_LISTS) {
       JsonArray terms = new JsonArray();
