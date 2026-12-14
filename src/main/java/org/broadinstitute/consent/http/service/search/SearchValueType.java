@@ -6,5 +6,7 @@ package org.broadinstitute.consent.http.service.search;
 public enum SearchValueType {
   TEXT,
   NUMBER,
-  BOOLEAN
+  BOOLEAN,
+  /** A date in the form YYYY-MM-DD. The assets store their dates as text. */
+  DATE
 }
