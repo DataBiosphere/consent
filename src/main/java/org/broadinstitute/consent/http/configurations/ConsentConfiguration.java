@@ -124,4 +124,25 @@ public class ConsentConfiguration extends Configuration {
   public boolean isFileLimitBelowRequestLimit() {
     return googleStore.getMaxUploadBytes() < uploads.getMaxRequestBytes();
   }
+
+  /** With the index writes off, only the search row writes still publish and remove datasets. */
+  @SuppressWarnings("unused") // invoked reflectively by Bean Validation via @AssertTrue
+  @AssertTrue(message = "elasticSearch.indexingDisabled needs searchRows.writes")
+  public boolean isIndexingDisabledOnlyWithSearchRowWrites() {
+    return !elasticSearch.isIndexingDisabled() || searchRows.isWrites();
+  }
+
+  /** A search of an index that no longer gets writes would show removed datasets. */
+  @SuppressWarnings("unused") // invoked reflectively by Bean Validation via @AssertTrue
+  @AssertTrue(message = "elasticSearch.indexingDisabled needs elasticSearch.searchesDisabled")
+  public boolean isSearchesDisabledWithIndexing() {
+    return elasticSearch.isSearchesDisabled() || !elasticSearch.isIndexingDisabled();
+  }
+
+  @SuppressWarnings("unused") // invoked reflectively by Bean Validation via @AssertTrue
+  @AssertTrue(message = "elasticSearch.searchesDisabled needs dashboardSearch.provider POSTGRESQL")
+  public boolean isDashboardSearchOffElasticSearchWhenSearchesDisabled() {
+    return !elasticSearch.isSearchesDisabled()
+        || dashboardSearch.getProvider() != DashboardSearchConfiguration.Provider.ELASTICSEARCH;
+  }
 }

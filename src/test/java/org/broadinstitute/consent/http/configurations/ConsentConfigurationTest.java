@@ -1,12 +1,14 @@
 package org.broadinstitute.consent.http.configurations;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.dropwizard.jersey.validation.Validators;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class ConsentConfigurationTest {
@@ -37,5 +39,50 @@ class ConsentConfigurationTest {
     assertTrue(
         validator.validate(config).stream()
             .noneMatch(v -> v.getPropertyPath().toString().equals("fileLimitBelowRequestLimit")));
+  }
+
+  private Set<String> violatedRules(ConsentConfiguration config) {
+    return validator.validate(config).stream()
+        .map(v -> v.getPropertyPath().toString())
+        .collect(Collectors.toSet());
+  }
+
+  // The configuration of step 7 of the switch, with every Elasticsearch access off.
+  @Test
+  void testElasticSearchAccessCanBeDisabledOnceItsReplacementsAreOn() {
+    ConsentConfiguration config = new ConsentConfiguration();
+    config.getElasticSearchConfiguration().setSearchesDisabled(true);
+    config.getElasticSearchConfiguration().setIndexingDisabled(true);
+    config.getElasticSearchConfiguration().setClusterChecksDisabled(true);
+    config.getSearchRowsConfiguration().setWrites(true);
+    config
+        .getDashboardSearchConfiguration()
+        .setProvider(DashboardSearchConfiguration.Provider.POSTGRESQL);
+
+    Set<String> violated = violatedRules(config);
+
+    assertFalse(violated.contains("indexingDisabledOnlyWithSearchRowWrites"));
+    assertFalse(violated.contains("searchesDisabledWithIndexing"));
+    assertFalse(violated.contains("dashboardSearchOffElasticSearchWhenSearchesDisabled"));
+  }
+
+  @Test
+  void testDisabledIndexingNeedsSearchRowWritesAndDisabledSearches() {
+    ConsentConfiguration config = new ConsentConfiguration();
+    config.getElasticSearchConfiguration().setIndexingDisabled(true);
+
+    Set<String> violated = violatedRules(config);
+
+    assertTrue(violated.contains("indexingDisabledOnlyWithSearchRowWrites"));
+    assertTrue(violated.contains("searchesDisabledWithIndexing"));
+  }
+
+  @Test
+  void testDisabledSearchesNeedThePostgresqlDashboard() {
+    ConsentConfiguration config = new ConsentConfiguration();
+    config.getElasticSearchConfiguration().setSearchesDisabled(true);
+
+    assertTrue(
+        violatedRules(config).contains("dashboardSearchOffElasticSearchWhenSearchesDisabled"));
   }
 }
