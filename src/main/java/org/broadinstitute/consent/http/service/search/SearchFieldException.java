@@ -35,6 +35,14 @@ public class SearchFieldException extends RuntimeException {
         "Sort key not permitted for projection %s: %s".formatted(projection, echoed(key)));
   }
 
+  static SearchFieldException missingAssetType() {
+    return new SearchFieldException("Missing assetType");
+  }
+
+  static SearchFieldException unknownAssetType(String assetType) {
+    return new SearchFieldException("Unknown assetType: %s".formatted(echoed(assetType)));
+  }
+
   private static String echoed(String value) {
     if (value.codePointCount(0, value.length()) <= MAX_ECHOED_LENGTH) {
       return value;
