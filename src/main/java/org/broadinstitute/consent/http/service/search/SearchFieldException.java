@@ -1,8 +1,9 @@
 package org.broadinstitute.consent.http.service.search;
 
 /**
- * A search request that names a key or a projection the registry does not permit. The message goes
- * back to the caller as the body of a 400, so it names only the rule and the caller's own value.
+ * A search request that names a key, a projection, a scope, or an asset type that the registry does
+ * not permit. The message goes back to the caller as the body of a 400, so it names only the rule
+ * and the caller's own value.
  */
 public class SearchFieldException extends RuntimeException {
 

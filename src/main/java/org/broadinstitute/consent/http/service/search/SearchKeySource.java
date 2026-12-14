@@ -11,8 +11,8 @@ public enum SearchKeySource {
    */
   DOCUMENT,
   /**
-   * A live table. The {@code dac} filter matches the name that the DAC has now, through the DAC id
-   * of the row. The name in the document becomes stale after a DAC gets a new name.
+   * A live table. The {@code dac} filter and facet read the name that the DAC has now, through the
+   * DAC id of the row. The name in the document becomes stale after a DAC gets a new name.
    */
   LIVE_TABLE,
   /** A value that the server computes from the datasets that match. */

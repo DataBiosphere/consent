@@ -6,7 +6,8 @@ import java.util.Set;
 
 /**
  * The sort keys of the {@code studies} view: docs/plans/typed-search-studies.md, section 2. The
- * view takes its filter and facet keys from {@link DatasetSearchKey}.
+ * view takes its facet keys from {@link DatasetSearchKey}, and its filter keys from that list and
+ * from {@link AssetFilterKey}.
  *
  * <p>The order of a page shows the values of the sort field. A key on a personal data field thus
  * names the row field that the projection must return.

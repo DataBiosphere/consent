@@ -94,11 +94,12 @@ class SearchKeyLevelTest {
   }
 
   /**
-   * The dac filter matches the name that the DAC has now. Each other operation on a key reads the
-   * document, and the two aggregates of a study are computed.
+   * The dac filter and facet read the name that the DAC has now, so a facet value finds its own
+   * rows again. Each other operation on a key reads the document, and the two aggregates of a study
+   * are computed.
    */
   @Test
-  void testOnlyTheDacFilterReadsALiveTable() {
+  void testOnlyTheDacFilterAndFacetReadALiveTable() {
     Set<SearchKey> computed = Set.of(StudySortKey.TOTAL_PARTICIPANTS, StudySortKey.DATASET_COUNT);
     Stream<SearchKey> keys =
         Stream.of(
@@ -112,7 +113,7 @@ class SearchKeyLevelTest {
         key -> {
           for (SearchOperation operation : key.operations()) {
             SearchKeySource expected = SearchKeySource.DOCUMENT;
-            if (key == DatasetSearchKey.DAC && operation == SearchOperation.FILTER) {
+            if (key == DatasetSearchKey.DAC && operation != SearchOperation.SORT) {
               expected = SearchKeySource.LIVE_TABLE;
             } else if (computed.contains(key)) {
               expected = SearchKeySource.COMPUTED;
@@ -123,5 +124,11 @@ class SearchKeyLevelTest {
     assertEquals(
         Set.of(SearchOperation.FILTER, SearchOperation.FACET, SearchOperation.SORT),
         DatasetSearchKey.DAC.operations());
+    assertEquals(
+        SearchFieldRegistry.source(DatasetSearchKey.DAC, SearchOperation.FILTER),
+        SearchFieldRegistry.source(DatasetSearchKey.DAC, SearchOperation.FACET));
+    assertEquals(
+        SearchKeySource.DOCUMENT,
+        SearchFieldRegistry.source(DatasetSearchKey.DAC, SearchOperation.SORT));
   }
 }

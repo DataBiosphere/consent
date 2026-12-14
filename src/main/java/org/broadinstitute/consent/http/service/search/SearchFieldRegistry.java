@@ -113,12 +113,14 @@ public final class SearchFieldRegistry {
   }
 
   /**
-   * Where an operation on the key gets its value. The sort and the facet of the {@code dac} key
-   * read the document, so their values can differ from the name that the filter matches after a DAC
-   * gets a new name.
+   * Where an operation on the key gets its value. The filter and the facet of the {@code dac} key
+   * read the name that the DAC has now, so a facet value finds its own rows again as a filter
+   * value. The sort of the key reads the document, so its order can differ from the current names
+   * after a DAC gets a new name.
    */
   static SearchKeySource source(SearchKey key, SearchOperation operation) {
-    if (key == DatasetSearchKey.DAC && operation == SearchOperation.FILTER) {
+    if (key == DatasetSearchKey.DAC
+        && (operation == SearchOperation.FILTER || operation == SearchOperation.FACET)) {
       return SearchKeySource.LIVE_TABLE;
     }
     if (key instanceof StudySortKey sort && sort.aggregate()) {

@@ -8,9 +8,9 @@ import java.util.stream.Stream;
  * The field sets of a row of the {@code datasets} view:
  * docs/plans/typed-search-datasets-registry.md, section 4. Each field is a named path of the search
  * document: no projection names a free-form map or a whole user object. The paths have no type
- * here; the projector that copies typed values comes in a later change. A new field, or a field
- * that moves to a different projection, shows data to more callers, so it needs the review that a
- * new response field gets.
+ * here: {@link DatasetRowProjector} has the type of each field. A new field, or a field that moves
+ * to a different projection, shows data to more callers, so it needs the review that a new response
+ * field gets.
  */
 public enum DatasetProjection {
   LIBRARY("library", Fields.LIBRARY, Set.of()),
