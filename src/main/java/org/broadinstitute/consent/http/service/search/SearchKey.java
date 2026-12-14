@@ -8,7 +8,8 @@ import java.util.Set;
  * One key that a search request can name in a filter, a sort, or a facet. The server owns the list
  * of keys: a request cannot name a field of the search document.
  */
-public interface SearchKey {
+public sealed interface SearchKey
+    permits DatasetSearchKey, StudySortKey, AssetFilterKey, AssetSortKey {
 
   /** The name in the request, with regard to case. */
   String key();

@@ -92,6 +92,41 @@ public final class SearchFieldRegistry {
     return found(operation, key, keys);
   }
 
+  /**
+   * What an operation on the key reads in a result. This is not a permission check: {@link
+   * #require} or {@link #requireAssetKey} comes first.
+   *
+   * @param resultType The asset type of the rows of the result, or null for a result of datasets or
+   *     studies. For a total of the {@code counts} view, the asset type of the total.
+   */
+  static SearchKeyLevel level(SearchKey key, SearchAssetType resultType) {
+    return switch (key) {
+      case DatasetSearchKey ignored -> SearchKeyLevel.DATASET;
+      case StudySortKey sort -> sort.aggregate() ? SearchKeyLevel.AGGREGATE : SearchKeyLevel.STUDY;
+      case AssetFilterKey filter ->
+          filter.rowFilterOf(resultType) ? SearchKeyLevel.ASSET_ROW : SearchKeyLevel.STUDY_ASSET;
+      case AssetSortKey sort ->
+          sort.paths().getFirst().startsWith("study.assets.")
+              ? SearchKeyLevel.ASSET_ROW
+              : SearchKeyLevel.STUDY;
+    };
+  }
+
+  /**
+   * Where an operation on the key gets its value. The sort and the facet of the {@code dac} key
+   * read the document, so their values can differ from the name that the filter matches after a DAC
+   * gets a new name.
+   */
+  static SearchKeySource source(SearchKey key, SearchOperation operation) {
+    if (key == DatasetSearchKey.DAC && operation == SearchOperation.FILTER) {
+      return SearchKeySource.LIVE_TABLE;
+    }
+    if (key instanceof StudySortKey sort && sort.aggregate()) {
+      return SearchKeySource.COMPUTED;
+    }
+    return SearchKeySource.DOCUMENT;
+  }
+
   private static SearchKey found(
       SearchOperation operation, String key, Map<String, SearchKey> keys) {
     if (!KEY_OPERATIONS.contains(operation)) {

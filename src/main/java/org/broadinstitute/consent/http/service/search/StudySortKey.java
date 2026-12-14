@@ -44,6 +44,11 @@ public enum StudySortKey implements SearchKey {
     this.personalField = personalField;
   }
 
+  /** Whether the key sorts by a value that the server computes from the datasets that match. */
+  public boolean aggregate() {
+    return this == TOTAL_PARTICIPANTS || this == DATASET_COUNT;
+  }
+
   @Override
   public String key() {
     return key;
