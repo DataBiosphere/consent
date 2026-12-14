@@ -64,6 +64,16 @@ class ConsentConfigurationTest {
     assertFalse(violated.contains("indexingDisabledOnlyWithSearchRowWrites"));
     assertFalse(violated.contains("searchesDisabledWithIndexing"));
     assertFalse(violated.contains("dashboardSearchOffElasticSearchWhenSearchesDisabled"));
+    assertFalse(violated.contains("clusterChecksDisabledOnlyWithAccessDisabled"));
+  }
+
+  @Test
+  void testDisabledClusterChecksNeedSearchesAndIndexingDisabled() {
+    ConsentConfiguration config = new ConsentConfiguration();
+    config.getElasticSearchConfiguration().setClusterChecksDisabled(true);
+    config.getElasticSearchConfiguration().setSearchesDisabled(true);
+
+    assertTrue(violatedRules(config).contains("clusterChecksDisabledOnlyWithAccessDisabled"));
   }
 
   @Test

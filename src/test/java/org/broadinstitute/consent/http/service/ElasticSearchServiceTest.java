@@ -1449,10 +1449,6 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   @Test
   void testDisabledIndexingSendsAndDeletesNothing() throws IOException {
     ElasticSearchService disabled = serviceWithEsAccessDisabled();
-    Dataset published = new Dataset();
-    published.setDatasetId(1);
-    published.setIndexedDate(new Date());
-    when(datasetDAO.findDatasetsByIdList(List.of(1))).thenReturn(List.of(published));
 
     assertEquals(
         new ElasticSearchService.Reindex(Set.of(), Set.of()),
@@ -1463,9 +1459,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
       assertEquals(Set.of(), ElasticSearchService.rejectedIds(indexed).orElseThrow());
       assertEquals(200, deleted.getStatus());
     }
-    verifyNoInteractions(esClient);
-    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
-    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+    verifyNoInteractions(esClient, datasetDAO);
   }
 
   @Test

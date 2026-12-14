@@ -14,7 +14,7 @@ post:
     - Dataset
   responses:
     200:
-      description: The dataset has been indexed
+      description: The dataset is published, and indexed when indexing is enabled
     400:
       description: Elasticsearch did not answer, for example a timeout or a refused connection. With search row writes on, the dataset is already published, and a retry sends it again.
     401:
@@ -49,7 +49,7 @@ delete:
     - Dataset
   responses:
     200:
-      description: The dataset is removed from the library and Elasticsearch answered the delete. With search row writes on, Elasticsearch confirmed the document is gone; with them off, a document it has not yet refreshed can remain until a later removal.
+      description: The dataset is removed from the library and, when indexing is enabled, Elasticsearch answered the delete. With search row writes on, Elasticsearch confirmed the document is gone; with them off, a document it has not yet refreshed can remain until a later removal.
     400:
       description: Elasticsearch did not answer, for example a timeout or a refused connection. With search row writes on, the dataset is already removed, and a retry deletes the document again.
     401:

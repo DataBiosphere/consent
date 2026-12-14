@@ -633,6 +633,10 @@ public class ElasticSearchService implements ConsentLogger {
   /** Which datasets a reindex sent, and which of those Elasticsearch did not index. */
   public record Reindex(Set<Integer> sent, Set<Integer> failed) {}
 
+  public boolean isIndexingDisabled() {
+    return indexingDisabled;
+  }
+
   /** Reindexes, in one bulk request, only those of the datasets already in the index. */
   public Reindex reindexIndexedDatasets(Collection<Integer> datasetIds) {
     return reindex(datasetIds, Set.of());
@@ -678,6 +682,9 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   public Response indexDatasets(List<Integer> datasetIds) throws IOException {
+    if (indexingDisabled) {
+      return Response.ok(NOTHING_SENT, MediaType.APPLICATION_JSON).build();
+    }
     logInfo("Fetching %d datasets from database".formatted(datasetIds.size()));
     List<Dataset> datasets = datasetDAO.findDatasetsByIdList(datasetIds);
     logInfo("Fetched %d datasets from database".formatted(datasets.size()));

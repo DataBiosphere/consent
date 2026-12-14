@@ -139,6 +139,17 @@ public class ConsentConfiguration extends Configuration {
     return elasticSearch.isSearchesDisabled() || !elasticSearch.isIndexingDisabled();
   }
 
+  /** A healthy status for a cluster the application still calls would hide its outages. */
+  @SuppressWarnings("unused") // invoked reflectively by Bean Validation via @AssertTrue
+  @AssertTrue(
+      message =
+          "elasticSearch.clusterChecksDisabled needs elasticSearch.searchesDisabled and"
+              + " elasticSearch.indexingDisabled")
+  public boolean isClusterChecksDisabledOnlyWithAccessDisabled() {
+    return !elasticSearch.isClusterChecksDisabled()
+        || (elasticSearch.isSearchesDisabled() && elasticSearch.isIndexingDisabled());
+  }
+
   @SuppressWarnings("unused") // invoked reflectively by Bean Validation via @AssertTrue
   @AssertTrue(message = "elasticSearch.searchesDisabled needs dashboardSearch.provider POSTGRESQL")
   public boolean isDashboardSearchOffElasticSearchWhenSearchesDisabled() {

@@ -1024,6 +1024,16 @@ class DatasetServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testSyncStudyAssetsWithIndexingDisabledIsNotSent() {
+    when(elasticSearchService.isIndexingDisabled()).thenReturn(true);
+
+    StudyAssetSync result = datasetService.syncStudyAssets(mockUser, 7);
+
+    assertEquals(StudyAssetSync.synced(7, StudyAssetSync.IndexOutcome.NOT_SENT), result);
+    verify(elasticSearchService, never()).reindexIndexedDatasets(any());
+  }
+
+  @Test
   void testSyncStudyAssetsWithNoIndexedDatasetsIsNotIndexed() {
     when(studyDAO.findDatasetIdsByStudyId(7)).thenReturn(List.of(1));
     when(elasticSearchService.reindexIndexedDatasets(Set.of(1)))
@@ -1052,7 +1062,7 @@ class DatasetServiceTest extends AbstractTestHelper {
     StudyAssetSync result = datasetService.syncStudyAssets(mockUser, 7);
 
     assertEquals(StudyAssetSync.synced(7, StudyAssetSync.IndexOutcome.FAILED), result);
-    verifyNoInteractions(elasticSearchService);
+    verify(elasticSearchService, never()).reindexIndexedDatasets(any());
   }
 
   @Test
