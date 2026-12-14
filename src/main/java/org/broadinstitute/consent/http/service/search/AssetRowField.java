@@ -48,6 +48,8 @@ public record AssetRowField(String name, String source, Kind kind, boolean perso
 
   private static final String URL = "url";
   private static final String TITLE = "title";
+  // The name of a row field, not a cryptographic key (semgrep HARD_CODE_KEY).
+  // nosemgrep
   private static final String DESCRIPTION = "description";
   private static final String DUOS_IDENTIFIER = "duosIdentifier";
   private static final AssetRowField TAGS = of("tags", Kind.TEXTS);
