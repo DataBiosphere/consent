@@ -72,14 +72,13 @@ class DatasetProjectionPolicyTest {
       Set<DatasetProjection> permitted) {
     assertEquals(byDefault, DatasetProjectionPolicy.resolve(caller, scope, null));
     for (DatasetProjection projection : DatasetProjection.values()) {
+      String name = projection.projectionName();
       if (permitted.contains(projection)) {
-        assertEquals(
-            projection,
-            DatasetProjectionPolicy.resolve(caller, scope, projection.projectionName()));
+        assertEquals(projection, DatasetProjectionPolicy.resolve(caller, scope, name));
       } else {
         assertThrows(
             SearchFieldException.class,
-            () -> DatasetProjectionPolicy.resolve(caller, scope, projection.projectionName()),
+            () -> DatasetProjectionPolicy.resolve(caller, scope, name),
             () -> "%s with %s".formatted(scope, projection));
       }
     }
@@ -87,14 +86,16 @@ class DatasetProjectionPolicyTest {
 
   @Test
   void testDeniedMessageNamesTheScopeAndTheProjection() {
+    Scope library = new FullLibrary();
+    Scope study = new Study(42);
     SearchFieldException notPermitted =
         assertThrows(
             SearchFieldException.class,
-            () -> DatasetProjectionPolicy.resolve(RESEARCHER, new FullLibrary(), "dacTable"));
+            () -> DatasetProjectionPolicy.resolve(RESEARCHER, library, "dacTable"));
     SearchFieldException unknown =
         assertThrows(
             SearchFieldException.class,
-            () -> DatasetProjectionPolicy.resolve(RESEARCHER, new Study(42), "DacTable"));
+            () -> DatasetProjectionPolicy.resolve(RESEARCHER, study, "DacTable"));
 
     assertEquals("Projection not permitted for scope library: dacTable", notPermitted.getMessage());
     assertEquals("Projection not permitted for scope studyId: DacTable", unknown.getMessage());
@@ -103,9 +104,11 @@ class DatasetProjectionPolicyTest {
   /** The DAC library is the scope of a dashboard, which sends no search request. */
   @Test
   void testDashboardScopeIsRefused() {
+    Scope dashboard = new DacLibrary(Set.of(1));
+
     assertThrows(
         IllegalArgumentException.class,
-        () -> DatasetProjectionPolicy.resolve(ADMIN, new DacLibrary(Set.of(1)), null));
+        () -> DatasetProjectionPolicy.resolve(ADMIN, dashboard, null));
   }
 
   static Stream<Arguments> personalFields() {
