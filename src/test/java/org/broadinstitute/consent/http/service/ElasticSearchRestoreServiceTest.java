@@ -257,4 +257,30 @@ class ElasticSearchRestoreServiceTest {
     order.verify(elasticSearchService).refreshIndex();
     order.verify(elasticSearchService).scanDocumentIds();
   }
+
+  @Test
+  void testPruneOfAnEmptyIndexWithNothingPublishedMatches() {
+    when(elasticSearchService.scanDocumentIds()).thenReturn(new DocumentScan(List.of(), null));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of());
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertTrue(prune.complete());
+    assertTrue(prune.idsMatch());
+  }
+
+  @Test
+  void testPruneReportsAnUnconfirmedDeleteAsAnExtraDocument() throws IOException {
+    when(elasticSearchService.scanDocumentIds())
+        .thenReturn(new DocumentScan(List.of("1", "2"), null));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of(published(1), removed(2)));
+    when(elasticSearchService.deleteExtraDocument("2")).thenReturn(false);
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertEquals(
+        new ElasticSearchRestore.Prune(
+            true, null, List.of(), List.of("2"), List.of(), List.of("2"), false),
+        prune);
+  }
 }

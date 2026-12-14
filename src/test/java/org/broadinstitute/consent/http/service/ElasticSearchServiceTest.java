@@ -1623,6 +1623,44 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testDeleteExtraDocumentReportsAnUnconfirmedDeleteOfADataset() throws IOException {
+    mockDeleteResponse("{\"error\":\"index_closed_exception\"}");
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("7"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentReadsTheAnswerOfARefusedDelete() throws IOException {
+    ResponseException refused = esError(409);
+    when(esClient.performRequest(any())).thenThrow(refused);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsADeleteWithNoAnswer() throws IOException {
+    Response response = mock(Response.class);
+    when(esClient.performRequest(any())).thenReturn(response);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"_shards\":{}}",
+        "{\"_shards\":{\"failed\":\"none\"}}",
+        "{\"_shards\":[]}"
+      })
+  void testRefreshIndexAcceptsAnAnswerThatNamesNoFailedShard(String body) throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(body);
+
+    assertDoesNotThrow(() -> service.refreshIndex());
+  }
+
+  @Test
   void testRefreshIndexRefreshesTheConfiguredIndex() throws IOException {
     when(esConfig.getDatasetIndexName()).thenReturn("dataset");
     mockElasticSearchResponse("{\"_shards\":{\"failed\":0}}");
@@ -1641,9 +1679,10 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     verifyNoInteractions(esClient);
   }
 
-  @Test
-  void testDeleteExtraDocumentReportsAnUnconfirmedDelete() throws IOException {
-    mockDeleteResponse("{\"error\":\"index_closed_exception\"}");
+  @ParameterizedTest
+  @ValueSource(strings = {"{\"error\":\"index_closed_exception\"}", "{\"result\":5}"})
+  void testDeleteExtraDocumentReportsAnUnconfirmedDelete(String body) throws IOException {
+    mockDeleteResponse(body);
 
     assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
   }
