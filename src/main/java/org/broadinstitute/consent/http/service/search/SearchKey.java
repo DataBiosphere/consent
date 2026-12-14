@@ -21,7 +21,10 @@ public interface SearchKey {
   /** The match of a filter on the key. Empty when the key permits no filter. */
   Optional<SearchFilterMatch> filterMatch();
 
-  /** The operations that a request can use the key for. An operation not in the set is denied. */
+  /**
+   * The operations that a request can use the key for. An operation not in the set is denied. The
+   * set is an upper limit: the view and the asset type of the request can deny an operation in it.
+   */
   Set<SearchOperation> operations();
 
   /**
