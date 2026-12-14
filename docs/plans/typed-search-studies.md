@@ -126,7 +126,8 @@ dataset rows with a separate `datasets` request (dataset examples, example 1.9).
 `submission` and `header`. The cards show the PI name, and the Submissions table and the study page
 show both. Today each signed-in user reads them through the ES endpoints. The `search` text still
 matches `study.piName` and `study.dataCustodianEmail` in each scope, as today (dataset registry,
-section 5). DT-3844 enforces the field rules and decides the search fields of each scope.
+section 5). DT-3844 enforces the field rules and lists the search fields. It keeps the match on the
+personal fields until DT-4503 decides (point O4).
 
 ## 6. Examples
 

@@ -97,7 +97,8 @@ The server adds these rules to each `datasets` query. The caller cannot remove t
   - A row of a DAC where the user is only a Member leaves out the personal fields of `dacTable`
     (section 5). Of these, the search reads `study.piName` and `study.dataCustodianEmail`
     (section 2), so a search for a PI name or a custodian email does not match the row. No filter,
-    facet or sort key reads them.
+    facet or sort key reads them. The search also does not match the row on the search fields of
+    the asset types (`DatasetRowClass.searchFields`). An asset filter still reads the row.
 
 ## 4. Projections
 
@@ -145,7 +146,9 @@ The table controls the fields that a response returns, not the fields that the `
 matches, except for a row whose fields a grant limits, which is searched only on the fields it
 returns (section 3). The `library` search matches `study.piName` and `study.dataCustodianEmail` (section 2), so
 a caller can test whether a name or an email belongs to a dataset from the results, as today. The
-Studies tab shows both fields today. Slice 3 and DT-3844 decide the search fields of each scope.
+Studies tab shows both fields today. DT-3844 lists the search fields (`DatasetSearchField`,
+`AssetSearchField`) and the fields that each row matches (`DatasetRowClass.searchFields`). It keeps
+the match on the personal fields until DT-4503 decides (point O4).
 
 | Scope | Permitted projections | Default |
 | --- | --- | --- |
