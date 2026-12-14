@@ -63,8 +63,9 @@ public final class SearchFieldRegistry {
   /**
    * The key that a request of the {@code assets} view names, if the asset type permits the
    * operation on it. A filter can name each filter key. A facet can name only a facet key of the
-   * asset type.
+   * asset type, and a sort only a sort key of the asset type.
    *
+   * @param assetType The asset type of the request. The parser must refuse an unknown type first.
    * @throws SearchFieldException for a key that the asset type does not permit for the operation
    * @throws IllegalArgumentException for an operation that takes no key from the request
    */
@@ -79,7 +80,9 @@ public final class SearchFieldRegistry {
                   Arrays.stream(AssetFilterKey.values())
                       .filter(assetKey -> assetKey.assetType() == assetType)
                       .toArray(SearchKey[]::new));
-          // The sort keys of each asset type come in their own change.
+          case SORT ->
+              permitting(
+                  SearchOperation.SORT, AssetSortKey.of(assetType).toArray(SearchKey[]::new));
           default -> Map.of();
         };
     return found(operation, key, keys);
