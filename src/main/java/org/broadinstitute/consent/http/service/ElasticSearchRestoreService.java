@@ -92,16 +92,23 @@ public class ElasticSearchRestoreService implements ConsentLogger {
   /**
    * Deletes each document outside the published set, then scans the index again and compares its
    * ids with the published set.
+   *
+   * @throws ConsentConflictException when nothing is published but the index holds documents
    */
   public ElasticSearchRestore.Prune prune(User admin) {
     requireWritable();
-    PublicationCheck.DocumentScan scan = elasticSearchService.scanDocumentIds();
+    PublicationCheck.DocumentScan scan = refreshAndScan();
     if (scan.problem() != null) {
       return incomplete(scan.problem(), List.of(), List.of());
     }
+    Set<Integer> publishedBefore = publishedIds();
+    if (publishedBefore.isEmpty() && !scan.ids().isEmpty()) {
+      throw new ConsentConflictException(
+          "No dataset is published, so every document would be deleted; nothing was deleted");
+    }
     List<String> deleted = new ArrayList<>();
     List<String> notDeleted = new ArrayList<>();
-    for (String documentId : extra(scan.ids(), publishedIds())) {
+    for (String documentId : extra(scan.ids(), publishedBefore)) {
       try {
         (elasticSearchService.deleteExtraDocument(documentId) ? deleted : notDeleted)
             .add(documentId);
@@ -113,17 +120,34 @@ public class ElasticSearchRestoreService implements ConsentLogger {
     logInfo(
         "User %d deleted %d Elasticsearch documents outside the published set; %d failed"
             .formatted(admin.getUserId(), deleted.size(), notDeleted.size()));
-    PublicationCheck.DocumentScan after = elasticSearchService.scanDocumentIds();
+    PublicationCheck.DocumentScan after = refreshAndScan();
     if (after.problem() != null) {
       return incomplete(after.problem(), deleted, notDeleted);
     }
-    Set<Integer> published = publishedIds();
+    Set<Integer> published;
+    try {
+      published = publishedIds();
+    } catch (RuntimeException e) {
+      logWarn("Unable to read the published set after the deletes", e);
+      return incomplete("The published set could not be read", deleted, notDeleted);
+    }
     Set<Integer> documents = new HashSet<>();
     after.ids().forEach(id -> documents.add(PublicationCheck.datasetId(id)));
     List<Integer> missing = published.stream().filter(id -> !documents.contains(id)).toList();
     List<String> extra = extra(after.ids(), published);
     return new ElasticSearchRestore.Prune(
         true, null, deleted, notDeleted, missing, extra, missing.isEmpty() && extra.isEmpty());
+  }
+
+  /** A document sent within the refresh interval is not yet visible to a scan. */
+  private PublicationCheck.DocumentScan refreshAndScan() {
+    try {
+      elasticSearchService.refreshIndex();
+    } catch (IOException | RuntimeException e) {
+      logWarn("Unable to refresh the dataset index", e);
+      return new PublicationCheck.DocumentScan(List.of(), "The Elasticsearch refresh failed");
+    }
+    return elasticSearchService.scanDocumentIds();
   }
 
   private void requireWritable() {

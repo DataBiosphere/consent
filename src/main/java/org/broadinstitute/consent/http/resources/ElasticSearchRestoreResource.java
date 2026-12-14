@@ -58,7 +58,10 @@ public class ElasticSearchRestoreResource extends Resource {
   @RolesAllowed(ADMIN)
   public Response deleteExtraDocuments(@Auth DuosUser duosUser) {
     try {
-      return Response.ok(service.prune(duosUser.getUser())).build();
+      return Response.ok(
+              NULL_SERIALIZING_GSON.toJson(service.prune(duosUser.getUser())),
+              MediaType.APPLICATION_JSON)
+          .build();
     } catch (Exception e) {
       return createExceptionResponse(e);
     }

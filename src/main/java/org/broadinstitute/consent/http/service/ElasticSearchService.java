@@ -342,7 +342,8 @@ public class ElasticSearchService implements ConsentLogger {
    * Deletes a document that a scan found and the published set does not hold. For a dataset id it
    * also clears the confirmation, as a removal does.
    *
-   * @return whether Elasticsearch confirmed the document is gone
+   * @return whether Elasticsearch deleted the document; not_found is no delete, since the scan just
+   *     saw it
    */
   boolean deleteExtraDocument(String documentId) throws IOException {
     // A path of "." or ".." could resolve to the index itself and delete it whole.
@@ -352,10 +353,26 @@ public class ElasticSearchService implements ConsentLogger {
     }
     Integer datasetId = PublicationCheck.datasetId(documentId);
     if (datasetId != null) {
-      return HttpStatusCodes.isSuccess(deleteDocument(datasetId).getStatus());
+      Response response = deleteDocument(datasetId);
+      return HttpStatusCodes.isSuccess(response.getStatus()) && documentDeleted(bulkBody(response));
     }
-    return documentGone(
+    return documentDeleted(
         bulkBody(Response.ok(deleteById(documentId), MediaType.APPLICATION_JSON).build()));
+  }
+
+  /** Makes each write so far visible to a scan. */
+  void refreshIndex() throws IOException {
+    JsonObject body =
+        json(
+            performRequest(
+                new Request(HttpMethod.POST, "/" + esConfig.getDatasetIndexName() + "/_refresh")));
+    // A refresh answers 200 even when a shard failed to refresh.
+    if (body.get("_shards") instanceof JsonObject shards
+        && shards.get("failed") instanceof JsonPrimitive failed
+        && failed.isNumber()
+        && failed.getAsLong() > 0) {
+      throw new IOException("An Elasticsearch shard failed to refresh");
+    }
   }
 
   /** The body of Elasticsearch's answer to a refreshing delete by id; a 404 is an answer too. */
@@ -378,6 +395,12 @@ public class ElasticSearchService implements ConsentLogger {
     return esResponse.getEntity() == null
         ? ""
         : EntityUtils.toString(esResponse.getEntity(), StandardCharsets.UTF_8);
+  }
+
+  private static boolean documentDeleted(JsonObject body) {
+    return body.get("result") instanceof JsonPrimitive result
+        && result.isString()
+        && result.getAsString().equals("deleted");
   }
 
   private static boolean documentGone(JsonObject body) {

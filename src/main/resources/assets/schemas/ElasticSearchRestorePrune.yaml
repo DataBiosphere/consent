@@ -2,10 +2,10 @@ type: object
 properties:
   complete:
     type: boolean
-    description: False when a scan of the index did not read every document; then nothing is compared.
+    description: False when the index refresh failed, a scan did not read every document, or the published set could not be read after the deletions; then nothing is compared.
   problem:
     type: [string, 'null']
-    description: Why a scan stopped early.
+    description: Why the run stopped early.
   deleted:
     type: array
     description: The document ids it deleted.

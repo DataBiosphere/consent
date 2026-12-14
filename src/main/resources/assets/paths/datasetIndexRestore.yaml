@@ -12,7 +12,7 @@ post:
     documents outside the published set with `DELETE /api/dataset/index/restore/extra-documents`.
 
     Order of the rollback: deploy with `elasticSearch.indexingDisabled` false and
-    `elasticSearch.searchesDisabled` still true; send every page; delete the extra documents until
+    `elasticSearch.searchesDisabled` still true; send every page, again until `failed` is empty; delete the extra documents until
     `idsMatch` is true; then deploy with `elasticSearch.searchesDisabled` false and, if wanted,
     `dashboardSearch.provider` ELASTICSEARCH; turn the duos-ui typed search flag off last.
   operationId: apiDatasetIndexRestorePost

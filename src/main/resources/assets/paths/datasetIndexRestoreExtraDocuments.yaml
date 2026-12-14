@@ -22,7 +22,7 @@ delete:
     403:
       description: Forbidden; the caller is not an Admin
     409:
-      description: Elasticsearch indexing is disabled, or the search row writes are off. Nothing was deleted.
+      description: Elasticsearch indexing is disabled, the search row writes are off, or no dataset is published while the index holds documents. Nothing was deleted.
     429:
       description: |
         Too many requests; no body. The request did not start, so it is safe to retry after

@@ -70,7 +70,8 @@ class ElasticSearchRestoreResourceTest {
     Response response = resource.deleteExtraDocuments(duosUser);
 
     assertEquals(200, response.getStatus());
-    assertEquals(prune, response.getEntity());
+    assertTrue(String.valueOf(response.getEntity()).contains("\"problem\":null"));
+    assertTrue(String.valueOf(response.getEntity()).contains("\"deleted\":[\"2\"]"));
   }
 
   @Test

@@ -1416,7 +1416,9 @@ Rollback:
   1. Start the ES writes again: deploy with `elasticSearch.indexingDisabled` false and
      `elasticSearch.searchesDisabled` still true.
   2. Build the index from the published set in PostgreSQL with `POST /api/dataset/index/restore`,
-     page by page. Do not use `POST /api/dataset/index` without a change: it writes all datasets,
+     page by page, until no page reports `failed`. Pause removals and dataset and study edits
+     until step 4 passes: the send takes no lock, so an edit during it can leave an older
+     document. Do not use `POST /api/dataset/index` without a change: it writes all datasets,
      and it publishes datasets that an admin removed (section 4.1).
   3. Delete each ES document that is not in the published set:
      `DELETE /api/dataset/index/restore/extra-documents`.

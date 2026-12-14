@@ -1596,11 +1596,41 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   void testDeleteExtraDocumentClearsTheConfirmationOfADataset() throws IOException {
     Instant boundary = Instant.parse("2026-12-14T12:00:00Z");
     when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
-    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"not_found\"}");
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"deleted\"}");
 
     assertTrue(serviceWithRowWrites().deleteExtraDocument("7"));
 
     verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsADeleteThatFoundNoDocument() throws IOException {
+    Instant boundary = Instant.parse("2026-12-14T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"not_found\"}");
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("7"));
+
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void testRefreshIndexFailsWhenAShardFailedToRefresh() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"_shards\":{\"total\":2,\"successful\":1,\"failed\":1}}");
+
+    assertThrows(IOException.class, () -> service.refreshIndex());
+  }
+
+  @Test
+  void testRefreshIndexRefreshesTheConfiguredIndex() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"_shards\":{\"failed\":0}}");
+
+    service.refreshIndex();
+
+    verify(esClient).performRequest(request.capture());
+    assertEquals("/dataset/_refresh", request.getValue().getEndpoint());
   }
 
   @ParameterizedTest
