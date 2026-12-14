@@ -1581,6 +1581,112 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
   }
 
+  @Test
+  void testDeleteExtraDocumentEncodesAnIdThatNamesNoDataset() throws IOException {
+    mockDeleteResponse("{\"_id\":\"a b/c\",\"result\":\"deleted\"}");
+
+    assertTrue(serviceWithRowWrites().deleteExtraDocument("a b/c"));
+
+    verify(esClient).performRequest(request.capture());
+    assertEquals("/dataset/_doc/a%20b%2Fc", request.getValue().getEndpoint());
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void testDeleteExtraDocumentClearsTheConfirmationOfADataset() throws IOException {
+    Instant boundary = Instant.parse("2026-12-14T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"deleted\"}");
+
+    assertTrue(serviceWithRowWrites().deleteExtraDocument("7"));
+
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsADeleteThatFoundNoDocument() throws IOException {
+    Instant boundary = Instant.parse("2026-12-14T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"not_found\"}");
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("7"));
+
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void testRefreshIndexFailsWhenAShardFailedToRefresh() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"_shards\":{\"total\":2,\"successful\":1,\"failed\":1}}");
+
+    assertThrows(IOException.class, () -> service.refreshIndex());
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsAnUnconfirmedDeleteOfADataset() throws IOException {
+    mockDeleteResponse("{\"error\":\"index_closed_exception\"}");
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("7"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentReadsTheAnswerOfARefusedDelete() throws IOException {
+    ResponseException refused = esError(409);
+    when(esClient.performRequest(any())).thenThrow(refused);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsADeleteWithNoAnswer() throws IOException {
+    Response response = mock(Response.class);
+    when(esClient.performRequest(any())).thenReturn(response);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"_shards\":{}}",
+        "{\"_shards\":{\"failed\":\"none\"}}",
+        "{\"_shards\":[]}"
+      })
+  void testRefreshIndexAcceptsAnAnswerThatNamesNoFailedShard(String body) throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(body);
+
+    assertDoesNotThrow(() -> service.refreshIndex());
+  }
+
+  @Test
+  void testRefreshIndexRefreshesTheConfiguredIndex() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"_shards\":{\"failed\":0}}");
+
+    service.refreshIndex();
+
+    verify(esClient).performRequest(request.capture());
+    assertEquals("/dataset/_refresh", request.getValue().getEndpoint());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", " ", ".", ".."})
+  void testDeleteExtraDocumentRefusesAnIdThatCouldNameTheIndex(String id) throws IOException {
+    assertFalse(serviceWithRowWrites().deleteExtraDocument(id));
+
+    verifyNoInteractions(esClient);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{\"error\":\"index_closed_exception\"}", "{\"result\":5}"})
+  void testDeleteExtraDocumentReportsAnUnconfirmedDelete(String body) throws IOException {
+    mockDeleteResponse(body);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
   /** Dataset 1, found by the lookup and not published. */
   private void unpublishedDataset() {
     Dataset dataset = new Dataset();

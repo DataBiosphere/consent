@@ -5,6 +5,7 @@ import com.google.inject.Inject;
 import io.dropwizard.auth.Auth;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
@@ -47,6 +48,20 @@ public class ElasticSearchRestoreResource extends Resource {
           service.send(
               duosUser.getUser(), parseIntParam("afterDatasetId", afterDatasetId, 0), pageSize);
       return Response.ok(NULL_SERIALIZING_GSON.toJson(page), MediaType.APPLICATION_JSON).build();
+    } catch (Exception e) {
+      return createExceptionResponse(e);
+    }
+  }
+
+  @DELETE
+  @Path("/extra-documents")
+  @RolesAllowed(ADMIN)
+  public Response deleteExtraDocuments(@Auth DuosUser duosUser) {
+    try {
+      return Response.ok(
+              NULL_SERIALIZING_GSON.toJson(service.prune(duosUser.getUser())),
+              MediaType.APPLICATION_JSON)
+          .build();
     } catch (Exception e) {
       return createExceptionResponse(e);
     }

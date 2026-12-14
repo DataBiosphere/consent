@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import jakarta.ws.rs.core.Response;
 import java.util.Date;
 import java.util.List;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.AuthUser;
 import org.broadinstitute.consent.http.models.DuosUser;
 import org.broadinstitute.consent.http.models.ElasticSearchRestore;
@@ -57,5 +58,26 @@ class ElasticSearchRestoreResourceTest {
   void testSendRejectsABadCursor() {
     assertEquals(400, resource.send(duosUser, "x", "10").getStatus());
     verifyNoInteractions(service);
+  }
+
+  @Test
+  void testDeleteExtraDocumentsReturnsTheComparison() {
+    ElasticSearchRestore.Prune prune =
+        new ElasticSearchRestore.Prune(
+            true, null, List.of("2"), List.of(), List.of(), List.of(), true);
+    when(service.prune(user)).thenReturn(prune);
+
+    Response response = resource.deleteExtraDocuments(duosUser);
+
+    assertEquals(200, response.getStatus());
+    assertTrue(String.valueOf(response.getEntity()).contains("\"problem\":null"));
+    assertTrue(String.valueOf(response.getEntity()).contains("\"deleted\":[\"2\"]"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentsAnswers409WhileIndexingIsDisabled() {
+    when(service.prune(user)).thenThrow(new ConsentConflictException("disabled"));
+
+    assertEquals(409, resource.deleteExtraDocuments(duosUser).getStatus());
   }
 }

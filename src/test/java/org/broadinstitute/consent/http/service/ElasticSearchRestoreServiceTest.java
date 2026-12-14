@@ -1,23 +1,33 @@
 package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
+import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.ElasticSearchRestore;
+import org.broadinstitute.consent.http.models.PublicationCheck.DocumentScan;
+import org.broadinstitute.consent.http.models.PublicationCheck.IndexState;
 import org.broadinstitute.consent.http.models.User;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -25,6 +35,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class ElasticSearchRestoreServiceTest {
 
   @Mock private Jdbi jdbi;
+  @Mock private DatasetDAO datasetDAO;
   @Mock private DatasetSearchDocumentDAO searchDocumentDAO;
   @Mock private ElasticSearchService elasticSearchService;
 
@@ -32,6 +43,7 @@ class ElasticSearchRestoreServiceTest {
 
   @BeforeEach
   void setUp() {
+    when(jdbi.onDemand(DatasetDAO.class)).thenReturn(datasetDAO);
     when(jdbi.onDemand(DatasetSearchDocumentDAO.class)).thenReturn(searchDocumentDAO);
   }
 
@@ -41,6 +53,14 @@ class ElasticSearchRestoreServiceTest {
 
   private ElasticSearchRestoreService service() {
     return service(false, true);
+  }
+
+  private static IndexState published(int datasetId) {
+    return new IndexState(datasetId, true, true, false);
+  }
+
+  private static IndexState removed(int datasetId) {
+    return new IndexState(datasetId, false, false, true);
   }
 
   @Test
@@ -107,6 +127,7 @@ class ElasticSearchRestoreServiceTest {
     ElasticSearchRestoreService disabled = service(true, true);
 
     assertThrows(ConsentConflictException.class, () -> disabled.send(admin, 0, 10));
+    assertThrows(ConsentConflictException.class, () -> disabled.prune(admin));
     verifyNoInteractions(elasticSearchService, searchDocumentDAO);
   }
 
@@ -116,6 +137,150 @@ class ElasticSearchRestoreServiceTest {
     ElasticSearchRestoreService rowWritesOff = service(false, false);
 
     assertThrows(ConsentConflictException.class, () -> rowWritesOff.send(admin, 0, 10));
+    assertThrows(ConsentConflictException.class, () -> rowWritesOff.prune(admin));
     verifyNoInteractions(elasticSearchService, searchDocumentDAO);
+  }
+
+  @Test
+  void testPruneDeletesARemovedDatasetAndAStrayDocument() throws IOException {
+    when(elasticSearchService.scanDocumentIds())
+        .thenReturn(new DocumentScan(List.of("1", "2", "stray"), null))
+        .thenReturn(new DocumentScan(List.of("1"), null));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of(published(1), removed(2)));
+    when(elasticSearchService.deleteExtraDocument("2")).thenReturn(true);
+    when(elasticSearchService.deleteExtraDocument("stray")).thenReturn(true);
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertEquals(
+        new ElasticSearchRestore.Prune(
+            true, null, List.of("2", "stray"), List.of(), List.of(), List.of(), true),
+        prune);
+    verify(elasticSearchService, never()).deleteExtraDocument("1");
+  }
+
+  @Test
+  void testPruneReportsAFailedDeleteAndAMissingDocument() throws IOException {
+    when(elasticSearchService.scanDocumentIds())
+        .thenReturn(new DocumentScan(List.of("2"), null))
+        .thenReturn(new DocumentScan(List.of("2"), null));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of(published(1), removed(2)));
+    when(elasticSearchService.deleteExtraDocument("2")).thenThrow(new IOException("refused"));
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertTrue(prune.complete());
+    assertEquals(List.of("2"), prune.notDeleted());
+    assertEquals(List.of(1), prune.missing());
+    assertEquals(List.of("2"), prune.extra());
+    assertFalse(prune.idsMatch());
+  }
+
+  @Test
+  void testPruneDeletesNothingWhenTheScanIsIncomplete() {
+    when(elasticSearchService.scanDocumentIds())
+        .thenReturn(new DocumentScan(List.of("2"), "An Elasticsearch shard failed"));
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertFalse(prune.complete());
+    assertEquals("An Elasticsearch shard failed", prune.problem());
+    assertFalse(prune.idsMatch());
+    verify(elasticSearchService, times(1)).scanDocumentIds();
+    verifyNoInteractions(datasetDAO);
+  }
+
+  @Test
+  void testPruneDoesNotMatchWhenTheSecondScanIsIncomplete() throws IOException {
+    when(elasticSearchService.scanDocumentIds())
+        .thenReturn(new DocumentScan(List.of("2"), null))
+        .thenReturn(new DocumentScan(List.of(), "Read 0 of 1 documents"));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of(published(1), removed(2)));
+    when(elasticSearchService.deleteExtraDocument("2")).thenReturn(true);
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertFalse(prune.complete());
+    assertEquals(List.of("2"), prune.deleted());
+    assertFalse(prune.idsMatch());
+  }
+
+  @Test
+  void testPruneRefusesToDeleteEveryDocumentWhenNothingIsPublished() throws IOException {
+    when(elasticSearchService.scanDocumentIds()).thenReturn(new DocumentScan(List.of("2"), null));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of(removed(2)));
+    ElasticSearchRestoreService service = service();
+
+    assertThrows(ConsentConflictException.class, () -> service.prune(admin));
+    verify(elasticSearchService, never()).deleteExtraDocument("2");
+  }
+
+  @Test
+  void testPruneKeepsTheDeletedIdsWhenThePublishedSetCannotBeReadAgain() throws IOException {
+    when(elasticSearchService.scanDocumentIds())
+        .thenReturn(new DocumentScan(List.of("1", "2"), null))
+        .thenReturn(new DocumentScan(List.of("1"), null));
+    when(datasetDAO.findIndexStates())
+        .thenReturn(List.of(published(1), removed(2)))
+        .thenThrow(new IllegalStateException("down"));
+    when(elasticSearchService.deleteExtraDocument("2")).thenReturn(true);
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertFalse(prune.complete());
+    assertEquals("The published set could not be read", prune.problem());
+    assertEquals(List.of("2"), prune.deleted());
+  }
+
+  @Test
+  void testPruneDeletesNothingWhenTheRefreshFails() throws IOException {
+    doThrow(new IOException("refused")).when(elasticSearchService).refreshIndex();
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertFalse(prune.complete());
+    assertEquals("The Elasticsearch refresh failed", prune.problem());
+    verify(elasticSearchService, never()).scanDocumentIds();
+    verifyNoInteractions(datasetDAO);
+  }
+
+  @Test
+  void testPruneRefreshesTheIndexBeforeEachScan() throws IOException {
+    when(elasticSearchService.scanDocumentIds()).thenReturn(new DocumentScan(List.of("1"), null));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of(published(1)));
+
+    service().prune(admin);
+
+    InOrder order = inOrder(elasticSearchService);
+    order.verify(elasticSearchService).refreshIndex();
+    order.verify(elasticSearchService).scanDocumentIds();
+    order.verify(elasticSearchService).refreshIndex();
+    order.verify(elasticSearchService).scanDocumentIds();
+  }
+
+  @Test
+  void testPruneOfAnEmptyIndexWithNothingPublishedMatches() {
+    when(elasticSearchService.scanDocumentIds()).thenReturn(new DocumentScan(List.of(), null));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of());
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertTrue(prune.complete());
+    assertTrue(prune.idsMatch());
+  }
+
+  @Test
+  void testPruneReportsAnUnconfirmedDeleteAsAnExtraDocument() throws IOException {
+    when(elasticSearchService.scanDocumentIds())
+        .thenReturn(new DocumentScan(List.of("1", "2"), null));
+    when(datasetDAO.findIndexStates()).thenReturn(List.of(published(1), removed(2)));
+    when(elasticSearchService.deleteExtraDocument("2")).thenReturn(false);
+
+    ElasticSearchRestore.Prune prune = service().prune(admin);
+
+    assertEquals(
+        new ElasticSearchRestore.Prune(
+            true, null, List.of(), List.of("2"), List.of(), List.of("2"), false),
+        prune);
   }
 }
