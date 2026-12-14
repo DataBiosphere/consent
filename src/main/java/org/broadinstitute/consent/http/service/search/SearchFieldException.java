@@ -26,6 +26,15 @@ public class SearchFieldException extends RuntimeException {
         "Projection not permitted for scope %s: %s".formatted(scopeName, echoed(projection)));
   }
 
+  static SearchFieldException scopeNotAccepted(String view, String scopeName) {
+    return new SearchFieldException("Scope not accepted by view %s: %s".formatted(view, scopeName));
+  }
+
+  static SearchFieldException sortNotPermitted(String projection, String key) {
+    return new SearchFieldException(
+        "Sort key not permitted for projection %s: %s".formatted(projection, echoed(key)));
+  }
+
   private static String echoed(String value) {
     if (value.codePointCount(0, value.length()) <= MAX_ECHOED_LENGTH) {
       return value;
