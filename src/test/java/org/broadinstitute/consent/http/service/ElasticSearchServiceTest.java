@@ -1449,17 +1449,22 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   @Test
   void testDisabledIndexingSendsAndDeletesNothing() throws IOException {
     ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    Instant removedAt = Instant.parse("2026-12-15T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(removedAt);
 
     assertEquals(
         new ElasticSearchService.Reindex(Set.of(), Set.of()),
         disabled.reindexIndexedDatasets(List.of(1)));
     try (var indexed = disabled.indexDataset(1);
+        var sent = disabled.indexDatasetTerms(List.of(new DatasetTerm()));
         var deleted = disabled.deleteIndex(1, 2)) {
       assertEquals(200, indexed.getStatus());
       assertEquals(Set.of(), ElasticSearchService.rejectedIds(indexed).orElseThrow());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(sent).orElseThrow());
       assertEquals(200, deleted.getStatus());
     }
-    verifyNoInteractions(esClient, datasetDAO);
+    verifyNoInteractions(esClient);
+    verify(datasetDAO).clearDatasetIndexConfirmed(1, removedAt);
   }
 
   @Test

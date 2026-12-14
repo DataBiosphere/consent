@@ -165,7 +165,7 @@ public class ElasticSearchService implements ConsentLogger {
     return Response.status(status).entity(body).build();
   }
 
-  public String getIndexKey() {
+  String getIndexKey() {
     if (this.indexKey != null) {
       return this.indexKey;
     }
@@ -200,6 +200,9 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   public Response indexDatasetTerms(List<DatasetTerm> datasets) throws IOException {
+    if (indexingDisabled) {
+      return Response.ok(NOTHING_SENT, MediaType.APPLICATION_JSON).build();
+    }
     List<String> bulkApiCall = new ArrayList<>();
 
     datasets.forEach(
@@ -296,6 +299,8 @@ public class ElasticSearchService implements ConsentLogger {
    */
   public Response deleteIndex(Integer datasetId, Integer userId) throws IOException {
     if (indexingDisabled) {
+      // A rollback to the index reads the confirmation again, so it must not outlive the removal.
+      databaseTime().ifPresent(at -> clearIndexConfirmed(datasetId, at));
       return Response.ok().build();
     }
     if (searchRowWrites) {
@@ -515,7 +520,7 @@ public class ElasticSearchService implements ConsentLogger {
     }
   }
 
-  public boolean validateQuery(String query) throws IOException {
+  boolean validateQuery(String query) throws IOException {
     if (invalidResultWindow(query)) {
       return false;
     }

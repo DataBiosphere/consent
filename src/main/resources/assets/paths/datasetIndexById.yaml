@@ -36,7 +36,7 @@ post:
 delete:
   summary: Remove a dataset from the library
   operationId: apiDatasetIndexDatasetIdDelete
-  description: Removes the dataset from the library and deletes its index document. With search row writes on, it also deletes the dataset's search row, and writes a DEINDEXED audit row only when the dataset was published. With `elasticSearch.indexingDisabled`, only the library changes and Elasticsearch is not called.
+  description: Removes the dataset from the library and deletes its index document. With search row writes on, it also deletes the dataset's search row, and writes a DEINDEXED audit row only when the dataset was published. With `elasticSearch.indexingDisabled`, only the library changes and the index confirmation is cleared; Elasticsearch is not called.
   parameters:
     - name: datasetId
       in: path
