@@ -683,6 +683,8 @@ paths:
     $ref: './paths/datasetIndexPublicationCheck.yaml'
   /api/dataset/index/restore:
     $ref: './paths/datasetIndexRestore.yaml'
+  /api/dataset/index/restore/extra-documents:
+    $ref: './paths/datasetIndexRestoreExtraDocuments.yaml'
   /api/dataset/index/search-rows:
     $ref: './paths/datasetIndexSearchRows.yaml'
   /api/dataset/index/search-rows/check:

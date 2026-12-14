@@ -1,0 +1,31 @@
+type: object
+properties:
+  complete:
+    type: boolean
+    description: False when a scan of the index did not read every document; then nothing is compared.
+  problem:
+    type: [string, 'null']
+    description: Why a scan stopped early.
+  deleted:
+    type: array
+    description: The document ids it deleted.
+    items:
+      type: string
+  notDeleted:
+    type: array
+    description: The document ids whose delete Elasticsearch did not confirm.
+    items:
+      type: string
+  missing:
+    type: array
+    description: Published datasets with no document after the deletions.
+    items:
+      type: integer
+  extra:
+    type: array
+    description: Document ids outside the published set after the deletions.
+    items:
+      type: string
+  idsMatch:
+    type: boolean
+    description: Whether the ids in the index equal the published set.

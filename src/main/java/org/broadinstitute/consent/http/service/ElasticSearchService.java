@@ -14,6 +14,7 @@ import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -326,25 +327,8 @@ public class ElasticSearchService implements ConsentLogger {
 
   /** Unlike a delete by query, a delete by id also finds a document not yet refreshed. */
   private Response deleteDocument(Integer datasetId) throws IOException {
-    // BULK_HEADER names "dataset" as the index, or as the type on an old cluster.
-    String path =
-        "_type".equals(getIndexKey())
-            ? "/%s/dataset/%d".formatted(esConfig.getDatasetIndexName(), datasetId)
-            : "/dataset/_doc/%d".formatted(datasetId);
-    Request deleteRequest = new Request(HttpMethod.DELETE, path);
-    deleteRequest.addParameter(RestClient.IGNORE_RESPONSE_CODES_PARAM, "404");
-    deleteRequest.addParameter("refresh", "true");
     Optional<Instant> intentClearedAt = databaseTime();
-    org.elasticsearch.client.Response esResponse;
-    try {
-      esResponse = esClient.performRequest(deleteRequest);
-    } catch (ResponseException e) {
-      esResponse = e.getResponse();
-    }
-    String body =
-        esResponse.getEntity() == null
-            ? ""
-            : EntityUtils.toString(esResponse.getEntity(), StandardCharsets.UTF_8);
+    String body = deleteById(String.valueOf(datasetId));
     Response response = Response.ok(body, MediaType.APPLICATION_JSON).build();
     if (documentGone(bulkBody(response))) {
       intentClearedAt.ifPresent(at -> clearIndexConfirmed(datasetId, at));
@@ -352,6 +336,48 @@ public class ElasticSearchService implements ConsentLogger {
     }
     logWarn("Elasticsearch did not confirm deleting dataset %d".formatted(datasetId));
     return Response.status(Status.INTERNAL_SERVER_ERROR).entity(body).build();
+  }
+
+  /**
+   * Deletes a document that a scan found and the published set does not hold. For a dataset id it
+   * also clears the confirmation, as a removal does.
+   *
+   * @return whether Elasticsearch confirmed the document is gone
+   */
+  boolean deleteExtraDocument(String documentId) throws IOException {
+    // A path of "." or ".." could resolve to the index itself and delete it whole.
+    if (documentId.isBlank() || documentId.equals(".") || documentId.equals("..")) {
+      logWarn("Refused to delete an Elasticsearch document with id \"%s\"".formatted(documentId));
+      return false;
+    }
+    Integer datasetId = PublicationCheck.datasetId(documentId);
+    if (datasetId != null) {
+      return HttpStatusCodes.isSuccess(deleteDocument(datasetId).getStatus());
+    }
+    return documentGone(
+        bulkBody(Response.ok(deleteById(documentId), MediaType.APPLICATION_JSON).build()));
+  }
+
+  /** The body of Elasticsearch's answer to a refreshing delete by id; a 404 is an answer too. */
+  private String deleteById(String documentId) throws IOException {
+    String id = URLEncoder.encode(documentId, StandardCharsets.UTF_8).replace("+", "%20");
+    // BULK_HEADER names "dataset" as the index, or as the type on an old cluster.
+    String path =
+        "_type".equals(getIndexKey())
+            ? "/%s/dataset/%s".formatted(esConfig.getDatasetIndexName(), id)
+            : "/dataset/_doc/%s".formatted(id);
+    Request deleteRequest = new Request(HttpMethod.DELETE, path);
+    deleteRequest.addParameter(RestClient.IGNORE_RESPONSE_CODES_PARAM, "404");
+    deleteRequest.addParameter("refresh", "true");
+    org.elasticsearch.client.Response esResponse;
+    try {
+      esResponse = esClient.performRequest(deleteRequest);
+    } catch (ResponseException e) {
+      esResponse = e.getResponse();
+    }
+    return esResponse.getEntity() == null
+        ? ""
+        : EntityUtils.toString(esResponse.getEntity(), StandardCharsets.UTF_8);
   }
 
   private static boolean documentGone(JsonObject body) {

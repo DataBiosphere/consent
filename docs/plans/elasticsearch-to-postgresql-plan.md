@@ -1413,13 +1413,16 @@ Rollback:
   wrong count or a high database load from those queries.
 - From step 7 to step 9: the cluster still exists, but its documents are old. Do these steps in
   order:
-  1. Start the ES writes again.
-  2. Build the index from the published set in PostgreSQL. Do not use `POST /api/dataset/index`
-     without a change: it writes all datasets, and it publishes datasets that an admin removed
-     (section 4.1).
-  3. Delete each ES document that is not in the published set.
-  4. Compare the ids in ES with the published set. Open the old search endpoints only when the
-     two sets agree.
+  1. Start the ES writes again: deploy with `elasticSearch.indexingDisabled` false and
+     `elasticSearch.searchesDisabled` still true.
+  2. Build the index from the published set in PostgreSQL with `POST /api/dataset/index/restore`,
+     page by page. Do not use `POST /api/dataset/index` without a change: it writes all datasets,
+     and it publishes datasets that an admin removed (section 4.1).
+  3. Delete each ES document that is not in the published set:
+     `DELETE /api/dataset/index/restore/extra-documents`.
+  4. The same call compares the ids in ES with the published set. Open the old search endpoints
+     only when `idsMatch` is true: deploy with `elasticSearch.searchesDisabled` false, then set
+     the dashboard switch to ES if wanted, then set the duos-ui flag off.
 - After step 9: no rollback to ES.
 
 ### 9.3 If duos-ui capacity is not available before the date

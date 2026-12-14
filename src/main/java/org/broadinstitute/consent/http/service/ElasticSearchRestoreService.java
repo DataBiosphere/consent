@@ -1,11 +1,17 @@
 package org.broadinstitute.consent.http.service;
 
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
+import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.ElasticSearchRestore;
+import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.jdbi.v3.core.Jdbi;
@@ -13,10 +19,11 @@ import org.jdbi.v3.core.Jdbi;
 /**
  * Rebuilds the Elasticsearch index from the published set, for the rollback after Elasticsearch
  * access was disabled (design section 9.2). Unlike {@code POST /api/dataset/index}, it sends no
- * dataset an admin removed.
+ * dataset an admin removed, and it deletes the documents outside the published set.
  */
 public class ElasticSearchRestoreService implements ConsentLogger {
 
+  private final DatasetDAO datasetDAO;
   private final DatasetSearchDocumentDAO searchDocumentDAO;
   private final ElasticSearchService elasticSearchService;
   private final boolean indexingDisabled;
@@ -27,6 +34,7 @@ public class ElasticSearchRestoreService implements ConsentLogger {
       ElasticSearchService elasticSearchService,
       boolean indexingDisabled,
       boolean searchRowWrites) {
+    this.datasetDAO = jdbi.onDemand(DatasetDAO.class);
     this.searchDocumentDAO = jdbi.onDemand(DatasetSearchDocumentDAO.class);
     this.elasticSearchService = elasticSearchService;
     this.indexingDisabled = indexingDisabled;
@@ -81,6 +89,43 @@ public class ElasticSearchRestoreService implements ConsentLogger {
     return new ElasticSearchService.Reindex(sent, failed);
   }
 
+  /**
+   * Deletes each document outside the published set, then scans the index again and compares its
+   * ids with the published set.
+   */
+  public ElasticSearchRestore.Prune prune(User admin) {
+    requireWritable();
+    PublicationCheck.DocumentScan scan = elasticSearchService.scanDocumentIds();
+    if (scan.problem() != null) {
+      return incomplete(scan.problem(), List.of(), List.of());
+    }
+    List<String> deleted = new ArrayList<>();
+    List<String> notDeleted = new ArrayList<>();
+    for (String documentId : extra(scan.ids(), publishedIds())) {
+      try {
+        (elasticSearchService.deleteExtraDocument(documentId) ? deleted : notDeleted)
+            .add(documentId);
+      } catch (IOException | RuntimeException e) {
+        logWarn("Unable to delete Elasticsearch document %s".formatted(documentId), e);
+        notDeleted.add(documentId);
+      }
+    }
+    logInfo(
+        "User %d deleted %d Elasticsearch documents outside the published set; %d failed"
+            .formatted(admin.getUserId(), deleted.size(), notDeleted.size()));
+    PublicationCheck.DocumentScan after = elasticSearchService.scanDocumentIds();
+    if (after.problem() != null) {
+      return incomplete(after.problem(), deleted, notDeleted);
+    }
+    Set<Integer> published = publishedIds();
+    Set<Integer> documents = new HashSet<>();
+    after.ids().forEach(id -> documents.add(PublicationCheck.datasetId(id)));
+    List<Integer> missing = published.stream().filter(id -> !documents.contains(id)).toList();
+    List<String> extra = extra(after.ids(), published);
+    return new ElasticSearchRestore.Prune(
+        true, null, deleted, notDeleted, missing, extra, missing.isEmpty() && extra.isEmpty());
+  }
+
   private void requireWritable() {
     if (indexingDisabled) {
       throw new ConsentConflictException("Elasticsearch indexing is disabled; turn it on first");
@@ -89,6 +134,31 @@ public class ElasticSearchRestoreService implements ConsentLogger {
       throw new ConsentConflictException(
           "Search row writes are off; with them off a send records datasets as published");
     }
+  }
+
+  private Set<Integer> publishedIds() {
+    Set<Integer> published = new TreeSet<>();
+    datasetDAO.findIndexStates().stream()
+        .filter(PublicationCheck.IndexState::indexed)
+        .forEach(state -> published.add(state.datasetId()));
+    return published;
+  }
+
+  private static List<String> extra(Collection<String> documentIds, Set<Integer> published) {
+    return new TreeSet<>(documentIds)
+        .stream()
+            .filter(
+                id -> {
+                  Integer datasetId = PublicationCheck.datasetId(id);
+                  return datasetId == null || !published.contains(datasetId);
+                })
+            .toList();
+  }
+
+  private static ElasticSearchRestore.Prune incomplete(
+      String problem, List<String> deleted, List<String> notDeleted) {
+    return new ElasticSearchRestore.Prune(
+        false, problem, deleted, notDeleted, List.of(), List.of(), false);
   }
 
   private static List<Integer> sorted(Set<Integer> ids) {

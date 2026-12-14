@@ -6,9 +6,15 @@ post:
     Each dataset's publication is read again before the send, so a dataset an admin removed is not
     sent. The reads take no lock, so a removal, or a dataset or study edit, during the send can
     leave an older document, for example one that still shows a study made private: pause
-    removals and dataset and study edits until the rollback is checked. Unlike `POST /api/dataset/index`, it publishes nothing. While datasets remain, call again
-    with afterDatasetId set to nextAfterDatasetId; a send is repeatable. Keep
-    `elasticSearch.searchesDisabled` true until the index holds exactly the published set.
+    removals and dataset and study edits until the rollback is checked. Unlike
+    `POST /api/dataset/index`, it publishes nothing. While datasets remain, call again with
+    afterDatasetId set to nextAfterDatasetId; a send is repeatable. After the last send, delete the
+    documents outside the published set with `DELETE /api/dataset/index/restore/extra-documents`.
+
+    Order of the rollback: deploy with `elasticSearch.indexingDisabled` false and
+    `elasticSearch.searchesDisabled` still true; send every page; delete the extra documents until
+    `idsMatch` is true; then deploy with `elasticSearch.searchesDisabled` false and, if wanted,
+    `dashboardSearch.provider` ELASTICSEARCH; turn the duos-ui typed search flag off last.
   operationId: apiDatasetIndexRestorePost
   tags:
     - Admin
