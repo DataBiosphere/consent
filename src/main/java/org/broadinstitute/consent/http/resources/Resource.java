@@ -42,6 +42,7 @@ import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
 import org.broadinstitute.consent.http.models.Error;
 import org.broadinstitute.consent.http.models.SubmissionApproval;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.service.search.SearchFieldException;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.glassfish.jersey.media.multipart.ContentDisposition;
@@ -152,6 +153,14 @@ public abstract class Resource implements ConsentLogger {
                 .build());
     DISPATCH.put(
         IOException.class,
+        e ->
+            Response.status(Response.Status.BAD_REQUEST)
+                .type(MediaType.APPLICATION_JSON)
+                .entity(new Error(e.getMessage(), Response.Status.BAD_REQUEST.getStatusCode()))
+                .build());
+    // A search request that names a key the field registry denies (typed search contract).
+    DISPATCH.put(
+        SearchFieldException.class,
         e ->
             Response.status(Response.Status.BAD_REQUEST)
                 .type(MediaType.APPLICATION_JSON)
