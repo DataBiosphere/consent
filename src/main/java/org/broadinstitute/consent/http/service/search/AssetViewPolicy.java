@@ -24,6 +24,8 @@ public final class AssetViewPolicy {
   /** The one projection of the view. {@link AssetRowField} has its fields. */
   public static final String ROW = "row";
 
+  private static final String VIEW = "assets";
+
   private AssetViewPolicy() {}
 
   /**
@@ -50,7 +52,7 @@ public final class AssetViewPolicy {
    * @throws IllegalArgumentException for a scope that no search request sends
    */
   public static void requireScope(Scope scope) {
-    scopeName(scope);
+    libraryScopeName(VIEW, scope);
   }
 
   /**
@@ -61,20 +63,25 @@ public final class AssetViewPolicy {
    *     {@link #requireScope} refuses
    */
   public static void requireProjection(Scope scope, String requested) {
-    String scopeName = scopeName(scope);
+    String scopeName = libraryScopeName(VIEW, scope);
     if (requested != null && !ROW.equals(requested)) {
       throw SearchFieldException.projectionNotPermitted(scopeName, requested);
     }
   }
 
-  private static String scopeName(Scope scope) {
+  /**
+   * The name of the scope, for a view that has the library and owned-by-me scopes only.
+   *
+   * @throws SearchFieldException for a scope that the view does not accept
+   */
+  static String libraryScopeName(String view, Scope scope) {
     return switch (scope) {
       case FullLibrary ignored -> "library";
       case Library ignored -> "library";
       case OwnedByCaller ignored -> "ownedByMe";
-      case Study ignored -> throw SearchFieldException.scopeNotAccepted("assets", "studyId");
-      case Dacs ignored -> throw SearchFieldException.scopeNotAccepted("assets", "dacIds");
-      case Datasets ignored -> throw SearchFieldException.scopeNotAccepted("assets", "datasetIds");
+      case Study ignored -> throw SearchFieldException.scopeNotAccepted(view, "studyId");
+      case Dacs ignored -> throw SearchFieldException.scopeNotAccepted(view, "dacIds");
+      case Datasets ignored -> throw SearchFieldException.scopeNotAccepted(view, "datasetIds");
       case DacLibrary ignored ->
           throw new IllegalArgumentException("No search request sends the DAC library scope");
     };
