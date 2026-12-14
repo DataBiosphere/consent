@@ -636,7 +636,15 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   /** Which datasets a reindex sent, and which of those Elasticsearch did not index. */
-  public record Reindex(Set<Integer> sent, Set<Integer> failed) {}
+  /**
+   * @param requestFailed whether the bulk request got no answer, so a retry of each dataset would
+   *     fail the same way
+   */
+  public record Reindex(Set<Integer> sent, Set<Integer> failed, boolean requestFailed) {
+    public Reindex(Set<Integer> sent, Set<Integer> failed) {
+      this(sent, failed, false);
+    }
+  }
 
   public boolean isIndexingDisabled() {
     return indexingDisabled;
@@ -667,7 +675,10 @@ public class ElasticSearchService implements ConsentLogger {
       }
       attachStudies(datasets);
       return sendToIndex(datasets, sent);
-    } catch (IOException | RuntimeException e) {
+    } catch (IOException e) {
+      logWarn("Unable to reindex datasets %s".formatted(sent), e);
+      return new Reindex(sent, sent, true);
+    } catch (RuntimeException e) {
       logWarn("Unable to reindex datasets %s".formatted(sent), e);
       return new Reindex(sent, sent);
     }
@@ -675,10 +686,31 @@ public class ElasticSearchService implements ConsentLogger {
 
   private Reindex sendToIndex(List<Dataset> datasets, Set<Integer> sent) throws IOException {
     try (Response response = indexDatasetList(datasets)) {
+      if (!HttpStatusCodes.isSuccess(response.getStatus())) {
+        return new Reindex(sent, failed(response, sent));
+      }
+      Set<Integer> acknowledged = acknowledgedIds(bulkBody(response));
       return new Reindex(
           sent,
-          HttpStatusCodes.isSuccess(response.getStatus()) ? Set.of() : failed(response, sent));
+          sent.stream()
+              .filter(id -> !acknowledged.contains(id))
+              .collect(Collectors.toUnmodifiableSet()));
     }
+  }
+
+  /** The datasets a bulk response names with no error; a body with no items names none. */
+  private static Set<Integer> acknowledgedIds(JsonObject body) {
+    Set<Integer> ids = new HashSet<>();
+    for (JsonObject item : bulkItems(body)) {
+      if (!item.has("error") && item.get("_id") instanceof JsonPrimitive id) {
+        try {
+          ids.add(Integer.valueOf(id.getAsString()));
+        } catch (NumberFormatException e) {
+          // Not a dataset id, so it acknowledges no dataset.
+        }
+      }
+    }
+    return ids;
   }
 
   /** The datasets the bulk response names as rejected, or all of them when it names none. */

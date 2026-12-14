@@ -4,8 +4,9 @@ post:
     Rollback step 2 after Elasticsearch access was disabled. Sends up to `limit` published
     datasets (`indexed_date` set) after `afterDatasetId`, in dataset id order, in one bulk request.
     Each dataset's publication is read again before the send, so a dataset an admin removed is not
-    sent; a removal during the send can still leave its document, so pause removals while the
-    rollback runs. Unlike `POST /api/dataset/index`, it publishes nothing. While datasets remain, call again
+    sent. The reads take no lock, so a removal, or a dataset or study edit, during the send can
+    leave an older document, for example one that still shows a study made private: pause
+    removals and dataset and study edits until the rollback is checked. Unlike `POST /api/dataset/index`, it publishes nothing. While datasets remain, call again
     with afterDatasetId set to nextAfterDatasetId; a send is repeatable. Keep
     `elasticSearch.searchesDisabled` true until the index holds exactly the published set.
   operationId: apiDatasetIndexRestorePost

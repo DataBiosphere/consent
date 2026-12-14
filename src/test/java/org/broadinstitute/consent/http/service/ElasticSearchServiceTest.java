@@ -1179,7 +1179,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     added.setCreateUserId(indexed.getCreateUserId());
     when(studyDAO.findDatasetIdsByStudyId(indexed.getStudyId())).thenReturn(List.of(1, 2));
     when(esConfig.getDatasetIndexName()).thenReturn("dataset");
-    mockElasticSearchResponse("{\"errors\":false,\"items\":[]}");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\"}},{\"index\":{\"_id\":\"2\"}}]}");
 
     assertEquals(
         new ElasticSearchService.Reindex(Set.of(1, 2), Set.of()),
@@ -1271,6 +1272,17 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testReindexIndexedDatasetsReportsADatasetNoItemAcknowledges() throws IOException {
+    indexedDataset();
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"errors\":false}");
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(1), Set.of(1)),
+        service.reindexIndexedDatasets(Set.of(1)));
+  }
+
+  @Test
   void testReindexIndexedDatasetsReportsEveryDatasetWhenNoRejectionNamesOne() throws IOException {
     Dataset dataset = new Dataset();
     dataset.setDatasetId(1);
@@ -1312,7 +1324,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
     assertEquals(
         new ElasticSearchService.Reindex(
-            Set.of(dataset.getDatasetId()), Set.of(dataset.getDatasetId())),
+            Set.of(dataset.getDatasetId()), Set.of(dataset.getDatasetId()), true),
         service.reindexIndexedDatasets(Set.of(dataset.getDatasetId())));
   }
 

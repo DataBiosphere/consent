@@ -1,5 +1,6 @@
 package org.broadinstitute.consent.http.service;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
@@ -35,7 +36,7 @@ public class ElasticSearchRestoreService implements ConsentLogger {
   /**
    * Sends up to {@code limit} published datasets after {@code afterDatasetId} in one bulk request.
    * Each dataset's publication is read again before the send; the read takes no lock, so a removal
-   * that commits during the send can leave its document.
+   * or an edit that commits during the send can leave an older document.
    */
   public ElasticSearchRestore.Page send(User admin, int afterDatasetId, int limit) {
     if (limit < 1) {
@@ -47,7 +48,7 @@ public class ElasticSearchRestoreService implements ConsentLogger {
     logInfo(
         "User %d sends %d published datasets after dataset %d to Elasticsearch"
             .formatted(admin.getUserId(), datasetIds.size(), afterDatasetId));
-    ElasticSearchService.Reindex reindex = elasticSearchService.reindexIndexedDatasets(datasetIds);
+    ElasticSearchService.Reindex reindex = reindex(datasetIds);
     ElasticSearchRestore.Page page =
         new ElasticSearchRestore.Page(
             reindex.sent().size() - reindex.failed().size(),
@@ -56,6 +57,28 @@ public class ElasticSearchRestoreService implements ConsentLogger {
             found.size() > limit ? datasetIds.getLast() : null);
     logInfo("Elasticsearch send finished: %s".formatted(page));
     return page;
+  }
+
+  /**
+   * A page that failed whole is sent again one dataset at a time, so that one document that cannot
+   * be built fails only its own dataset.
+   */
+  private ElasticSearchService.Reindex reindex(List<Integer> datasetIds) {
+    ElasticSearchService.Reindex reindex = elasticSearchService.reindexIndexedDatasets(datasetIds);
+    if (reindex.requestFailed()
+        || reindex.sent().size() < 2
+        || !reindex.failed().equals(reindex.sent())) {
+      return reindex;
+    }
+    Set<Integer> sent = new HashSet<>();
+    Set<Integer> failed = new HashSet<>();
+    for (Integer datasetId : sorted(reindex.sent())) {
+      ElasticSearchService.Reindex single =
+          elasticSearchService.reindexIndexedDatasets(List.of(datasetId));
+      sent.addAll(single.sent());
+      failed.addAll(single.failed());
+    }
+    return new ElasticSearchService.Reindex(sent, failed);
   }
 
   private void requireWritable() {

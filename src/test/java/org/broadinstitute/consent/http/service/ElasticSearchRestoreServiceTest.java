@@ -2,6 +2,8 @@ package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -61,6 +63,35 @@ class ElasticSearchRestoreServiceTest {
     ElasticSearchRestore.Page page = service().send(admin, 2, 2);
 
     assertEquals(new ElasticSearchRestore.Page(1, List.of(), List.of(5), null), page);
+  }
+
+  @Test
+  void testAPageThatFailedWholeIsSentAgainOneDatasetAtATime() {
+    when(searchDocumentDAO.findPublishedDatasetIds(0, 4)).thenReturn(List.of(1, 2, 3));
+    when(elasticSearchService.reindexIndexedDatasets(List.of(1, 2, 3)))
+        .thenReturn(new ElasticSearchService.Reindex(Set.of(1, 2, 3), Set.of(1, 2, 3)));
+    when(elasticSearchService.reindexIndexedDatasets(List.of(1)))
+        .thenReturn(new ElasticSearchService.Reindex(Set.of(1), Set.of()));
+    when(elasticSearchService.reindexIndexedDatasets(List.of(2)))
+        .thenReturn(new ElasticSearchService.Reindex(Set.of(2), Set.of(2)));
+    when(elasticSearchService.reindexIndexedDatasets(List.of(3)))
+        .thenReturn(new ElasticSearchService.Reindex(Set.of(), Set.of()));
+
+    ElasticSearchRestore.Page page = service().send(admin, 0, 3);
+
+    assertEquals(new ElasticSearchRestore.Page(1, List.of(3), List.of(2), null), page);
+  }
+
+  @Test
+  void testAPageWhoseRequestGotNoAnswerIsNotSentAgain() {
+    when(searchDocumentDAO.findPublishedDatasetIds(0, 3)).thenReturn(List.of(1, 2));
+    when(elasticSearchService.reindexIndexedDatasets(List.of(1, 2)))
+        .thenReturn(new ElasticSearchService.Reindex(Set.of(1, 2), Set.of(1, 2), true));
+
+    ElasticSearchRestore.Page page = service().send(admin, 0, 2);
+
+    assertEquals(new ElasticSearchRestore.Page(0, List.of(), List.of(1, 2), null), page);
+    verify(elasticSearchService, never()).reindexIndexedDatasets(List.of(1));
   }
 
   @Test
