@@ -1,8 +1,8 @@
 package org.broadinstitute.consent.http.service.search;
 
 /**
- * A search request that names a key the registry does not permit. The message goes back to the
- * caller as the body of a 400, so it names only the operation and the caller's own key.
+ * A search request that names a key or a projection the registry does not permit. The message goes
+ * back to the caller as the body of a 400, so it names only the rule and the caller's own value.
  */
 public class SearchFieldException extends RuntimeException {
 
@@ -19,6 +19,11 @@ public class SearchFieldException extends RuntimeException {
 
   static SearchFieldException missingKey(SearchOperation operation) {
     return new SearchFieldException("Missing %s key".formatted(operation.label()));
+  }
+
+  static SearchFieldException projectionNotPermitted(String scopeName, String projection) {
+    return new SearchFieldException(
+        "Projection not permitted for scope %s: %s".formatted(scopeName, echoed(projection)));
   }
 
   private static String echoed(String value) {
