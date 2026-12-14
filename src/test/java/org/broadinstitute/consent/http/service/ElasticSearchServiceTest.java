@@ -1463,6 +1463,19 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testDisabledIndexingSendsNoListAndSaysSo() throws IOException {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+
+    try (var response = disabled.indexDatasetList(List.of(new Dataset()))) {
+      assertEquals(200, response.getStatus());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(response).orElseThrow());
+    }
+    assertTrue(disabled.isIndexingDisabled());
+    assertFalse(service.isIndexingDisabled());
+    verifyNoInteractions(esClient);
+  }
+
+  @Test
   void testDisabledIndexingRefusesTheBulkIndex() {
     ElasticSearchService disabled = serviceWithEsAccessDisabled();
     List<Integer> datasetIds = List.of(1);

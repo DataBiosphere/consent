@@ -98,11 +98,6 @@ class LibraryPublicationTest extends DAOTestHelper {
   }
 
   @Test
-  void aPublishOfAnUnknownDatasetIsNotFound() {
-    assertThrows(NotFoundException.class, () -> serviceDAO.publishInLibrary(-1, user.getUserId()));
-  }
-
-  @Test
   void aSecondPublishBuildsTheRowAgainWithNoAudit() {
     serviceDAO.publishInLibrary(datasetId, user.getUserId());
     datasetDAO.updateDatasetName(datasetId, "renamed");

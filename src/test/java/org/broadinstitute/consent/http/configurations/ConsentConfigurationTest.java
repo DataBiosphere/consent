@@ -74,6 +74,10 @@ class ConsentConfigurationTest {
     config.getElasticSearchConfiguration().setSearchesDisabled(true);
 
     assertTrue(violatedRules(config).contains("clusterChecksDisabledOnlyWithAccessDisabled"));
+
+    config.getElasticSearchConfiguration().setSearchesDisabled(false);
+    config.getElasticSearchConfiguration().setIndexingDisabled(true);
+    assertTrue(violatedRules(config).contains("clusterChecksDisabledOnlyWithAccessDisabled"));
   }
 
   @Test
