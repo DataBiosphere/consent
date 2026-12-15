@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The keys that each view of typed search permits, and the operations that each key permits. A key
@@ -20,17 +21,28 @@ public final class SearchFieldRegistry {
   private static final Set<SearchOperation> KEY_OPERATIONS =
       EnumSet.of(SearchOperation.FILTER, SearchOperation.SORT, SearchOperation.FACET);
 
+  /**
+   * The filter keys of each result: the dataset keys and the keys of each asset type. In the two
+   * dataset views, and on the tab of a different type, an asset key narrows the studies.
+   */
+  private static final Map<String, SearchKey> FILTER_KEYS =
+      permitting(
+          SearchOperation.FILTER,
+          Stream.concat(
+                  Arrays.stream(DatasetSearchKey.values()), Arrays.stream(AssetFilterKey.values()))
+              .toArray(SearchKey[]::new));
+
   /** The keys of each view for each operation. The studies view has its own sort keys. */
   private static final Map<SearchView, Map<SearchOperation, Map<String, SearchKey>>> KEYS =
       Map.of(
           SearchView.DATASETS,
           Map.of(
-              SearchOperation.FILTER, permitting(SearchOperation.FILTER, DatasetSearchKey.values()),
+              SearchOperation.FILTER, FILTER_KEYS,
               SearchOperation.FACET, permitting(SearchOperation.FACET, DatasetSearchKey.values()),
               SearchOperation.SORT, permitting(SearchOperation.SORT, DatasetSearchKey.values())),
           SearchView.STUDIES,
           Map.of(
-              SearchOperation.FILTER, permitting(SearchOperation.FILTER, DatasetSearchKey.values()),
+              SearchOperation.FILTER, FILTER_KEYS,
               SearchOperation.FACET, permitting(SearchOperation.FACET, DatasetSearchKey.values()),
               SearchOperation.SORT, permitting(SearchOperation.SORT, StudySortKey.values())));
 
@@ -44,13 +56,44 @@ public final class SearchFieldRegistry {
    * @throws IllegalArgumentException for an operation that takes no key from the request
    */
   static SearchKey require(SearchView view, SearchOperation operation, String key) {
+    return found(
+        operation, key, KEYS.getOrDefault(view, Map.of()).getOrDefault(operation, Map.of()));
+  }
+
+  /**
+   * The key that a request of the {@code assets} view names, if the asset type permits the
+   * operation on it. A filter can name each filter key. A facet can name only a facet key of the
+   * asset type.
+   *
+   * @throws SearchFieldException for a key that the asset type does not permit for the operation
+   * @throws IllegalArgumentException for an operation that takes no key from the request
+   */
+  static SearchKey requireAssetKey(
+      SearchAssetType assetType, SearchOperation operation, String key) {
+    Map<String, SearchKey> keys =
+        switch (operation) {
+          case FILTER -> FILTER_KEYS;
+          case FACET ->
+              permitting(
+                  SearchOperation.FACET,
+                  Arrays.stream(AssetFilterKey.values())
+                      .filter(assetKey -> assetKey.assetType() == assetType)
+                      .toArray(SearchKey[]::new));
+          // The sort keys of each asset type come in their own change.
+          default -> Map.of();
+        };
+    return found(operation, key, keys);
+  }
+
+  private static SearchKey found(
+      SearchOperation operation, String key, Map<String, SearchKey> keys) {
     if (!KEY_OPERATIONS.contains(operation)) {
       throw new IllegalArgumentException("A request names no key for " + operation);
     }
     if (key == null) {
       throw SearchFieldException.missingKey(operation);
     }
-    SearchKey found = KEYS.getOrDefault(view, Map.of()).getOrDefault(operation, Map.of()).get(key);
+    SearchKey found = keys.get(key);
     if (found == null) {
       throw SearchFieldException.unknownKey(operation, key);
     }
