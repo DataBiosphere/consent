@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.service.search;
 
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
@@ -84,14 +85,15 @@ public enum DatasetRowClass {
    * The fields on which the {@code search} text matches a row of this class. A limited row is not
    * matched on a field that it leaves out, so a search for a name or an email does not find it.
    *
-   * <p>The set is complete for the row: a field that is not in it must not match the row. This
-   * includes the search fields of the asset types, which a limited row never matches.
+   * <p>The set is complete for the row: a field that is not in it must not match the row. A full
+   * row also matches the search fields of the asset types. A limited row matches none of them: the
+   * grant that limits the row gives no right to the assets of its study.
    */
-  public Set<DatasetSearchField> searchFields() {
-    EnumSet<DatasetSearchField> fields = EnumSet.allOf(DatasetSearchField.class);
+  public Set<SearchTextField> searchFields() {
+    Set<SearchTextField> fields = new HashSet<>(EnumSet.allOf(DatasetSearchField.class));
     switch (this) {
-      case FULL -> {}
-      case DAC_MEMBER_ONLY -> fields.removeIf(DatasetSearchField::personal);
+      case FULL -> fields.addAll(AssetSearchField.all());
+      case DAC_MEMBER_ONLY -> fields.removeIf(SearchTextField::personal);
       case SUBMITTED_DAR_ONLY ->
           fields.removeIf(
               field ->

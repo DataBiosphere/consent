@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -24,8 +25,8 @@ class DatasetSearchFieldTest {
 
   private static final Set<String> PERSONAL = Set.of("study.piName", "study.dataCustodianEmail");
 
-  private static Set<String> paths(Set<DatasetSearchField> fields) {
-    return fields.stream().map(DatasetSearchField::path).collect(Collectors.toSet());
+  private static Set<String> paths(Set<? extends SearchTextField> fields) {
+    return fields.stream().map(SearchTextField::path).collect(Collectors.toSet());
   }
 
   /** A field added to the code without a row in the documents fails here. */
@@ -78,10 +79,16 @@ class DatasetSearchFieldTest {
         field.path());
   }
 
-  /** Today the search matches the two personal fields in each scope (DT-4503, point O4). */
+  /**
+   * Today the search matches the two personal fields in each scope (DT-4503, point O4). A full row
+   * also matches the search fields of each asset type.
+   */
   @Test
   void testFullRowIsSearchedOnEachField() {
-    assertEquals(EnumSet.allOf(DatasetSearchField.class), FULL.searchFields());
+    Set<SearchTextField> expected = new HashSet<>(EnumSet.allOf(DatasetSearchField.class));
+    expected.addAll(AssetSearchField.all());
+
+    assertEquals(expected, FULL.searchFields());
   }
 
   @Test

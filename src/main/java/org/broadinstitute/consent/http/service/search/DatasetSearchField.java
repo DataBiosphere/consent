@@ -4,14 +4,14 @@ package org.broadinstitute.consent.http.service.search;
  * The fields of the search document that the {@code search} text matches for a dataset:
  * docs/plans/typed-search-datasets-registry.md, section 2, and the fields that the study type adds
  * (docs/plans/typed-search-studies.md, section 3). The server selects these fields: a request
- * cannot name one. The search fields of the asset types come with the asset keys.
+ * cannot name one. {@link AssetSearchField} has the search fields of the asset types.
  *
  * <p>A text match shows that a value belongs to a row, also when the row does not return the field.
  * Today the search matches the two personal fields in each scope, and this list keeps that. Product
  * has not confirmed it (DT-4503, point O4). To end the match, remove the field here or limit it in
  * {@link DatasetRowClass#searchFields}.
  */
-public enum DatasetSearchField {
+public enum DatasetSearchField implements SearchTextField {
   DATASET_NAME("datasetName", false),
   DATASET_IDENTIFIER("datasetIdentifier", false),
   DATA_LOCATION("dataLocation", false),
@@ -36,12 +36,13 @@ public enum DatasetSearchField {
     this.personal = personal;
   }
 
-  /** The field of the search document, as the document builder names it. */
+  @Override
   public String path() {
     return path;
   }
 
   /** Whether the field holds personal data (design section 3.1a). */
+  @Override
   public boolean personal() {
     return personal;
   }
