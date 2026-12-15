@@ -86,7 +86,6 @@ public enum AssetFilterKey implements SearchKey {
       false,
       "interventionType"),
   TRIAL_REGISTRY("clinicalTrialRegistry", CLINICAL_TRIALS, TEXT, false, CONTAINS, true, "registry"),
-  /** The lower bound applies to the start date and the upper bound to the end date. */
   TRIAL_DATES(
       "clinicalTrialDates", CLINICAL_TRIALS, DATE, false, RANGE, false, "startDate", "endDate"),
   PUBLICATION_JOURNAL("publicationJournal", PUBLICATIONS, TEXT, false, ONE_OF, true, "journal"),
@@ -102,7 +101,6 @@ public enum AssetFilterKey implements SearchKey {
   IP_FILED_DATE("ipFiledDate", INTELLECTUAL_PROPERTIES, DATE, false, RANGE, false, "filingDate"),
   FUNDING_FUNDER_NAME(
       "fundingFunderName", FUNDING_RESOURCES, TEXT, false, ONE_OF, true, "funderName"),
-  /** The lower bound applies to the start date and the upper bound to the end date. */
   FUNDING_DATE("fundingDate", FUNDING_RESOURCES, DATE, false, RANGE, false, "startDate", "endDate");
 
   private final String key;
@@ -174,6 +172,21 @@ public enum AssetFilterKey implements SearchKey {
   @Override
   public Set<SearchOperation> operations() {
     return operations;
+  }
+
+  /**
+   * The field that one bound of a range on the key reads. A key with two fields reads the first for
+   * the lower bound and the second for the upper bound. As a row filter, a trial matches if it
+   * starts on or after the lower bound and ends on or before the upper bound. As a study filter,
+   * the two bounds can match two different assets of the study.
+   *
+   * @throws IllegalArgumentException for a key that is not a range key
+   */
+  public String path(SearchRangeBound bound) {
+    if (filterMatch != SearchFilterMatch.RANGE) {
+      throw new IllegalArgumentException("Not a range key: " + key);
+    }
+    return bound == SearchRangeBound.GTE ? paths.getFirst() : paths.getLast();
   }
 
   /** The row fields of the key, as paths of the search document. */
