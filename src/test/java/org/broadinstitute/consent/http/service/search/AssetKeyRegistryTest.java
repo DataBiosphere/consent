@@ -7,11 +7,13 @@ import static org.broadinstitute.consent.http.service.search.SearchOperation.FIL
 import static org.broadinstitute.consent.http.service.search.SearchOperation.SORT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,7 +51,10 @@ class AssetKeyRegistryTest {
     }
   }
 
-  /** The dataset keys narrow the studies of an asset tab. They are not facets or sorts of it. */
+  /**
+   * The dataset keys narrow the studies of an asset tab. They are not facets or sorts of it: a sort
+   * key of the tab with the name of a dataset key is the key of the asset type.
+   */
   @ParameterizedTest
   @EnumSource(DatasetSearchKey.class)
   void testDatasetKeyIsAStudyFilterOfAnAssetTab(DatasetSearchKey key) {
@@ -60,7 +65,11 @@ class AssetKeyRegistryTest {
       assertDenied(() -> SearchFieldRegistry.requireAssetKey(MODELS, FILTER, name));
     }
     assertDenied(() -> SearchFieldRegistry.requireAssetKey(MODELS, FACET, name));
-    assertDenied(() -> SearchFieldRegistry.requireAssetKey(MODELS, SORT, name));
+    if (Set.of("studyName", "accessManagement").contains(name)) {
+      assertInstanceOf(AssetSortKey.class, SearchFieldRegistry.requireAssetKey(MODELS, SORT, name));
+    } else {
+      assertDenied(() -> SearchFieldRegistry.requireAssetKey(MODELS, SORT, name));
+    }
   }
 
   @Test
