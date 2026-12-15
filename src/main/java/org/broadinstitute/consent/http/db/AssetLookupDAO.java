@@ -26,20 +26,31 @@ public interface AssetLookupDAO {
       """)
   AssetRow findAssetRow(@Bind("type") AssetType type, @Bind("rowId") int rowId);
 
-  /** Whether the study has a dataset in the search index, which puts its assets in the library. */
+  /**
+   * Whether the study has a listed dataset, which puts its assets in the library: one the index
+   * confirmed, or with {@code byIndexedDate} one that is published.
+   */
   @SqlQuery(
       """
       SELECT EXISTS (
-          SELECT 1 FROM dataset WHERE study_id = :studyId AND index_confirmed_date IS NOT NULL)
+          SELECT 1 FROM dataset
+          WHERE study_id = :studyId
+            AND CASE WHEN :byIndexedDate THEN indexed_date IS NOT NULL
+                     ELSE index_confirmed_date IS NOT NULL END)
       """)
-  boolean hasIndexedDataset(@Bind("studyId") int studyId);
+  boolean hasIndexedDataset(
+      @Bind("studyId") int studyId, @Bind("byIndexedDate") boolean byIndexedDate);
 
   @SqlQuery(
       """
       SELECT EXISTS (
-          SELECT 1 FROM dataset WHERE dataset_id = :datasetId AND index_confirmed_date IS NOT NULL)
+          SELECT 1 FROM dataset
+          WHERE dataset_id = :datasetId
+            AND CASE WHEN :byIndexedDate THEN indexed_date IS NOT NULL
+                     ELSE index_confirmed_date IS NOT NULL END)
       """)
-  boolean isDatasetIndexed(@Bind("datasetId") int datasetId);
+  boolean isDatasetIndexed(
+      @Bind("datasetId") int datasetId, @Bind("byIndexedDate") boolean byIndexedDate);
 
   record AssetRow(Integer rowId, Integer studyId, Timestamp retiredDate) {}
 }
