@@ -7,12 +7,14 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import jakarta.ws.rs.HttpMethod;
+import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,6 +33,7 @@ import org.apache.http.util.EntityUtils;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.db.DatasetDAO;
 import org.broadinstitute.consent.http.db.StudyDAO;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.PublicationCheck;
@@ -61,6 +64,9 @@ public class ElasticSearchService implements ConsentLogger {
   /** With search row writes on, PostgreSQL owns {@code indexed_date}, not the index writes. */
   private final boolean searchRowWrites;
 
+  private final boolean searchesDisabled;
+  private final boolean indexingDisabled;
+
   private String indexKey;
 
   public ElasticSearchService(
@@ -82,6 +88,8 @@ public class ElasticSearchService implements ConsentLogger {
       AssetDataUse assetDataUse,
       boolean searchRowWrites) {
     this.searchRowWrites = searchRowWrites;
+    this.searchesDisabled = esConfig.isSearchesDisabled();
+    this.indexingDisabled = esConfig.isIndexingDisabled();
     this.esClient = esClient;
     this.esConfig = esConfig;
     this.datasetDAO = jdbi.onDemand(DatasetDAO.class);
@@ -102,6 +110,8 @@ public class ElasticSearchService implements ConsentLogger {
 
   /** A bulk response for a send that had no published dataset to send. */
   private static final String NOTHING_SENT = "{\"errors\":false,\"items\":[]}";
+
+  private static final String INDEXING_DISABLED = "Elasticsearch indexing is disabled";
 
   private static final String DELETE_QUERY =
       """
@@ -156,7 +166,7 @@ public class ElasticSearchService implements ConsentLogger {
     return Response.status(status).entity(body).build();
   }
 
-  public String getIndexKey() {
+  String getIndexKey() {
     if (this.indexKey != null) {
       return this.indexKey;
     }
@@ -191,6 +201,9 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   public Response indexDatasetTerms(List<DatasetTerm> datasets) throws IOException {
+    if (indexingDisabled) {
+      return Response.ok(NOTHING_SENT, MediaType.APPLICATION_JSON).build();
+    }
     List<String> bulkApiCall = new ArrayList<>();
 
     datasets.forEach(
@@ -286,6 +299,11 @@ public class ElasticSearchService implements ConsentLogger {
    * With search row writes on, it clears no {@code indexed_date}: run the library removal first.
    */
   public Response deleteIndex(Integer datasetId, Integer userId) throws IOException {
+    if (indexingDisabled) {
+      // A rollback to the index reads the confirmation again, so it must not outlive the removal.
+      databaseTime().ifPresent(at -> clearIndexConfirmed(datasetId, at));
+      return Response.ok().build();
+    }
     if (searchRowWrites) {
       return deleteDocument(datasetId);
     }
@@ -309,25 +327,8 @@ public class ElasticSearchService implements ConsentLogger {
 
   /** Unlike a delete by query, a delete by id also finds a document not yet refreshed. */
   private Response deleteDocument(Integer datasetId) throws IOException {
-    // BULK_HEADER names "dataset" as the index, or as the type on an old cluster.
-    String path =
-        "_type".equals(getIndexKey())
-            ? "/%s/dataset/%d".formatted(esConfig.getDatasetIndexName(), datasetId)
-            : "/dataset/_doc/%d".formatted(datasetId);
-    Request deleteRequest = new Request(HttpMethod.DELETE, path);
-    deleteRequest.addParameter(RestClient.IGNORE_RESPONSE_CODES_PARAM, "404");
-    deleteRequest.addParameter("refresh", "true");
     Optional<Instant> intentClearedAt = databaseTime();
-    org.elasticsearch.client.Response esResponse;
-    try {
-      esResponse = esClient.performRequest(deleteRequest);
-    } catch (ResponseException e) {
-      esResponse = e.getResponse();
-    }
-    String body =
-        esResponse.getEntity() == null
-            ? ""
-            : EntityUtils.toString(esResponse.getEntity(), StandardCharsets.UTF_8);
+    String body = deleteById(String.valueOf(datasetId));
     Response response = Response.ok(body, MediaType.APPLICATION_JSON).build();
     if (documentGone(bulkBody(response))) {
       intentClearedAt.ifPresent(at -> clearIndexConfirmed(datasetId, at));
@@ -335,6 +336,71 @@ public class ElasticSearchService implements ConsentLogger {
     }
     logWarn("Elasticsearch did not confirm deleting dataset %d".formatted(datasetId));
     return Response.status(Status.INTERNAL_SERVER_ERROR).entity(body).build();
+  }
+
+  /**
+   * Deletes a document that a scan found and the published set does not hold. For a dataset id it
+   * also clears the confirmation, as a removal does.
+   *
+   * @return whether Elasticsearch deleted the document; not_found is no delete, since the scan just
+   *     saw it
+   */
+  boolean deleteExtraDocument(String documentId) throws IOException {
+    // A path of "." or ".." could resolve to the index itself and delete it whole.
+    if (documentId.isBlank() || documentId.equals(".") || documentId.equals("..")) {
+      logWarn("Refused to delete an Elasticsearch document with id \"%s\"".formatted(documentId));
+      return false;
+    }
+    Integer datasetId = PublicationCheck.datasetId(documentId);
+    if (datasetId != null) {
+      Response response = deleteDocument(datasetId);
+      return HttpStatusCodes.isSuccess(response.getStatus()) && documentDeleted(bulkBody(response));
+    }
+    return documentDeleted(
+        bulkBody(Response.ok(deleteById(documentId), MediaType.APPLICATION_JSON).build()));
+  }
+
+  /** Makes each write so far visible to a scan. */
+  void refreshIndex() throws IOException {
+    JsonObject body =
+        json(
+            performRequest(
+                new Request(HttpMethod.POST, "/" + esConfig.getDatasetIndexName() + "/_refresh")));
+    // A refresh answers 200 even when a shard failed to refresh.
+    if (body.get("_shards") instanceof JsonObject shards
+        && shards.get("failed") instanceof JsonPrimitive failed
+        && failed.isNumber()
+        && failed.getAsLong() > 0) {
+      throw new IOException("An Elasticsearch shard failed to refresh");
+    }
+  }
+
+  /** The body of Elasticsearch's answer to a refreshing delete by id; a 404 is an answer too. */
+  private String deleteById(String documentId) throws IOException {
+    String id = URLEncoder.encode(documentId, StandardCharsets.UTF_8).replace("+", "%20");
+    // BULK_HEADER names "dataset" as the index, or as the type on an old cluster.
+    String path =
+        "_type".equals(getIndexKey())
+            ? "/%s/dataset/%s".formatted(esConfig.getDatasetIndexName(), id)
+            : "/dataset/_doc/%s".formatted(id);
+    Request deleteRequest = new Request(HttpMethod.DELETE, path);
+    deleteRequest.addParameter(RestClient.IGNORE_RESPONSE_CODES_PARAM, "404");
+    deleteRequest.addParameter("refresh", "true");
+    org.elasticsearch.client.Response esResponse;
+    try {
+      esResponse = esClient.performRequest(deleteRequest);
+    } catch (ResponseException e) {
+      esResponse = e.getResponse();
+    }
+    return esResponse.getEntity() == null
+        ? ""
+        : EntityUtils.toString(esResponse.getEntity(), StandardCharsets.UTF_8);
+  }
+
+  private static boolean documentDeleted(JsonObject body) {
+    return body.get("result") instanceof JsonPrimitive result
+        && result.isString()
+        && result.getAsString().equals("deleted");
   }
 
   private static boolean documentGone(JsonObject body) {
@@ -397,6 +463,10 @@ public class ElasticSearchService implements ConsentLogger {
 
   /** Read-only: it changes neither Elasticsearch nor the database. */
   public PublicationCheck checkPublication() {
+    if (indexingDisabled) {
+      return PublicationCheck.of(
+          new PublicationCheck.DocumentScan(List.of(), INDEXING_DISABLED), List.of());
+    }
     PublicationCheck.DocumentScan scan = scanDocumentIds();
     return PublicationCheck.of(
         scan, scan.problem() == null ? datasetDAO.findIndexStates() : List.of());
@@ -499,7 +569,7 @@ public class ElasticSearchService implements ConsentLogger {
     }
   }
 
-  public boolean validateQuery(String query) throws IOException {
+  boolean validateQuery(String query) throws IOException {
     if (invalidResultWindow(query)) {
       return false;
     }
@@ -523,6 +593,7 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   public Response searchDatasets(String query) throws IOException {
+    requireSearches();
     if (!validateQuery(query)) {
       throw new IOException("Invalid Elasticsearch query");
     }
@@ -541,6 +612,7 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   public InputStream searchDatasetsStream(String query) throws IOException {
+    requireSearches();
     if (invalidResultWindow(query)) {
       throw new IOException("Invalid Elasticsearch query");
     }
@@ -553,6 +625,12 @@ public class ElasticSearchService implements ConsentLogger {
       throw new IOException("Invalid Elasticsearch query");
     }
     return response.getEntity().getContent();
+  }
+
+  private void requireSearches() {
+    if (searchesDisabled) {
+      throw new ServiceUnavailableException("Elasticsearch searches are disabled");
+    }
   }
 
   public Reindex indexStudy(Integer studyId) {
@@ -607,7 +685,19 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   /** Which datasets a reindex sent, and which of those Elasticsearch did not index. */
-  public record Reindex(Set<Integer> sent, Set<Integer> failed) {}
+  /**
+   * @param requestFailed whether the bulk request got no answer, so a retry of each dataset would
+   *     fail the same way
+   */
+  public record Reindex(Set<Integer> sent, Set<Integer> failed, boolean requestFailed) {
+    public Reindex(Set<Integer> sent, Set<Integer> failed) {
+      this(sent, failed, false);
+    }
+  }
+
+  public boolean isIndexingDisabled() {
+    return indexingDisabled;
+  }
 
   /** Reindexes, in one bulk request, only those of the datasets already in the index. */
   public Reindex reindexIndexedDatasets(Collection<Integer> datasetIds) {
@@ -615,7 +705,7 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   private Reindex reindex(Collection<Integer> datasetIds, Set<Integer> newDatasetIds) {
-    if (datasetIds.isEmpty()) {
+    if (datasetIds.isEmpty() || indexingDisabled) {
       return new Reindex(Set.of(), Set.of());
     }
     // Until the lookup says which are indexed, a failure counts against every dataset.
@@ -634,7 +724,10 @@ public class ElasticSearchService implements ConsentLogger {
       }
       attachStudies(datasets);
       return sendToIndex(datasets, sent);
-    } catch (IOException | RuntimeException e) {
+    } catch (IOException e) {
+      logWarn("Unable to reindex datasets %s".formatted(sent), e);
+      return new Reindex(sent, sent, true);
+    } catch (RuntimeException e) {
       logWarn("Unable to reindex datasets %s".formatted(sent), e);
       return new Reindex(sent, sent);
     }
@@ -644,8 +737,32 @@ public class ElasticSearchService implements ConsentLogger {
     try (Response response = indexDatasetList(datasets)) {
       return new Reindex(
           sent,
-          HttpStatusCodes.isSuccess(response.getStatus()) ? Set.of() : failed(response, sent));
+          HttpStatusCodes.isSuccess(response.getStatus())
+              ? unacknowledged(response, sent)
+              : failed(response, sent));
     }
+  }
+
+  private static Set<Integer> unacknowledged(Response response, Set<Integer> sent) {
+    Set<Integer> acknowledged = acknowledgedIds(bulkBody(response));
+    return sent.stream()
+        .filter(id -> !acknowledged.contains(id))
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /** The datasets a bulk response names with no error; a body with no items names none. */
+  static Set<Integer> acknowledgedIds(JsonObject body) {
+    Set<Integer> ids = new HashSet<>();
+    for (JsonObject item : bulkItems(body)) {
+      if (!item.has("error") && item.get("_id") instanceof JsonPrimitive id) {
+        try {
+          ids.add(Integer.valueOf(id.getAsString()));
+        } catch (NumberFormatException e) {
+          // Not a dataset id, so it acknowledges no dataset.
+        }
+      }
+    }
+    return ids;
   }
 
   /** The datasets the bulk response names as rejected, or all of them when it names none. */
@@ -654,6 +771,9 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   public Response indexDatasets(List<Integer> datasetIds) throws IOException {
+    if (indexingDisabled) {
+      return Response.ok(NOTHING_SENT, MediaType.APPLICATION_JSON).build();
+    }
     logInfo("Fetching %d datasets from database".formatted(datasetIds.size()));
     List<Dataset> datasets = datasetDAO.findDatasetsByIdList(datasetIds);
     logInfo("Fetched %d datasets from database".formatted(datasets.size()));
@@ -681,6 +801,9 @@ public class ElasticSearchService implements ConsentLogger {
   }
 
   public Response indexDatasetList(List<Dataset> datasets) throws IOException {
+    if (indexingDisabled) {
+      return Response.ok(NOTHING_SENT, MediaType.APPLICATION_JSON).build();
+    }
     if (searchRowWrites) {
       List<Dataset> found = datasets.stream().filter(Objects::nonNull).toList();
       datasets = found.stream().filter(ElasticSearchService::isIndexed).toList();
@@ -712,6 +835,9 @@ public class ElasticSearchService implements ConsentLogger {
    * @return StreamingOutput of ElasticSearch responses from indexing datasets
    */
   public StreamingOutput indexDatasetIds(List<Integer> datasetIds) {
+    if (indexingDisabled) {
+      throw new ConsentConflictException(INDEXING_DISABLED);
+    }
     return output -> {
       try (Response response = indexDatasets(datasetIds)) {
         output.write(response.getEntity().toString().getBytes());
