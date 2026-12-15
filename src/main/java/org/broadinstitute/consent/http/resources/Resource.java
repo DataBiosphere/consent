@@ -159,6 +159,8 @@ public abstract class Resource implements ConsentLogger {
                 .entity(new Error(e.getMessage(), Response.Status.BAD_REQUEST.getStatusCode()))
                 .build());
     // A search request that names a key the field registry denies (typed search contract).
+    // This entry is a fallback only. The search endpoint must map its exceptions itself and must
+    // not call createExceptionResponse, which logs the exception message (contract, section 9).
     DISPATCH.put(
         SearchFieldException.class,
         e ->
