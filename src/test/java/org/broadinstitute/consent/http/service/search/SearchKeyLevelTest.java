@@ -87,6 +87,12 @@ class SearchKeyLevelTest {
     }
   }
 
+  /** A range with one bound reads one field, so no bound is not the upper bound. */
+  @Test
+  void testRangePathNeedsABound() {
+    assertThrows(NullPointerException.class, () -> AssetFilterKey.TRIAL_DATES.path(null));
+  }
+
   @Test
   void testTwoFieldRangeKeysAreTheTwoOfTheDocument() {
     assertEquals(2, AssetFilterKey.TRIAL_DATES.paths().size());
@@ -106,7 +112,8 @@ class SearchKeyLevelTest {
                 Arrays.stream(DatasetSearchKey.values()),
                 Arrays.stream(StudySortKey.values()),
                 Arrays.stream(AssetFilterKey.values()),
-                AssetSortKey.of(SearchAssetType.MODELS).stream())
+                Arrays.stream(SearchAssetType.values())
+                    .flatMap(assetType -> AssetSortKey.of(assetType).stream()))
             .flatMap(stream -> stream);
 
     keys.forEach(

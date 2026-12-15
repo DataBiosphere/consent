@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.service.search;
 
 import static org.broadinstitute.consent.http.service.search.DatasetRowClass.DAC_MEMBER_ONLY;
+import static org.broadinstitute.consent.http.service.search.DatasetRowClass.DATASET_CREATOR_ONLY;
 import static org.broadinstitute.consent.http.service.search.DatasetRowClass.FULL;
 import static org.broadinstitute.consent.http.service.search.DatasetRowClass.SUBMITTED_DAR_ONLY;
 import static org.broadinstitute.consent.http.service.search.SearchAssetType.BIOSPECIMENS;
@@ -153,7 +154,8 @@ class AssetSearchFieldTest {
   void testOnlyAFullRowMatchesTheAssetFields() {
     assertTrue(FULL.searchFields().containsAll(AssetSearchField.all()));
     assertEquals(58, AssetSearchField.all().size());
-    for (DatasetRowClass limited : List.of(DAC_MEMBER_ONLY, SUBMITTED_DAR_ONLY)) {
+    for (DatasetRowClass limited :
+        List.of(DAC_MEMBER_ONLY, SUBMITTED_DAR_ONLY, DATASET_CREATOR_ONLY)) {
       for (SearchTextField field : limited.searchFields()) {
         assertFalse(field instanceof AssetSearchField, field.path());
         assertFalse(field.path().startsWith("study.assets"), field.path());

@@ -34,7 +34,9 @@ value gets a 400.
 
 - **Rows.** Each entry of the source list is one row (contract section 2). For `models`,
   `workspaces`, and `biospecimens`, an entry without an integer record id (DT-4208) is not a row,
-  as today (`withRowIds` in `definition.ts`). Every entry of the other types is a row.
+  as today (`withRowIds` in `definition.ts`). A record id is a whole number from 1 to 2147483647
+  (`StudyAssetIdentifiers`). Every entry of the other types that is an object is a row. A document
+  without a study id gives no row. The rows and the totals must count the same entries.
 - **`assetKey`.** `id:` and the record id, or `pos:` and the position of the entry in the source
   list, from 0 (contract section 5). The key sorts by its number, so `pos:2` comes before `pos:10`
   and the `pos:` rows keep the order of the list; the `id:` rows follow the record id, which can

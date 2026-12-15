@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
@@ -103,10 +105,39 @@ class StudyProjectionPolicyTest {
     assertEquals(Set.of("piName"), LIBRARY.personalFields());
     assertEquals(Set.of("piName", "dataCustodianEmail"), SUBMISSION.personalFields());
     assertEquals(Set.of("piName", "dataCustodianEmail"), HEADER.personalFields());
-    assertEquals(14, LIBRARY.fields().size());
-    assertEquals(15, SUBMISSION.fields().size());
-    assertTrue(SUBMISSION.fields().containsAll(LIBRARY.fields()));
-    assertEquals(10, HEADER.fields().size());
+    List<String> library =
+        List.of(
+            "studyId",
+            "studyName",
+            "studyDescription",
+            "piName",
+            "species",
+            "phenotype",
+            "dataTypes",
+            "dataUseCodes",
+            "accessTypes",
+            "datasetCount",
+            "totalParticipants",
+            "datasetIds",
+            "modelCount",
+            "workspaceCount");
+    List<String> submission = new ArrayList<>(library);
+    submission.add("dataCustodianEmail");
+    assertEquals(library, LIBRARY.fields());
+    assertEquals(submission, SUBMISSION.fields());
+    assertEquals(
+        List.of(
+            "studyId",
+            "studyName",
+            "studyDescription",
+            "dataTypes",
+            "piName",
+            "phenotype",
+            "species",
+            "dataCustodianEmail",
+            "datasetCount",
+            "totalParticipants"),
+        HEADER.fields());
     for (StudyProjection projection : StudyProjection.values()) {
       assertTrue(projection.fields().containsAll(projection.personalFields()));
     }

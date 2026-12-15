@@ -104,7 +104,9 @@ class CountsViewTest {
                 Arrays.stream(DatasetSearchKey.values()).map(SearchKey::key),
                 Arrays.stream(StudySortKey.values()).map(SearchKey::key),
                 Arrays.stream(AssetFilterKey.values()).map(SearchKey::key),
-                AssetSortKey.of(SearchAssetType.MODELS).stream().map(SearchKey::key))
+                Arrays.stream(SearchAssetType.values())
+                    .flatMap(assetType -> AssetSortKey.of(assetType).stream())
+                    .map(SearchKey::key))
             .flatMap(stream -> stream);
 
     keys.forEach(

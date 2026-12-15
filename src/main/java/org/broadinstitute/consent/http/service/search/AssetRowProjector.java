@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import java.math.BigInteger;
 import java.util.Optional;
 import java.util.Set;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGroup.AccessManagement;
@@ -31,8 +32,9 @@ public final class AssetRowProjector {
    * change.
    *
    * @param position The position of the entry in the list, from 0
-   * @return Empty if the list has no object at the position, and for a model, workspace, or
-   *     biospecimen entry without an integer record id (assets document, section 1)
+   * @return Empty if the list has no object at the position, for a model, workspace, or biospecimen
+   *     entry without a record id from 1 to 2147483647 (assets document, section 1), and for a
+   *     document without a study id, which each row must have
    */
   public static Optional<JsonObject> project(
       SearchAssetType assetType, JsonObject document, int position) {
@@ -49,13 +51,17 @@ public final class AssetRowProjector {
       // The record id is the first field of the three types.
       String idField = AssetRowField.of(assetType).getFirst().source();
       JsonElement id = DatasetRowProjector.integer(entry.get(idField));
-      if (id == null) {
+      if (id == null || !recordId(id.getAsBigInteger())) {
         return Optional.empty();
       }
       assetKey = "id:" + id.getAsBigInteger();
     }
+    JsonElement studyId = DatasetRowProjector.integer(DatasetRowProjector.read(study, "studyId"));
+    if (studyId == null) {
+      return Optional.empty();
+    }
     JsonObject row = new JsonObject();
-    add(row, "studyId", DatasetRowProjector.integer(DatasetRowProjector.read(study, "studyId")));
+    row.add("studyId", studyId);
     add(row, "studyName", DatasetRowProjector.text(DatasetRowProjector.read(study, "studyName")));
     row.addProperty("assetKey", assetKey);
     for (AssetRowField field : AssetRowField.of(assetType)) {
@@ -66,6 +72,11 @@ public final class AssetRowProjector {
       }
     }
     return Optional.of(row);
+  }
+
+  /** The record id rule of the writer ({@code StudyAssetIdentifiers}). */
+  private static boolean recordId(BigInteger id) {
+    return id.signum() > 0 && id.bitLength() < Integer.SIZE;
   }
 
   private static void add(JsonObject row, String name, JsonElement value) {

@@ -83,11 +83,11 @@ The server adds these rules to each `datasets` query. The caller cannot remove t
   (`APPROVED_CONTROLLED_SHOULD` in `datasetAsset.ts`).
 - **Has a study:** every Data Library, Submissions, and study page query sends `exists: study`
   today (`useLibraryData.ts`, `useStudyDetailsData.ts`, design section 4.2). The v1 callers do not.
-- **Rows with limited fields:** a row whose fields a grant limits is searched, filtered, faceted and
-  sorted only on the fields it returns, so `total`, the facet counts and the order reveal no field
-  that the row leaves out. For the fields it leaves out, the row counts as a row without a value: a
-  filter on them does not match it, it is in no bucket of their facets, and a sort on them puts it
-  last (contract section 5, "Nulls"). Rows that no grant limits keep the search fields of section 2
+- **Rows with limited fields:** a row whose fields a grant limits is not searched, filtered, faceted
+  or sorted on a field that the limit takes from it, so `total`, the facet counts and the order
+  reveal no such field. For the fields that the limit takes, the row counts as a row without a
+  value: a filter on them does not match it, it is in no bucket of their facets, and a sort on them
+  puts it last (contract section 5, "Nulls"). Rows that no grant limits keep the search fields of section 2
   and the keys of section 1.
   - A row that the user sees only through the submitted DAR grant returns the `dataUse` fields. Its
     search matches only those fields, and of the keys of section 1 only the `dataUse`,
@@ -98,7 +98,13 @@ The server adds these rules to each `datasets` query. The caller cannot remove t
     (section 5). Of these, the search reads `study.piName` and `study.dataCustodianEmail`
     (section 2), so a search for a PI name or a custodian email does not match the row. No filter,
     facet or sort key reads them. The search also does not match the row on the search fields of
-    the asset types (`DatasetRowClass.searchFields`). An asset filter still reads the row.
+    the asset types (`DatasetRowClass.searchFields`). An asset filter still reads the row. The
+    limit takes only the six personal fields: each key of section 1 and each other search field
+    of section 2 still reads the row, also for a field that `dacTable` does not return.
+  - A row of a study that is not public and that the user sees only through the dataset creator
+    grant returns each field of the projection. The assets of the study stay hidden from that user
+    (contract section 3), so no asset filter reads the row and the search does not match it on the
+    search fields of the asset types.
 
 ## 4. Projections
 
