@@ -76,13 +76,13 @@ public final class AssetViewPolicy {
    */
   static String libraryScopeName(String view, Scope scope) {
     return switch (scope) {
-      case FullLibrary ignored -> "library";
-      case Library ignored -> "library";
-      case OwnedByCaller ignored -> "ownedByMe";
-      case Study ignored -> throw SearchFieldException.scopeNotAccepted(view, "studyId");
-      case Dacs ignored -> throw SearchFieldException.scopeNotAccepted(view, "dacIds");
-      case Datasets ignored -> throw SearchFieldException.scopeNotAccepted(view, "datasetIds");
-      case DacLibrary ignored ->
+      case FullLibrary _ -> "library";
+      case Library _ -> "library";
+      case OwnedByCaller _ -> "ownedByMe";
+      case Study _ -> throw SearchFieldException.scopeNotAccepted(view, "studyId");
+      case Dacs _ -> throw SearchFieldException.scopeNotAccepted(view, "dacIds");
+      case Datasets _ -> throw SearchFieldException.scopeNotAccepted(view, "datasetIds");
+      case DacLibrary _ ->
           throw new IllegalArgumentException("No search request sends the DAC library scope");
     };
   }

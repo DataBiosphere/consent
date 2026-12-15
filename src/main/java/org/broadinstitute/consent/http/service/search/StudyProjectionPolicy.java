@@ -36,13 +36,13 @@ public final class StudyProjectionPolicy {
    */
   public static void requireScope(Scope scope) {
     switch (scope) {
-      case FullLibrary ignored -> {}
-      case Library ignored -> {}
-      case OwnedByCaller ignored -> {}
-      case Study ignored -> {}
-      case Dacs ignored -> throw SearchFieldException.scopeNotAccepted("studies", "dacIds");
-      case Datasets ignored -> throw SearchFieldException.scopeNotAccepted("studies", "datasetIds");
-      case DacLibrary ignored ->
+      case FullLibrary _ -> {}
+      case Library _ -> {}
+      case OwnedByCaller _ -> {}
+      case Study _ -> {}
+      case Dacs _ -> throw SearchFieldException.scopeNotAccepted("studies", "dacIds");
+      case Datasets _ -> throw SearchFieldException.scopeNotAccepted("studies", "datasetIds");
+      case DacLibrary _ ->
           throw new IllegalArgumentException("No search request sends the DAC library scope");
     }
   }

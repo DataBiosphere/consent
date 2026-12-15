@@ -162,6 +162,6 @@ class DatasetProjectionPolicyTest {
             Arrays.stream(DatasetProjection.values())
                 .map(DatasetProjection::projectionName)
                 .toList()));
-    assertEquals(EnumSet.allOf(DatasetProjection.class).size(), 6);
+    assertEquals(6, EnumSet.allOf(DatasetProjection.class).size());
   }
 }

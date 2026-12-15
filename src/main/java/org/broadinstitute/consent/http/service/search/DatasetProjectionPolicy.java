@@ -59,10 +59,10 @@ public final class DatasetProjectionPolicy {
 
   private static Permitted permitted(SearchCaller caller, Scope scope) {
     return switch (scope) {
-      case FullLibrary ignored -> new Permitted("library", List.of(LIBRARY));
-      case Library ignored -> new Permitted("library", List.of(LIBRARY));
-      case OwnedByCaller ignored -> new Permitted("ownedByMe", List.of(SUBMISSION, LIBRARY));
-      case Study ignored -> new Permitted("studyId", List.of(LIBRARY, SELECTION));
+      case FullLibrary _ -> new Permitted("library", List.of(LIBRARY));
+      case Library _ -> new Permitted("library", List.of(LIBRARY));
+      case OwnedByCaller _ -> new Permitted("ownedByMe", List.of(SUBMISSION, LIBRARY));
+      case Study _ -> new Permitted("studyId", List.of(LIBRARY, SELECTION));
       // The dataset page reads one dataset. A list of two or more ids cannot read its fields.
       case Datasets datasets ->
           new Permitted(
@@ -76,7 +76,7 @@ public final class DatasetProjectionPolicy {
                       || !Collections.disjoint(caller.chairDacIds(), dacs.dacIds())
                   ? List.of(DAC_TABLE, DATA_USE)
                   : List.of(DATA_USE));
-      case DacLibrary ignored ->
+      case DacLibrary _ ->
           throw new IllegalArgumentException("No search request sends the DAC library scope");
     };
   }

@@ -101,7 +101,7 @@ public final class SearchFieldRegistry {
    */
   static SearchKeyLevel level(SearchKey key, SearchAssetType resultType) {
     return switch (key) {
-      case DatasetSearchKey ignored -> SearchKeyLevel.DATASET;
+      case DatasetSearchKey _ -> SearchKeyLevel.DATASET;
       case StudySortKey sort -> sort.aggregate() ? SearchKeyLevel.AGGREGATE : SearchKeyLevel.STUDY;
       case AssetFilterKey filter ->
           filter.rowFilterOf(resultType) ? SearchKeyLevel.ASSET_ROW : SearchKeyLevel.STUDY_ASSET;
