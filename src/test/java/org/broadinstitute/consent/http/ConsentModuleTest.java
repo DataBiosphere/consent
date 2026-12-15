@@ -70,6 +70,7 @@ import org.broadinstitute.consent.http.service.DatasetRegistrationService;
 import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.ElasticSearchCapabilityService;
 import org.broadinstitute.consent.http.service.ElasticSearchDashboardSearchService;
+import org.broadinstitute.consent.http.service.ElasticSearchRestoreService;
 import org.broadinstitute.consent.http.service.ElasticSearchService;
 import org.broadinstitute.consent.http.service.ElectionService;
 import org.broadinstitute.consent.http.service.EmailService;
@@ -347,6 +348,9 @@ class ConsentModuleTest extends AbstractTestHelper {
         injector.getInstance(InstitutionUtil.class), injector.getInstance(InstitutionUtil.class));
     assertSame(
         injector.getInstance(TicketFactory.class), injector.getInstance(TicketFactory.class));
+    assertSame(
+        injector.getInstance(ElasticSearchRestoreService.class),
+        injector.getInstance(ElasticSearchRestoreService.class));
   }
 
   @Test
