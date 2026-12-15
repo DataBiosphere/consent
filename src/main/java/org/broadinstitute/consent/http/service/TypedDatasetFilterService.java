@@ -3,16 +3,25 @@ package org.broadinstitute.consent.http.service;
 import com.google.inject.Inject;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.broadinstitute.consent.http.db.TypedDatasetFilterDAO;
 import org.broadinstitute.consent.http.db.TypedDatasetFilterQuery;
 import org.broadinstitute.consent.http.service.search.DatasetFilters;
+import org.broadinstitute.consent.http.service.search.DatasetProjection;
+import org.broadinstitute.consent.http.service.search.DatasetRowClass;
+import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
+import org.broadinstitute.consent.http.service.search.SearchOperation;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Jdbi;
 
 /**
  * Narrows the visible datasets of a request by its filters on the dataset keys. A page and its
  * total come from the same filters over the same datasets.
+ *
+ * <p>A row whose fields a grant limits matches no filter on a key that its class does not read
+ * (docs/plans/typed-search-datasets-registry.md, section 3, "Rows with limited fields"), and a row
+ * the projection cannot read is left out, as for a dataset that does not exist.
  */
 public class TypedDatasetFilterService {
 
@@ -27,20 +36,45 @@ public class TypedDatasetFilterService {
    * One page of the matching datasets, in id order.
    *
    * @param datasetIds The visible datasets, from {@link VisibleDatasetService}
+   * @param rowClasses The class of each visible row that a grant limits. A row that is not in the
+   *     map is a full row.
+   * @param projection The projection of the request, which decides whether a limited row is read
    */
   public List<Integer> findMatchingDatasetIds(
-      Collection<Integer> datasetIds, DatasetFilters filters, long offset, int limit) {
-    return typedDatasetFilterDAO.findMatchingDatasetIds(query(datasetIds, filters), offset, limit);
+      Collection<Integer> datasetIds,
+      Map<Integer, DatasetRowClass> rowClasses,
+      DatasetProjection projection,
+      DatasetFilters filters,
+      long offset,
+      int limit) {
+    if (offset < 0 || limit < 0) {
+      throw new IllegalArgumentException("A page needs an offset and a limit of 0 or more");
+    }
+    return typedDatasetFilterDAO.findMatchingDatasetIds(
+        query(datasetIds, rowClasses, projection, filters), offset, limit);
   }
 
-  public long countMatchingDatasets(Collection<Integer> datasetIds, DatasetFilters filters) {
-    return typedDatasetFilterDAO.countMatchingDatasets(query(datasetIds, filters));
+  public long countMatchingDatasets(
+      Collection<Integer> datasetIds,
+      Map<Integer, DatasetRowClass> rowClasses,
+      DatasetProjection projection,
+      DatasetFilters filters) {
+    return typedDatasetFilterDAO.countMatchingDatasets(
+        query(datasetIds, rowClasses, projection, filters));
   }
 
   public static TypedDatasetFilterQuery query(
-      Collection<Integer> datasetIds, DatasetFilters filters) {
+      Collection<Integer> datasetIds,
+      Map<Integer, DatasetRowClass> rowClasses,
+      DatasetProjection projection,
+      DatasetFilters filters) {
+    Set<DatasetSearchKey> keys = filters.keys();
+    // Filters combine with AND, so a row that one of them cannot read matches none.
     return new TypedDatasetFilterQuery(
-        List.copyOf(datasetIds),
+        datasetIds.stream()
+            .filter(
+                id -> reads(rowClasses.getOrDefault(id, DatasetRowClass.FULL), projection, keys))
+            .toList(),
         filters.accessManagement() != null,
         listOf(filters.accessManagement()),
         json(filters.dataUse()),
@@ -53,6 +87,12 @@ public class TypedDatasetFilterService {
         listOf(filters.soApprovalModel()),
         filters.instantApproval() != null,
         listOf(filters.instantApproval()));
+  }
+
+  private static boolean reads(
+      DatasetRowClass rowClass, DatasetProjection projection, Set<DatasetSearchKey> keys) {
+    return !rowClass.returnedFields(projection).isEmpty()
+        && keys.stream().allMatch(key -> rowClass.reads(key, SearchOperation.FILTER));
   }
 
   private static <T> List<T> listOf(Set<T> values) {
