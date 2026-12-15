@@ -1,0 +1,192 @@
+type: object
+description: >
+  A typed search request (docs/plans/typed-search-contract.md, section 2). A field that is not
+  listed, or that the view does not accept, gets a 400.
+required:
+  - view
+  - scope
+additionalProperties: false
+oneOf:
+  - description: The `datasets` and `studies` views take no asset type.
+    properties:
+      view:
+        enum: [datasets, studies]
+    not:
+      required: [assetType]
+  - description: The `assets` view needs an asset type.
+    properties:
+      view:
+        enum: [assets]
+    required: [assetType]
+  - description: The `counts` view takes no asset type, facets, sort, page or projection.
+    properties:
+      view:
+        enum: [counts]
+    not:
+      anyOf:
+        - required: [assetType]
+        - required: [facets]
+        - required: [sort]
+        - required: [page]
+        - required: [projection]
+properties:
+  view:
+    type: string
+    enum: [datasets, studies, assets, counts]
+  assetType:
+    type: string
+    description: Required with the `assets` view, and refused with each other view.
+    enum:
+      - models
+      - workspaces
+      - biospecimens
+      - clinical_trials
+      - publications
+      - presentations
+      - intellectual_properties
+      - funding_resources
+  scope:
+    description: Exactly one scope, from those the view accepts (contract section 3).
+    oneOf:
+      - type: object
+        description: A branded library key, or null for the full library.
+        required: [library]
+        additionalProperties: false
+        properties:
+          library:
+            type: [string, "null"]
+      - type: object
+        required: [ownedByMe]
+        additionalProperties: false
+        properties:
+          ownedByMe:
+            type: boolean
+            enum: [true]
+      - type: object
+        required: [dacIds]
+        additionalProperties: false
+        properties:
+          dacIds:
+            type: array
+            minItems: 1
+            maxItems: 10000
+            items:
+              type: integer
+              minimum: 1
+      - type: object
+        required: [studyId]
+        additionalProperties: false
+        properties:
+          studyId:
+            type: integer
+            minimum: 1
+      - type: object
+        required: [datasetIds]
+        additionalProperties: false
+        properties:
+          datasetIds:
+            type: array
+            minItems: 1
+            maxItems: 10000
+            items:
+              type: integer
+              minimum: 1
+      - type: object
+        required: [datasetIdentifiers]
+        additionalProperties: false
+        properties:
+          datasetIdentifiers:
+            type: array
+            minItems: 1
+            maxItems: 10000
+            items:
+              type: string
+              minLength: 1
+              maxLength: 1000
+  search:
+    type: string
+    maxLength: 1000
+  filters:
+    type: array
+    maxItems: 1024
+    description: >
+      Each has a `key`, and `values` (1 or more) or a range (`gte`, `lte`, or both). 1024 values
+      in all. The value types depend on the key.
+    items:
+      oneOf:
+        - type: object
+          required: [key, values]
+          additionalProperties: false
+          properties:
+            key:
+              type: string
+            values:
+              type: array
+              minItems: 1
+              items:
+                oneOf:
+                  - type: string
+                    maxLength: 1000
+                  - type: boolean
+        - type: object
+          required: [key]
+          minProperties: 2
+          additionalProperties: false
+          properties:
+            key:
+              type: string
+            gte:
+              oneOf:
+                - type: number
+                - type: string
+                  format: date
+            lte:
+              oneOf:
+                - type: number
+                - type: string
+                  format: date
+  facets:
+    type: array
+    description: Not with `counts`. Each key once; `size` is 1 to 10000, 10 by default.
+    items:
+      type: object
+      required: [key]
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+        size:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 10
+  sort:
+    type: object
+    description: Not with `counts`.
+    required: [key]
+    additionalProperties: false
+    properties:
+      key:
+        type: string
+      order:
+        type: string
+        enum: [asc, desc]
+        default: asc
+  page:
+    type: object
+    description: Not with `counts`.
+    additionalProperties: false
+    properties:
+      offset:
+        type: integer
+        format: int64
+        minimum: 0
+        default: 0
+      limit:
+        type: integer
+        minimum: 0
+        maximum: 10000
+        default: 25
+  projection:
+    type: string
+    description: Not with `counts`. Each scope has a default.

@@ -102,6 +102,7 @@ import org.broadinstitute.consent.http.resources.SupportResource;
 import org.broadinstitute.consent.http.resources.SwaggerResource;
 import org.broadinstitute.consent.http.resources.TDRResource;
 import org.broadinstitute.consent.http.resources.TosResource;
+import org.broadinstitute.consent.http.resources.TypedSearchResource;
 import org.broadinstitute.consent.http.resources.UserResource;
 import org.broadinstitute.consent.http.resources.VersionResource;
 import org.broadinstitute.consent.http.resources.VoteResource;
@@ -206,6 +207,7 @@ public class ConsentApplication extends Application<ConsentConfiguration> {
     env.jersey().register(injector.getInstance(FeatureFlagResource.class));
     env.jersey().register(injector.getInstance(PublicFeatureFlagResource.class));
     registerPublicShowcaseLookup(config, env.jersey(), injector);
+    registerTypedSearch(config, env.jersey(), injector);
     env.jersey().register(injector.getInstance(InstitutionResource.class));
     env.jersey().register(injector.getInstance(LibraryCardResource.class));
     env.jersey().register(injector.getInstance(LivenessResource.class));
@@ -294,6 +296,14 @@ public class ConsentApplication extends Application<ConsentConfiguration> {
       ConsentConfiguration config, JerseyEnvironment jersey, Injector injector) {
     if (config.getShowcaseConfiguration().isPublicLookupEnabled()) {
       jersey.register(injector.getInstance(PublicShowcaseCatalogResource.class));
+    }
+  }
+
+  /** The typed search endpoint is off until the config turns it on. */
+  static void registerTypedSearch(
+      ConsentConfiguration config, JerseyEnvironment jersey, Injector injector) {
+    if (config.getTypedSearchConfiguration().isEnabled()) {
+      jersey.register(injector.getInstance(TypedSearchResource.class));
     }
   }
 

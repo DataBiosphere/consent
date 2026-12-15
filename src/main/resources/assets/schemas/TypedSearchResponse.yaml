@@ -1,0 +1,82 @@
+description: >
+  A typed search response (docs/plans/typed-search-contract.md, section 7): a page of rows for the
+  datasets, studies and assets views, or the tab totals for the counts view.
+oneOf:
+  - type: object
+    description: A page of rows. The fields of a row depend on the view and the projection.
+    required: [view, total, page, results]
+    additionalProperties: false
+    properties:
+      view:
+        type: string
+        enum: [datasets, studies, assets]
+      total:
+        type: integer
+        format: int64
+        minimum: 0
+      page:
+        type: object
+        required: [offset, limit]
+        additionalProperties: false
+        properties:
+          offset:
+            type: integer
+            format: int64
+            minimum: 0
+          limit:
+            type: integer
+            minimum: 0
+      results:
+        type: array
+        items:
+          type: object
+      facets:
+        type: object
+        description: One entry for each facet key of the request.
+        additionalProperties:
+          type: array
+          items:
+            type: object
+            required: [value, count]
+            additionalProperties: false
+            properties:
+              value:
+                type: string
+              count:
+                type: integer
+                format: int64
+                minimum: 0
+  - type: object
+    description: The total of each tab, always all ten.
+    required: [view, totals]
+    additionalProperties: false
+    properties:
+      view:
+        type: string
+        enum: [counts]
+      totals:
+        type: object
+        description: The tab keys of duos-ui; each total equals the total of its tab's view.
+        required:
+          - studies
+          - datasets
+          - models
+          - workspaces
+          - clinical_trials
+          - biospecimens
+          - publications
+          - presentations
+          - intellectual_properties
+          - funding_resources
+        additionalProperties: false
+        properties:
+          studies: {type: integer, format: int64, minimum: 0}
+          datasets: {type: integer, format: int64, minimum: 0}
+          models: {type: integer, format: int64, minimum: 0}
+          workspaces: {type: integer, format: int64, minimum: 0}
+          clinical_trials: {type: integer, format: int64, minimum: 0}
+          biospecimens: {type: integer, format: int64, minimum: 0}
+          publications: {type: integer, format: int64, minimum: 0}
+          presentations: {type: integer, format: int64, minimum: 0}
+          intellectual_properties: {type: integer, format: int64, minimum: 0}
+          funding_resources: {type: integer, format: int64, minimum: 0}

@@ -1,0 +1,79 @@
+post:
+  summary: Search datasets, studies, assets or tab counts
+  operationId: apiSearchPost
+  description: |
+    The typed search of `docs/plans/typed-search-contract.md`. Registered only when
+    `typedSearch.enabled` is true; otherwise the route answers 404.
+
+    The server checks the request before it reads any data: the view and the scope (400), the
+    roles that can use the scope (403), then the rest of the request (400). No view has a reader
+    yet, so a valid request gets 501. A message names the field or the limit, never the search
+    text or a filter value.
+  tags:
+    - Dataset
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../schemas/TypedSearchRequest.yaml'
+        example:
+          view: datasets
+          scope:
+            library: null
+          filters:
+            - key: dataType
+              values: [WGS]
+          page:
+            offset: 0
+            limit: 25
+  responses:
+    200:
+      description: A page of rows, or the tab totals of the counts view
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/TypedSearchResponse.yaml'
+    400:
+      description: The request breaks the contract
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+          example:
+            message: 'Unknown filter key: dataTyp'
+            code: 400
+    401:
+      description: Unauthorized
+    403:
+      description: The roles of the user cannot use the scope
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+          example:
+            message: 'Not permitted: ownedByMe'
+            code: 403
+    413:
+      description: The request body is larger than 1048576 bytes
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+    429:
+      description: Too many requests; retry after `Retry-After` seconds
+    500:
+      description: Internal Server Error, with the fixed message `Search failed`
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+    501:
+      description: The view has no reader yet
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+          example:
+            message: 'View not available: datasets'
+            code: 501
