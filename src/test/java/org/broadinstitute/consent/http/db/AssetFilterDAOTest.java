@@ -15,10 +15,16 @@ import static org.broadinstitute.consent.http.service.search.AssetFilterKey.PUBL
 import static org.broadinstitute.consent.http.service.search.AssetFilterKey.PUBLICATION_JOURNAL;
 import static org.broadinstitute.consent.http.service.search.AssetFilterKey.TRIAL_DATES;
 import static org.broadinstitute.consent.http.service.search.AssetFilterKey.TRIAL_STATUS;
+import static org.broadinstitute.consent.http.service.search.SearchAssetType.CLINICAL_TRIALS;
+import static org.broadinstitute.consent.http.service.search.SearchAssetType.MODELS;
+import static org.broadinstitute.consent.http.service.search.SearchAssetType.PUBLICATIONS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
+import java.util.UUID;
+import org.broadinstitute.consent.http.db.AssetFilterDAO.AssetRowMatch;
 import org.broadinstitute.consent.http.service.search.AssetFilter;
+import org.broadinstitute.consent.http.service.search.SearchAssetType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,7 +41,8 @@ class AssetFilterDAOTest extends DAOTestHelper {
 
   /** A published dataset whose document has the study, with the asset lists given as JSON. */
   private Integer dataset(int studyId, String assets) {
-    Integer datasetId = datasetDAO.insertDataset("dataset " + studyId, userId, null, null, null);
+    Integer datasetId =
+        datasetDAO.insertDataset("dataset " + UUID.randomUUID(), userId, null, null, null);
     jdbi.useHandle(
         h ->
             h.createUpdate(
@@ -247,5 +254,118 @@ class AssetFilterDAOTest extends DAOTestHelper {
     dataset(3, "{}");
 
     assertEquals(List.of(first, second), matching(List.of(second, first)));
+  }
+
+  private List<String> rows(
+      List<Integer> datasetIds, SearchAssetType assetType, AssetFilter... filters) {
+    return dao.findAssetRows(datasetIds, assetType, List.of(filters)).stream()
+        .map(row -> row.studyId() + "/" + row.assetKey())
+        .toList();
+  }
+
+  @Test
+  void rowFiltersOfTheTabMustMatchTheSameAsset() {
+    Integer study7 = dataset(7, Q12_MODELS);
+    List<Integer> ids = List.of(study7);
+
+    assertEquals(
+        List.of(), rows(ids, MODELS, values(MODEL_LICENSE, "mit"), values(MODEL_FORMAT, "onnx")));
+    assertEquals(
+        List.of("7/id:46"),
+        rows(ids, MODELS, values(MODEL_LICENSE, "apache"), values(MODEL_FORMAT, "onnx")));
+  }
+
+  @Test
+  void aRangeOnTwoFieldsMustMatchOneTrialAsARowFilter() {
+    Integer study9 =
+        dataset(
+            9,
+            """
+            {"clinicalTrials": [
+              {"startDate": "2020-03-01", "endDate": "2030-06-30"},
+              {"startDate": "2010-01-01", "endDate": "2015-12-31"},
+              {"startDate": "2019-01-01", "endDate": "2025-12-31", "status": "Completed"}
+            ]}
+            """);
+    List<Integer> ids = List.of(study9);
+
+    assertEquals(
+        List.of("9/pos:2"),
+        rows(ids, CLINICAL_TRIALS, range(TRIAL_DATES, "2019-01-01", "2025-12-31")));
+    assertEquals(
+        List.of("9/pos:0", "9/pos:2"),
+        rows(ids, CLINICAL_TRIALS, range(TRIAL_DATES, "2019-01-01", null)));
+  }
+
+  @Test
+  void aFilterOfAnotherTypeNarrowsTheStudiesAndNotTheRows() {
+    Integer nature =
+        dataset(
+            1,
+            """
+            {"publications": [{"journal": "Nature Genetics"}],
+             "models": [{"modelId": 10, "format": "ONNX"}, {"modelId": 9}]}
+            """);
+    Integer cell =
+        dataset(
+            2,
+            """
+            {"publications": [{"journal": "Cell"}], "models": [{"modelId": 11}]}
+            """);
+    List<Integer> ids = List.of(nature, cell);
+
+    assertEquals(
+        List.of("1/id:9", "1/id:10"),
+        rows(ids, MODELS, values(PUBLICATION_JOURNAL, "Nature Genetics")));
+    assertEquals(
+        List.of("1/id:10"),
+        rows(
+            ids,
+            MODELS,
+            values(PUBLICATION_JOURNAL, "Nature Genetics", "Cell"),
+            values(MODEL_FORMAT, "onnx")));
+  }
+
+  @Test
+  void twoBoundsOfAnotherTypeCanMatchTwoDifferentAssets() {
+    Integer study9 =
+        dataset(
+            9,
+            """
+            {"clinicalTrials": [
+              {"startDate": "2020-03-01", "endDate": "2030-06-30"},
+              {"startDate": "2010-01-01", "endDate": "2015-12-31"}
+            ],
+             "publications": [{"title": "x"}]}
+            """);
+
+    assertEquals(
+        List.of("9/pos:0"),
+        rows(List.of(study9), PUBLICATIONS, range(TRIAL_DATES, "2019-01-01", "2025-12-31")));
+  }
+
+  @Test
+  void onlyEntriesThatAreRowsAreRowsAndAStudyGivesItsRowsOnce() {
+    Integer first =
+        dataset(
+            3,
+            """
+            {"models": [{"modelId": 2}, {"format": "ONNX"}, "text", {"modelId": 1}],
+             "publications": ["text", {"journal": "Cell"}]}
+            """);
+    Integer second = dataset(3, "{\"models\": [{\"modelId\": 2}, {\"modelId\": 1}]}");
+    Integer noStudyId = datasetDAO.insertDataset("no study id", userId, null, null, null);
+    executeSql(
+        """
+        INSERT INTO dataset_search_document (dataset_id, document)
+        VALUES (%d, '{"study": {"assets": {"models": [{"modelId": 5}]}}}')
+        """
+            .formatted(noStudyId));
+    List<Integer> ids = List.of(first, second, noStudyId);
+
+    assertEquals(List.of("3/id:1", "3/id:2"), rows(ids, MODELS));
+    assertEquals(List.of("3/pos:1"), rows(ids, PUBLICATIONS));
+    AssetRowMatch row = dao.findAssetRows(ids, PUBLICATIONS, List.of()).getFirst();
+    assertEquals(new AssetRowMatch(3, first, 1, "pos:1"), row);
   }
 }
