@@ -105,7 +105,7 @@ public record PublicationCheck(
   }
 
   /** The dataset id that the bulk writer would give this document id, or null. */
-  private static Integer datasetId(String id) {
+  public static Integer datasetId(String id) {
     if (!DATASET_ID.matcher(id).matches()) {
       return null;
     }

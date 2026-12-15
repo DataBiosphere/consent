@@ -282,16 +282,22 @@ public class DatasetServiceDAO implements ConsentLogger {
 
   /**
    * With the search row writes on, publishes the dataset and builds its search row again, in one
-   * transaction. It does nothing while the writes are off, or for a dataset that does not exist.
+   * transaction. It does nothing while the writes are off.
+   *
+   * @throws NotFoundException for a dataset that does not exist, with the writes on
    */
   public void publishInLibrary(Integer datasetId, Integer userId) {
     if (searchRowWrites) {
-      jdbi.useTransaction(
-          handle -> {
-            List<Integer> datasetIds = List.of(datasetId);
-            DatasetPublication.lockForWrite(handle, datasetIds);
-            DatasetPublication.publish(handle, userId, datasetIds);
-          });
+      List<Integer> published =
+          jdbi.inTransaction(
+              handle -> {
+                List<Integer> datasetIds = List.of(datasetId);
+                DatasetPublication.lockForWrite(handle, datasetIds);
+                return DatasetPublication.publish(handle, userId, datasetIds);
+              });
+      if (published.isEmpty()) {
+        throw new NotFoundException("Dataset not found: " + datasetId);
+      }
     }
   }
 

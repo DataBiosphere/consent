@@ -1,7 +1,7 @@
 post:
   summary: Publish a dataset in the library
   operationId: apiDatasetIndexDatasetIdPost
-  description: Publishes the dataset and indexes it. With search row writes on, it also builds the dataset's search row, and writes an INDEXED audit row only when the dataset was not published.
+  description: Publishes the dataset and indexes it. With search row writes on, it also builds the dataset's search row, and writes an INDEXED audit row only when the dataset was not published. With `elasticSearch.indexingDisabled`, only the library changes and nothing is sent to Elasticsearch.
   parameters:
     - name: datasetId
       in: path
@@ -14,7 +14,7 @@ post:
     - Dataset
   responses:
     200:
-      description: The dataset has been indexed
+      description: The dataset is published, and indexed when indexing is enabled
     400:
       description: Elasticsearch did not answer, for example a timeout or a refused connection. With search row writes on, the dataset is already published, and a retry sends it again.
     401:
@@ -36,7 +36,7 @@ post:
 delete:
   summary: Remove a dataset from the library
   operationId: apiDatasetIndexDatasetIdDelete
-  description: Removes the dataset from the library and deletes its index document. With search row writes on, it also deletes the dataset's search row, and writes a DEINDEXED audit row only when the dataset was published.
+  description: Removes the dataset from the library and deletes its index document. With search row writes on, it also deletes the dataset's search row, and writes a DEINDEXED audit row only when the dataset was published. With `elasticSearch.indexingDisabled`, only the library changes and the index confirmation is cleared; Elasticsearch is not called.
   parameters:
     - name: datasetId
       in: path
@@ -49,7 +49,7 @@ delete:
     - Dataset
   responses:
     200:
-      description: The dataset is removed from the library and Elasticsearch answered the delete. With search row writes on, Elasticsearch confirmed the document is gone; with them off, a document it has not yet refreshed can remain until a later removal.
+      description: The dataset is removed from the library and, when indexing is enabled, Elasticsearch answered the delete. With search row writes on, Elasticsearch confirmed the document is gone; with them off, a document it has not yet refreshed can remain until a later removal.
     400:
       description: Elasticsearch did not answer, for example a timeout or a refused connection. With search row writes on, the dataset is already removed, and a retry deletes the document again.
     401:
