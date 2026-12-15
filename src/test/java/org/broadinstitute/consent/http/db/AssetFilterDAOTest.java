@@ -1,0 +1,251 @@
+package org.broadinstitute.consent.http.db;
+
+import static org.broadinstitute.consent.http.service.search.AssetFilter.range;
+import static org.broadinstitute.consent.http.service.search.AssetFilter.values;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.BIOSPECIMEN_COLLECTION_DATE;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.BIOSPECIMEN_INTERVAL;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.BIOSPECIMEN_INTERVAL_UNIT;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.MODEL_ACCESS;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.MODEL_CLOUD;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.MODEL_DATA_USE;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.MODEL_DATA_USE_MODIFIERS;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.MODEL_FORMAT;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.MODEL_LICENSE;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.PUBLICATION_DATE;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.PUBLICATION_JOURNAL;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.TRIAL_DATES;
+import static org.broadinstitute.consent.http.service.search.AssetFilterKey.TRIAL_STATUS;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+import org.broadinstitute.consent.http.service.search.AssetFilter;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class AssetFilterDAOTest extends DAOTestHelper {
+
+  private AssetFilterDAO dao;
+  private Integer userId;
+
+  @BeforeEach
+  void setUpDao() {
+    dao = jdbi.onDemand(AssetFilterDAO.class);
+    userId = createUser().getUserId();
+  }
+
+  /** A published dataset whose document has the study, with the asset lists given as JSON. */
+  private Integer dataset(int studyId, String assets) {
+    Integer datasetId = datasetDAO.insertDataset("dataset " + studyId, userId, null, null, null);
+    jdbi.useHandle(
+        h ->
+            h.createUpdate(
+                    """
+                    INSERT INTO dataset_search_document (dataset_id, document)
+                    VALUES (:id, jsonb_build_object('study', jsonb_build_object(
+                        'studyId', :studyId, 'studyName', 'study', 'assets', CAST(:assets AS jsonb))))
+                    """)
+                .bind("id", datasetId)
+                .bind("studyId", studyId)
+                .bind("assets", assets)
+                .execute());
+    return datasetId;
+  }
+
+  private List<Integer> matching(List<Integer> datasetIds, AssetFilter... filters) {
+    return dao.findDatasetIdsWithMatchingAssets(datasetIds, List.of(filters));
+  }
+
+  private static final String Q12_MODELS =
+      """
+      {"models": [
+        {"modelId": 45, "license": "MIT", "format": "PyTorch"},
+        {"modelId": 46, "license": "Apache-2.0", "format": "ONNX"}
+      ]}
+      """;
+
+  @Test
+  void twoFiltersOfOneTypeCanMatchTwoDifferentAssets() {
+    Integer study7 = dataset(7, Q12_MODELS);
+    Integer other = dataset(8, "{\"models\": [{\"modelId\": 47, \"license\": \"MIT\"}]}");
+
+    assertEquals(
+        List.of(study7),
+        matching(
+            List.of(study7, other), values(MODEL_LICENSE, "mit"), values(MODEL_FORMAT, "onnx")));
+  }
+
+  @Test
+  void twoBoundsOnTwoFieldsCanMatchTwoDifferentAssets() {
+    Integer study9 =
+        dataset(
+            9,
+            """
+            {"clinicalTrials": [
+              {"startDate": "2020-03-01", "endDate": "2030-06-30"},
+              {"startDate": "2010-01-01", "endDate": "2015-12-31"}
+            ]}
+            """);
+    Integer late =
+        dataset(
+            10,
+            "{\"clinicalTrials\": [{\"startDate\": \"2020-03-01\", \"endDate\": \"2030-06-30\"}]}");
+
+    assertEquals(
+        List.of(study9),
+        matching(List.of(study9, late), range(TRIAL_DATES, "2019-01-01", "2025-12-31")));
+  }
+
+  @Test
+  void containsIgnoresCaseAndMatchesPartOfAWord() {
+    Integer mit = dataset(1, "{\"models\": [{\"modelId\": 1, \"license\": \" MIT \"}]}");
+    Integer apache = dataset(2, "{\"models\": [{\"modelId\": 2, \"license\": \"Apache\"}]}");
+
+    assertEquals(List.of(mit), matching(List.of(mit, apache), values(MODEL_LICENSE, "mi")));
+  }
+
+  @Test
+  void oneOfHasRegardToCaseAfterATrim() {
+    Integer recruiting = dataset(1, "{\"clinicalTrials\": [{\"status\": \" Recruiting\"}]}");
+    Integer completed = dataset(2, "{\"clinicalTrials\": [{\"status\": \"Completed\"}]}");
+    List<Integer> both = List.of(recruiting, completed);
+
+    assertEquals(List.of(), matching(both, values(TRIAL_STATUS, "recruiting")));
+    assertEquals(
+        List.of(recruiting, completed),
+        matching(both, values(TRIAL_STATUS, "Recruiting", "Completed")));
+  }
+
+  @Test
+  void aListFieldMatchesOneElementAndOneStoredTextCountsAsAList() {
+    Integer list = dataset(1, "{\"models\": [{\"modelId\": 1, \"cloud\": [\"AWS\", \"GCP\"]}]}");
+    Integer text = dataset(2, "{\"models\": [{\"modelId\": 2, \"cloud\": \"gcp\"}]}");
+    Integer azure = dataset(3, "{\"models\": [{\"modelId\": 3, \"cloud\": [\"Azure\"]}]}");
+
+    assertEquals(
+        List.of(list, text), matching(List.of(list, text, azure), values(MODEL_CLOUD, "GCP")));
+  }
+
+  @Test
+  void dataUseCodesMatchAsAWholeWithRegardToCase() {
+    Integer rs =
+        dataset(
+            1,
+            """
+            {"models": [{"modelId": 1, "dataUseSummary": {
+              "primary": [{"code": "HMB", "description": "x"}],
+              "secondary": [{"code": "NPU"}, {"code": "RS-PD"}]}}]}
+            """);
+    List<Integer> ids = List.of(rs);
+
+    assertEquals(ids, matching(ids, values(MODEL_DATA_USE, "HMB")));
+    assertEquals(List.of(), matching(ids, values(MODEL_DATA_USE, "hmb")));
+    assertEquals(ids, matching(ids, values(MODEL_DATA_USE_MODIFIERS, "RS-PD")));
+    assertEquals(List.of(), matching(ids, values(MODEL_DATA_USE_MODIFIERS, "RS")));
+  }
+
+  @Test
+  void anAccessValueThatIsNotOneOfTheThreeMatchesNothing() {
+    Integer open = dataset(1, "{\"models\": [{\"modelId\": 1, \"accessManagement\": \"open\"}]}");
+    Integer other = dataset(2, "{\"models\": [{\"modelId\": 2, \"accessManagement\": \"Open\"}]}");
+    List<Integer> both = List.of(open, other);
+
+    assertEquals(List.of(open), matching(both, values(MODEL_ACCESS, "open", "Open")));
+  }
+
+  @Test
+  void anAccessValueWithSpacesMatchesNothingAsTheRowShowsNoAccess() {
+    Integer open = dataset(1, "{\"models\": [{\"modelId\": 1, \"accessManagement\": \"open\"}]}");
+    Integer spaced =
+        dataset(2, "{\"models\": [{\"modelId\": 2, \"accessManagement\": \" open \"}]}");
+
+    assertEquals(List.of(open), matching(List.of(open, spaced), values(MODEL_ACCESS, "open")));
+  }
+
+  @Test
+  void aDateThatIsNotValidMatchesNoRangeAndDoesNotFail() {
+    Integer valid = dataset(1, "{\"publications\": [{\"publishedDate\": \"2021-05-01\"}]}");
+    Integer invalid =
+        dataset(
+            2,
+            """
+            {"publications": [
+              {"publishedDate": "2021-13-01"}, {"publishedDate": "May 2021"},
+              {"publishedDate": "2021-5-1"}, {"publishedDate": 20210501}, {}
+            ]}
+            """);
+    List<Integer> both = List.of(valid, invalid);
+
+    assertEquals(List.of(valid), matching(both, range(PUBLICATION_DATE, "2021-01-01", null)));
+    assertEquals(List.of(valid), matching(both, range(PUBLICATION_DATE, null, "2021-12-31")));
+    assertEquals(List.of(), matching(both, range(PUBLICATION_DATE, "2021-05-02", null)));
+  }
+
+  @Test
+  void aSingleValueStoredInAnArrayMatchesNothingAsTheRowReadsNothing() {
+    Integer object =
+        dataset(
+            1,
+            "{\"biospecimens\": [{\"biospecimenId\": 1, \"postMortemInterval\": {\"value\": 5}}]}");
+    Integer array =
+        dataset(
+            2,
+            "{\"biospecimens\": [{\"biospecimenId\": 2, \"postMortemInterval\": [{\"value\": 5}]}]}");
+
+    assertEquals(
+        List.of(object), matching(List.of(object, array), range(BIOSPECIMEN_INTERVAL, "1", null)));
+  }
+
+  @Test
+  void aBiospecimenWithoutAnIntervalMatchesNoIntervalFilter() {
+    Integer zero =
+        dataset(
+            1,
+            """
+            {"biospecimens": [{"biospecimenId": 1,
+              "postMortemInterval": {"value": 0, "unit": "HOURS"}, "dateOfCollection": "2020-01-01"}]}
+            """);
+    Integer none = dataset(2, "{\"biospecimens\": [{\"biospecimenId\": 2}]}");
+    List<Integer> both = List.of(zero, none);
+
+    assertEquals(List.of(zero), matching(both, range(BIOSPECIMEN_INTERVAL, "0", "12.5")));
+    assertEquals(List.of(zero), matching(both, values(BIOSPECIMEN_INTERVAL_UNIT, "HOURS")));
+    assertEquals(
+        List.of(zero), matching(both, range(BIOSPECIMEN_COLLECTION_DATE, null, "2020-12-31")));
+  }
+
+  @Test
+  void anEntryWithoutAValidRecordIdIsNotAnAsset() {
+    Integer noId = dataset(1, "{\"models\": [{\"format\": \"ONNX\"}]}");
+    Integer zeroId = dataset(2, "{\"models\": [{\"modelId\": 0, \"format\": \"ONNX\"}]}");
+    Integer textId = dataset(3, "{\"models\": [{\"modelId\": \"4\", \"format\": \"ONNX\"}]}");
+    Integer bigId = dataset(4, "{\"models\": [{\"modelId\": 2147483648, \"format\": \"ONNX\"}]}");
+    Integer valid =
+        dataset(5, "{\"models\": [\"ONNX\", {\"modelId\": 5.0, \"format\": \"ONNX\"}]}");
+
+    assertEquals(
+        List.of(valid),
+        matching(List.of(noId, zeroId, textId, bigId, valid), values(MODEL_FORMAT, "onnx")));
+  }
+
+  @Test
+  void aPositionKeyedEntryNeedsNoId() {
+    Integer journal =
+        dataset(1, "{\"publications\": [{\"journal\": \"Nature Genetics\"}, \"text\"]}");
+    Integer noList = dataset(2, "{\"publications\": {\"journal\": \"Nature Genetics\"}}");
+    Integer noAssets = dataset(3, "{}");
+
+    assertEquals(
+        List.of(journal),
+        matching(
+            List.of(journal, noList, noAssets), values(PUBLICATION_JOURNAL, "Nature Genetics")));
+  }
+
+  @Test
+  void noFiltersKeepEachGivenDataset() {
+    Integer first = dataset(1, "{}");
+    Integer second = dataset(2, "{}");
+    dataset(3, "{}");
+
+    assertEquals(List.of(first, second), matching(List.of(second, first)));
+  }
+}
