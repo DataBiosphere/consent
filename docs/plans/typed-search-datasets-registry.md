@@ -104,7 +104,8 @@ The server adds these rules to each `datasets` query. The caller cannot remove t
   - A row of a study that is not public and that the user sees only through the dataset creator
     grant returns each field of the projection. The assets of the study stay hidden from that user
     (contract section 3), so no asset filter reads the row and the search does not match it on the
-    search fields of the asset types.
+    search fields of the asset types. The same applies to a row that only the dataset creator grant
+    and the submitted DAR grant show together: neither grant shows the assets.
 
 ## 4. Projections
 

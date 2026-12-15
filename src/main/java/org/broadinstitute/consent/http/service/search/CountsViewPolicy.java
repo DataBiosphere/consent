@@ -8,9 +8,10 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
  * of the other views ({@link SearchFieldRegistry#require} with {@link SearchView#COUNTS}), and it
  * has no facet, no sort, and no projection.
  *
- * <p>Each dataset row of the two scopes is a full row ({@link DatasetRowClass}): the scopes have no
- * DAC table projection and no submitted DAR grant. A scope with limited rows must apply the row
- * classes before it counts, or a total can show a field that a row leaves out.
+ * <p>The two scopes have no DAC table projection and no submitted DAR grant, but a dataset row can
+ * be a row that the user sees only as the creator of the dataset ({@link
+ * DatasetRowClass#DATASET_CREATOR_ONLY}). So a query must apply the row classes before it counts,
+ * or the dataset total can show an asset that stays hidden from that user.
  */
 public final class CountsViewPolicy {
 

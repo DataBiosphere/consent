@@ -135,6 +135,24 @@ class DatasetRowClassTest {
         FULL, DatasetRowClass.classify(researcher, DatasetProjection.LIBRARY, 2, false, false));
   }
 
+  /**
+   * A row that the creator grant and the submitted DAR grant show together: the DAR grant is not
+   * the only rule, and no rule shows the assets of the study.
+   */
+  @Test
+  void testCreatorGrantWithTheDarGrantGivesTheCreatorClass() {
+    SearchCaller researcher =
+        new SearchCaller(
+            9, "user@example.org", Set.of(UserRoles.RESEARCHER), Set.of(), Set.of(), null);
+
+    for (DatasetProjection projection : DatasetProjection.values()) {
+      assertEquals(
+          DATASET_CREATOR_ONLY,
+          DatasetRowClass.classify(researcher, projection, 2, false, true),
+          projection.name());
+    }
+  }
+
   /** The assets of the study stay hidden from the creator of one of its datasets. */
   @Test
   void testCreatorGrantRowIsNotReadOnAnAsset() {

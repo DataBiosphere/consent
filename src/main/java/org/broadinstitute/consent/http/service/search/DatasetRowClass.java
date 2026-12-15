@@ -26,9 +26,10 @@ public enum DatasetRowClass {
    */
   SUBMITTED_DAR_ONLY,
   /**
-   * A row of a study that is not public and that the user sees only as the creator of the dataset:
-   * it returns each field of the projection, but the assets of its study stay hidden (typed search
-   * contract, section 3). No asset filter and no asset search field reads it.
+   * A row of a study that is not public and that the user sees as the creator of the dataset, with
+   * no rule that also shows the assets of the study: it returns each field of the projection, but
+   * the assets of its study stay hidden (typed search contract, section 3). No asset filter and no
+   * asset search field reads it.
    */
   DATASET_CREATOR_ONLY;
 
@@ -41,19 +42,21 @@ public enum DatasetRowClass {
    * @param rowDacId The DAC of the dataset now, from the live table, or null
    * @param darGrantOnly Whether the submitted DAR grant is the only rule that shows the row to the
    *     caller. A row that is public, or that a different grant shows, is not such a row.
-   * @param creatorGrantOnly Whether the dataset creator grant is the only rule that shows the row
-   *     to the caller, by the same test
+   * @param assetsHidden Whether no rule that also shows the assets of the study shows the row to
+   *     the caller. The dataset creator grant and the submitted DAR grant are the two rules that
+   *     show no asset. So the flag is true for a row that only the creator grant shows, and also
+   *     for a row that only these two grants show together.
    */
   public static DatasetRowClass classify(
       SearchCaller caller,
       DatasetProjection projection,
       Integer rowDacId,
       boolean darGrantOnly,
-      boolean creatorGrantOnly) {
+      boolean assetsHidden) {
     if (darGrantOnly) {
       return SUBMITTED_DAR_ONLY;
     }
-    if (creatorGrantOnly) {
+    if (assetsHidden) {
       return DATASET_CREATOR_ONLY;
     }
     if (projection != DatasetProjection.DAC_TABLE
