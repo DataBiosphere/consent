@@ -79,7 +79,7 @@ class StudySearchKeyTest {
     assertDenied(SearchView.STUDIES, FACET, key.key());
   }
 
-  /** The sort keys of a study belong to the studies view only. */
+  /** These sort keys of a study are not sort keys of the datasets view. */
   @ParameterizedTest
   @ValueSource(
       strings = {

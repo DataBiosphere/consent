@@ -18,7 +18,8 @@ import java.util.Map;
  * the document that the projection does not name.
  *
  * <p>A field without a value is absent from the row: no null, no empty text, and no empty list.
- * {@code dataUse} is the exception and is always present (typed search contract, section 7).
+ * {@code dataUse} is the exception: a projection that has it always returns it (typed search
+ * contract, section 7).
  */
 public final class DatasetRowProjector {
 

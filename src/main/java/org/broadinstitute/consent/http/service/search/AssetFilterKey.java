@@ -23,7 +23,8 @@ import java.util.Set;
 /**
  * The filter keys of the asset types: docs/plans/typed-search-assets-registry.md, sections 4 and 5.
  * On the tab of its type a key is a row filter, and some keys are also a facet. In each other
- * result it is a study filter: it keeps a study that has one asset of the type that matches.
+ * result it is a study filter: it keeps a study that has one asset of the type that matches. The
+ * two bounds of a range are the exception ({@link #path(SearchRangeBound)}).
  *
  * <p>None of these keys reads personal data. A new key lets each caller read one more field of each
  * asset through a filter, so it needs the review that a new response field gets.
@@ -186,7 +187,10 @@ public enum AssetFilterKey implements SearchKey {
     if (filterMatch != SearchFilterMatch.RANGE) {
       throw new IllegalArgumentException("Not a range key: " + key);
     }
-    return bound == SearchRangeBound.GTE ? paths.getFirst() : paths.getLast();
+    return switch (bound) {
+      case GTE -> paths.getFirst();
+      case LTE -> paths.getLast();
+    };
   }
 
   /** The row fields of the key, as paths of the search document. */

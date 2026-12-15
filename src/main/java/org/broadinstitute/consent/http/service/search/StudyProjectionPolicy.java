@@ -19,7 +19,8 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
  * docs/plans/typed-search-studies.md, sections 2, 4, and 5. The library projection leaves out the
  * custodian emails, so the library scope does not return the emails of each study in bulk.
  *
- * <p>The caller must authorize the scope first (typed search contract, section 9).
+ * <p>The caller must call {@link #requireScope}, then authorize the scope, and then use the other
+ * methods (typed search contract, section 9).
  */
 public final class StudyProjectionPolicy {
 
@@ -35,13 +36,13 @@ public final class StudyProjectionPolicy {
    */
   public static void requireScope(Scope scope) {
     switch (scope) {
-      case FullLibrary ignored -> {}
-      case Library ignored -> {}
-      case OwnedByCaller ignored -> {}
-      case Study ignored -> {}
-      case Dacs ignored -> throw SearchFieldException.scopeNotAccepted("studies", "dacIds");
-      case Datasets ignored -> throw SearchFieldException.scopeNotAccepted("studies", "datasetIds");
-      case DacLibrary ignored ->
+      case FullLibrary _ -> {}
+      case Library _ -> {}
+      case OwnedByCaller _ -> {}
+      case Study _ -> {}
+      case Dacs _ -> throw SearchFieldException.scopeNotAccepted("studies", "dacIds");
+      case Datasets _ -> throw SearchFieldException.scopeNotAccepted("studies", "datasetIds");
+      case DacLibrary _ ->
           throw new IllegalArgumentException("No search request sends the DAC library scope");
     }
   }

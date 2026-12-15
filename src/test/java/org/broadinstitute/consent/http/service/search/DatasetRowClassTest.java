@@ -3,15 +3,18 @@ package org.broadinstitute.consent.http.service.search;
 import static org.broadinstitute.consent.http.service.search.DatasetProjection.DAC_TABLE;
 import static org.broadinstitute.consent.http.service.search.DatasetProjection.DATA_USE;
 import static org.broadinstitute.consent.http.service.search.DatasetRowClass.DAC_MEMBER_ONLY;
+import static org.broadinstitute.consent.http.service.search.DatasetRowClass.DATASET_CREATOR_ONLY;
 import static org.broadinstitute.consent.http.service.search.DatasetRowClass.FULL;
 import static org.broadinstitute.consent.http.service.search.DatasetRowClass.SUBMITTED_DAR_ONLY;
 import static org.broadinstitute.consent.http.service.search.SearchOperation.FACET;
 import static org.broadinstitute.consent.http.service.search.SearchOperation.FILTER;
 import static org.broadinstitute.consent.http.service.search.SearchOperation.SORT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -37,32 +40,34 @@ class DatasetRowClassTest {
 
   @Test
   void testRowOfAChairedDacIsFull() {
-    assertEquals(FULL, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DAC_TABLE, 1, false));
+    assertEquals(FULL, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DAC_TABLE, 1, false, false));
   }
 
   @Test
   void testRowOfAMemberDacIsLimitedInTheDacTable() {
-    assertEquals(DAC_MEMBER_ONLY, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DAC_TABLE, 2, false));
     assertEquals(
-        DAC_MEMBER_ONLY, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DAC_TABLE, null, false));
+        DAC_MEMBER_ONLY, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DAC_TABLE, 2, false, false));
+    assertEquals(
+        DAC_MEMBER_ONLY, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DAC_TABLE, null, false, false));
   }
 
   /** The Member limit removes personal fields. A projection without them has nothing to limit. */
   @Test
   void testRowOfAMemberDacIsFullInAProjectionWithoutPersonalFields() {
-    assertEquals(FULL, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DATA_USE, 2, false));
+    assertEquals(FULL, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DATA_USE, 2, false, false));
   }
 
   @Test
   void testAdminRowIsFull() {
-    assertEquals(FULL, DatasetRowClass.classify(ADMIN, DAC_TABLE, 2, false));
+    assertEquals(FULL, DatasetRowClass.classify(ADMIN, DAC_TABLE, 2, false, false));
   }
 
   /** The DAR grant limit comes first: no role and no DAC of the user widens such a row. */
   @Test
   void testRowWithOnlyTheDarGrantIsLimited() {
-    assertEquals(SUBMITTED_DAR_ONLY, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DATA_USE, 1, true));
-    assertEquals(SUBMITTED_DAR_ONLY, DatasetRowClass.classify(ADMIN, DATA_USE, 2, true));
+    assertEquals(
+        SUBMITTED_DAR_ONLY, DatasetRowClass.classify(CHAIR_1_MEMBER_2, DATA_USE, 1, true, false));
+    assertEquals(SUBMITTED_DAR_ONLY, DatasetRowClass.classify(ADMIN, DATA_USE, 2, true, false));
   }
 
   @ParameterizedTest
@@ -115,6 +120,56 @@ class DatasetRowClassTest {
       assertEquals(expected, DAC_MEMBER_ONLY.reads(key, operation));
     }
     assertTrue(DAC_TABLE.personalFields().stream().noneMatch(key.paths()::contains));
+  }
+
+  @Test
+  void testCreatorGrantAloneGivesTheCreatorClass() {
+    SearchCaller researcher =
+        new SearchCaller(
+            9, "user@example.org", Set.of(UserRoles.RESEARCHER), Set.of(), Set.of(), null);
+
+    assertEquals(
+        DATASET_CREATOR_ONLY,
+        DatasetRowClass.classify(researcher, DatasetProjection.LIBRARY, 2, false, true));
+    assertEquals(
+        FULL, DatasetRowClass.classify(researcher, DatasetProjection.LIBRARY, 2, false, false));
+  }
+
+  /**
+   * A row that the creator grant and the submitted DAR grant show together: the DAR grant is not
+   * the only rule, and no rule shows the assets of the study.
+   */
+  @Test
+  void testCreatorGrantWithTheDarGrantGivesTheCreatorClass() {
+    SearchCaller researcher =
+        new SearchCaller(
+            9, "user@example.org", Set.of(UserRoles.RESEARCHER), Set.of(), Set.of(), null);
+
+    for (DatasetProjection projection : DatasetProjection.values()) {
+      assertEquals(
+          DATASET_CREATOR_ONLY,
+          DatasetRowClass.classify(researcher, projection, 2, false, true),
+          projection.name());
+    }
+  }
+
+  /** The assets of the study stay hidden from the creator of one of its datasets. */
+  @Test
+  void testCreatorGrantRowIsNotReadOnAnAsset() {
+    for (DatasetProjection projection : DatasetProjection.values()) {
+      assertEquals(projection.fields(), DATASET_CREATOR_ONLY.returnedFields(projection));
+    }
+    for (DatasetSearchKey key : DatasetSearchKey.values()) {
+      for (SearchOperation operation : List.of(FILTER, FACET, SORT)) {
+        assertEquals(FULL.reads(key, operation), DATASET_CREATOR_ONLY.reads(key, operation));
+      }
+    }
+    for (AssetFilterKey key : AssetFilterKey.values()) {
+      assertFalse(DATASET_CREATOR_ONLY.reads(key, FILTER), key.key());
+      assertFalse(DATASET_CREATOR_ONLY.reads(key, FACET), key.key());
+    }
+    assertEquals(
+        Set.copyOf(EnumSet.allOf(DatasetSearchField.class)), DATASET_CREATOR_ONLY.searchFields());
   }
 
   /** The search fields of a limited row are not a key rule, so this method does not answer. */

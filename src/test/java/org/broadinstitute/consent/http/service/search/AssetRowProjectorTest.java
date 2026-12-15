@@ -20,6 +20,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AssetRowProjectorTest {
 
@@ -188,6 +189,32 @@ class AssetRowProjectorTest {
     assertEquals(Optional.empty(), AssetRowProjector.project(MODELS, document, 3));
   }
 
+  /** The writer gives a record id from 1 to 2147483647, so another number is not a row key. */
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-1", "2147483648"})
+  void testEntryWithARecordIdOutOfRangeIsNotARow(String id) {
+    JsonObject document =
+        json(
+            """
+            { "study": { "studyId": 7, "assets": { "models": [ { "modelId": %s } ] } } }
+            """
+                .formatted(id));
+
+    assertEquals(Optional.empty(), AssetRowProjector.project(MODELS, document, 0));
+  }
+
+  /** Each row has the study id: the asset key alone does not identify a row. */
+  @Test
+  void testDocumentWithoutAStudyIdHasNoRow() {
+    JsonObject document =
+        json(
+            """
+            { "study": { "studyName": "Test Study", "assets": { "publications": [ {} ] } } }
+            """);
+
+    assertEquals(Optional.empty(), AssetRowProjector.project(PUBLICATIONS, document, 0));
+  }
+
   @Test
   void testNoEntryAtThePositionIsNotARow() {
     JsonObject document = json(DOCUMENT);
@@ -213,6 +240,8 @@ class AssetRowProjectorTest {
             1,
             "title",
             "Test Title",
+            "funderName",
+            "Test Funder",
             "sex",
             "FEMALE",
             "studyId",
@@ -239,6 +268,12 @@ class AssetRowProjectorTest {
           name);
     }
     assertEquals(7, row.get("studyId").getAsInt());
+    switch (assetType) {
+      case CLINICAL_TRIALS, INTELLECTUAL_PROPERTIES, PUBLICATIONS, PRESENTATIONS ->
+          assertEquals("Test Title", row.get("title").getAsString());
+      case FUNDING_RESOURCES -> assertEquals("Test Funder", row.get("funderName").getAsString());
+      default -> assertTrue(row.get("assetKey").getAsString().startsWith("id:"));
+    }
     assertFalse(row.has("sex"));
     assertFalse(row.has("secret"));
   }
