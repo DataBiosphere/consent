@@ -138,8 +138,8 @@ today.
 
 | Path | Caller | What it does |
 | --- | --- | --- |
-| `POST /api/dataset/search/index` (v1) | duos-ui, 4 call sites | Sends the client query to `_validate/query`, then to `_search`. Returns the list of `_source` documents. |
-| `POST /api/dataset/search/index/v2` | duos-ui Data Library, Submissions page, Study page | Sends the client query to `_search`. Returns the raw ES response, with `hits` and `aggregations`. |
+| `POST /api/dataset/search/index` (v1) | duos-ui, 4 call sites. Also the Terra Data Repo (TDR) UI. The `anvil_tdr_ingest` notebooks have a call in their code (section 9.5). | Sends the client query to `_validate/query`, then to `_search`. Returns the list of `_source` documents. |
+| `POST /api/dataset/search/index/v2` | duos-ui Data Library, Submissions page, Study page. Also one Python script, which is probably the `pyops-service-toolkit` library, and one external script (section 9.5). | Sends the client query to `_search`. Returns the raw ES response, with `hits` and `aggregations`. |
 | `ElasticSearchDashboardSearchService` | Researcher, DAC, and Signing Official dashboards | Builds aggregation queries on the server. Returns counts. |
 | `ElasticSearchCapabilityResource` | Admin only | Probes the security functions of the cluster. The `/capabilities` operations create and delete API keys and roles in the cluster. `GET /license` and `POST /license/trial` read the license and start a trial. Not a search path. The four operations and their OpenAPI files are part of the removal. |
 | `ElasticSearchHealthCheck` | `/status` | Reads the cluster health. A failure sets `degraded`, not `ok=false`. |
@@ -157,6 +157,11 @@ through `DatasetDAO`.
 
 This set of queries is the scope of the search functions that the replacement must supply. duos-ui
 commit `84fe8af4` is the source.
+
+The callers that are not duos-ui (section 9.5) send shapes that are not in this set: `match_all`
+with a `terms` and `top_hits` aggregation, `wildcard` on `study.phsId.keyword`, `match_phrase` on
+`study.data.tags`, and `term` on `dataLocation.keyword`. This section and the parity test of
+section 9.4 do not include them. Each one needs a decision first (section 9.5).
 
 The set is closed only in the browser. Both endpoints accept any ES query from any signed-in user.
 Thus this list is not the limit of what a caller can send today, and the security sections must
@@ -203,7 +208,7 @@ not use it as that limit.
 `match_all`, `match_none`, a `global` aggregation, and `track_total_hits`. These are not in the
 duos-ui set, but the replacement of the dashboard counts must supply the same results.
 
-**Not in use**
+**Not in use by duos-ui**
 
 Highlight, fuzzy match, wildcard, regular expression, `query_string`, scripts, `nested`,
 `search_after`, and score functions.
@@ -463,7 +468,7 @@ Publication has three types of event today. The design must keep them separate:
 | --- | --- | --- |
 | First publication, automatic | Dataset registration. A dataset that a study update adds. Today also: DAC approval of a dataset, conversion of DAC datasets to external, and a DAC rule toggle, for each dataset of the DAC. | Creates the row (storage B) or sets the column (storage A and storage C). No admin call is necessary. In the new design, only registration and a dataset that a study update adds are in this group (section 4.1b). |
 | First publication, by an admin | `POST /api/dataset/index/{datasetId}` | Same result as the automatic event. |
-| Refresh | Each other dataset, study, or data use change. In the new design also: DAC approval, conversion of DAC datasets to external, and a DAC rule toggle (section 4.1b). | Changes a row only if the dataset is already published. Must not publish. |
+| Refresh | Each other dataset, study, or data use change. In the new design also: DAC approval, conversion of DAC datasets to external, and a DAC rule toggle (section 4.1b). The toggle does not build the document: it uses the Rule fields operation. | Changes a row only if the dataset is already published. Must not publish. |
 | Removal | `DELETE /api/dataset/index/{datasetId}`, dataset delete, study delete | Deletes the row or clears the column. |
 
 Consequences:
@@ -537,6 +542,7 @@ Proposal: each event uses one of three operations.
 | Publish | Locks the `dataset` row. If `indexed_date` is null, sets it and writes an `INDEXED` audit row. Builds the document and writes the search row. |
 | Refresh | Locks the `dataset` row. If `indexed_date` is null, does nothing. If not, builds the document and writes the search row. Writes no audit row. |
 | Remove | Locks the `dataset` row. Deletes the search row. If `indexed_date` is not null, clears it and writes a `DEINDEXED` audit row. A second call for the same dataset writes no audit row. |
+| Rule fields | For a rule change of one DAC. Locks the `dataset` rows with that `dac_id`, by id. Sets `soApprovalModel` and `instantApprovalEligible` in the search row of each one that has `indexed_date`. Builds no document, creates no row, and writes no audit row (DT-4525). |
 
 The delete of a dataset or of a study (rows 2 and 3 of the map) uses none of the three
 operations. The delete of the `dataset` row locks it, and the foreign key deletes the search row.
@@ -560,7 +566,7 @@ commits alone. "Forced" means that the write does not check `indexed_date`.
 | 10 | `DatasetRegistrationService.updateStudyFromRegistration` | One transaction in `DatasetServiceDAO.updateStudy` | After the commit and after the emails, through `indexStudy`. Published datasets, and each dataset that the update adds. | Refresh for each dataset that exists. First publication for each dataset that the update adds. | The transaction of `DatasetServiceDAO.updateStudy` |
 | 11 | `DatasetRegistrationService.updateDataset` | One transaction in `DatasetServiceDAO.updateDataset` | After the commit. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.updateDataset` |
 | 12 | `DacService.convertDacDatasetsToExternal` | One transaction in `DacServiceDAO.convertDacDatasetsToExternal` | After the commit. Forced. The list of ids comes from a separate read before the transaction. | Refresh | The transaction of `DacServiceDAO.convertDacDatasetsToExternal`, for the ids that this transaction converts. A dry run writes nothing. |
-| 13 | `DACAutomationRuleService.toggleRule` | One transaction for the rule and its audit row, in `DACAutomationRuleDAO`. The method that disables a rule calls `handle.commit()` in the callback. | On an executor, after the commit. Forced, for each dataset that `DatasetDAO.findDatasetsAssociatedWithDac` returns: `dataset.dac_id` is the DAC, or the `dataAccessCommitteeId` property names it. | Refresh | A new transaction on the request thread: the rule, its audit row, and the refresh of each dataset of that query |
+| 13 | `DACAutomationRuleService.toggleRule` | One transaction for the rule and its audit row, in `DACAutomationRuleDAO`. The method that disables a rule calls `handle.commit()` in the callback. | On an executor, after the commit. Forced, for each dataset that `DatasetDAO.findDatasetsAssociatedWithDac` returns: `dataset.dac_id` is the DAC, or the `dataAccessCommitteeId` property names it. | Refresh, with the Rule fields operation only | A new transaction on the request thread: the rule, its audit row, and the rule fields of the rows of the published datasets whose `dataset.dac_id` is the DAC (DT-4525). It is not a refresh, and it leaves a dataset that names the DAC only in the property |
 | 14 | `PATCH` of a dataset in `DatasetResource` | One transaction in `DatasetServiceDAO.patchDataset` | After the commit, in the resource. Published datasets only. | Refresh | The transaction of `DatasetServiceDAO.patchDataset`. The call in the resource goes. |
 | 15 | Admin: `POST /api/dataset/index` | No owner. One statement sets `indexed_date` for each dataset before the send. A second statement sets `index_confirmed_date` for each dataset that Elasticsearch accepts. No audit row. | Forced, for each row of `dataset` | Build all: a refresh for each dataset | One transaction for each dataset |
 | 16 | Admin: `POST /api/dataset/index/{datasetId}` | No owner. The same two statements as row 15, for one dataset. No audit row. | Forced | First publication, by an admin | A new transaction: the publish operation |
@@ -586,10 +592,44 @@ Notes for the map:
 - **Row 6** refreshes only the converted dataset today. If the conversion changes a study that
   exists, the documents of the other datasets of that study become stale. The new transaction
   must refresh each dataset of the study.
+- **Row 12, DT-4525:** the conversion takes the locks of a dataset write for each dataset of the
+  DAC (`DatasetPublication.lockForWrite`), and then reads the list again. If the list changed,
+  the conversion fails with 409. It refreshes the datasets that it converted as its last step.
+  The service sends to Elasticsearch only the ids that the refresh returns. A dry run takes no
+  lock and writes nothing. These changes apply while `searchRows.writes` is on.
+- **Row 13, DT-4525:** `DACAutomationRuleServiceDAO.toggleRule` owns the transaction, on the
+  request thread. It locks the `dac` row (`FOR NO KEY UPDATE`), reads the rule under that lock,
+  and writes the rule and its audit row. The lock and the read apply always.
+  `auditedDeleteDACRuleSetting` no longer commits. Toggles of one DAC that use this transaction
+  run in sequence, so each one reads the rule of the last commit. A toggle of a deleted DAC
+  fails with 404. `DACAutomationRuleService.toggleRule` calls this transaction, so the sequence
+  applies to the API. The removal of a chairperson deletes rules with no DAC lock (question 16
+  in section 11), so the sequence does not include it.
+- **Row 13 is not the refresh operation.** A full build of each document was too slow: 4 seconds
+  for 500 published datasets and 12 to 16 seconds for 2000, in a local test with small
+  documents, with the DAC locked. While `searchRows.writes` is on, the toggle uses
+  `DatasetPublication.updateRuleFields`: it locks the datasets with that `dac_id` by id, and
+  one `UPDATE` sets `soApprovalModel` and `instantApprovalEligible` in the columns and in the
+  document of each published dataset. The same local test then took 0.1 to 0.7 seconds for
+  2000 datasets. Three effects follow:
+  - The Java code of the document builder computes the two fields, so no SQL copy of the rule
+    conditions exists. A test compares the result with a full refresh.
+  - It creates no row. A published dataset with no row gets its row from the build of all rows
+    (row 15).
+  - It corrects no other stale field of a row, and it does not change the row of a dataset that
+    names the DAC only in the `dataAccessCommitteeId` property. The builder gives that dataset
+    fixed rule fields.
+- **Row 13, Elasticsearch:** the executor queue stays for Elasticsearch only. While the writes
+  are on, it sends only published datasets.
 - **Row 4** runs with a lock timeout of 5 seconds (`SYNC_LOCK_TIMEOUT`). A refresh in that
   transaction gets the same timeout on its dataset locks, and a timeout gives a 409 response.
 - **Row 13** writes one row for each published dataset of the DAC before the commit. Section 4.1 tells the
-  team to measure this for the largest DAC. That measurement is still necessary.
+  team to measure this for the largest DAC. **DT-4525:** measured in a local test only, and
+  changed to an update of the rule fields (see the note above). A measurement of the largest
+  DAC of production is still necessary.
+- **Row 12** builds each document that it converts: about 12 seconds for 2000 published datasets
+  in a local test with small documents. A measurement for the largest DAC of production is
+  still necessary.
 - **Row 15** publishes nothing. It builds a row only for a dataset with `indexed_date`. The first
   fill and a change to the document shape use this operation (sections 4.1 and 4.1a). A failure
   for one dataset rolls back only that dataset. The operation reports the failure and continues.
@@ -603,13 +643,20 @@ Notes for the map:
   first. A sorted refresh cannot change the sequence of locks that the transaction already has.
   DT-4514 must define the sequence before the data change: DAC, then study, then datasets by
   `dataset_id` (see the next note for the DAC). It must also define what occurs when PostgreSQL
-  stops one transaction of a deadlock.
+  stops one transaction of a deadlock. **DT-4514:** that sequence, and a deadlock fails the full
+  change with 409 so that the user can try again (`DatasetPublication`; `Resource` maps SQL state
+  `40P01` to 409). The DAC delete (`DacServiceDAO.deleteDacAndRemoveDaaAssociation`) cleared
+  `dataset.dac_id` before it updated the `dac` row, the reverse sequence; it now locks the `dac`
+  row first.
 - **The dataset lock does not put a DAC rule toggle and a dataset write in sequence.** A toggle
   (row 13) reads the list of datasets of the DAC. A registration (row 9) that is not committed
   is not in that list, and its builder reads the rule from before the toggle. The two
   transactions can commit, and the new row then has the wrong `soApprovalModel`. Proposal: the
   toggle locks the `dac` row, and each operation that builds a document for a DAC takes a share
-  lock on that row. DT-4514 must decide this.
+  lock on that row. DT-4514 must decide this. **DT-4514:** yes. `DatasetPublication.lockDacs`
+  takes the share locks in the sequence of `dac_id`. The toggle today only inserts and deletes
+  rule rows, which the share lock does not block; DT-4525 adds its lock of the `dac` row
+  (`FOR NO KEY UPDATE`).
 - **The DAC lock is the first lock of the transaction.** If the builder takes the share lock,
   the sequence is wrong. A dataset write (rows 1, 11, and 14) then has its dataset row lock from
   the data change and waits for the DAC. The toggle has the DAC and waits for that dataset row.
@@ -619,8 +666,10 @@ Notes for the map:
     without a lock, takes the share lock on that DAC, locks the dataset, and reads `dac_id`
     again. If the value changed, the transaction fails with a conflict.
     `DatasetServiceDAO.updateDataset` makes such a check today, through `lockDatasetDacId`.
-  - The toggle also refreshes a dataset that names the DAC only in the `dataAccessCommitteeId`
-    property (row 13). A write to such a dataset must take the share lock on that DAC too.
+  - The toggle does not change the row of a dataset that names the DAC only in the
+    `dataAccessCommitteeId` property (row 13, DT-4525). Such a dataset has no `dac_id`, and the
+    builder gives it fixed rule fields. The toggle thus needs no share lock on that DAC from a
+    write to such a dataset. `DatasetPublication.lockDacs` still takes that lock.
   - A transaction that needs more than one DAC locks them in the sequence of `dac_id`. Examples
     are a conversion that changes the DAC of a dataset (row 6) and a study with datasets of
     different DACs.
@@ -1020,8 +1069,8 @@ pages show now. The server must keep one rule set for each scope:
 | Dataset page | No | No | One dataset |
 | DAC Datasets, Manage DAC, DAC Profile | No | No | DAC ids |
 | DAR review and DUC addendum | No | No | Dataset ids |
-| Researcher dashboard | Yes, with the same role exception | Yes | Ownership for the submission count |
-| DAC dashboard | Public, or in a DAC of the user | Yes | None |
+| Researcher dashboard | Yes, with the same role exception and the owner exception (a study the user created or keeps; a dataset the user created counts without its study) | Yes | Ownership for the submission count |
+| DAC dashboard | Public, in a DAC of the user, or a study the user created or keeps; a dataset the user created counts without its study | Yes | None |
 | Signing Official dashboard | No | No | Institution of the user |
 
 A proposal to make these rules tighter or the same is a separate decision. The open items of the
@@ -1278,7 +1327,7 @@ date.
 | Phase 6 | The replay needs the complete service of phases 3 and 4. The generated data and the list of query pairs do not, so that part can start earlier. | About 1 to 2 weeks after phase 4 |
 | Step 6 of the switch: observe one release | A fixed wait | One release cycle. The team must give its length. |
 | Step 8 of the switch: measure zero ES traffic | A fixed wait | The agreed period. The team must give its length. |
-| An external caller, if the access log finds one | The date of its change is not in the control of the team | Not known (section 9.5) |
+| The callers that are not duos-ui: the TDR UI, two Python sources, and one external script | The date of each change is not in the control of the team | Not known (section 9.5) |
 | The holidays | Fewer work days in the sprint that ends 6 January | About one sprint |
 
 An earlier version of this section put phase 5, phase 6, and steps 1 to 5 of the switch in the
@@ -1342,7 +1391,9 @@ These numbers are estimates. The team has not checked the sizes or the two waits
    - Build and test the tool that builds the ES index from the published set. The rollback after
      step 7 needs it, and `POST /api/dataset/index` cannot do this work (section 3.4).
 7. Stop all ES use with configuration, not with a code removal. Do this step only when the old
-   search endpoints get no traffic, or when each caller that remains has a decision (section 9.5):
+   search endpoints get no traffic, or when each caller that remains has a decision (section 9.5).
+   The access log found callers that are not duos-ui, and each one in the table of section 9.5
+   must have a decision before this step:
    - Stop the ES writes.
    - Make the two old search endpoints return an error, because they read ES.
    - Stop the ES health check, or `/status` reports a degraded service after the cluster stops.
@@ -1362,13 +1413,18 @@ Rollback:
   wrong count or a high database load from those queries.
 - From step 7 to step 9: the cluster still exists, but its documents are old. Do these steps in
   order:
-  1. Start the ES writes again.
-  2. Build the index from the published set in PostgreSQL. Do not use `POST /api/dataset/index`
-     without a change: it writes all datasets, and it publishes datasets that an admin removed
-     (section 4.1).
-  3. Delete each ES document that is not in the published set.
-  4. Compare the ids in ES with the published set. Open the old search endpoints only when the
-     two sets agree.
+  1. Start the ES writes again: deploy with `elasticSearch.indexingDisabled` false and
+     `elasticSearch.searchesDisabled` still true.
+  2. Build the index from the published set in PostgreSQL with `POST /api/dataset/index/restore`,
+     page by page, until no page reports `failed`. Pause removals and dataset and study edits
+     until step 4 passes: the send takes no lock, so an edit during it can leave an older
+     document. Do not use `POST /api/dataset/index` without a change: it writes all datasets,
+     and it publishes datasets that an admin removed (section 4.1).
+  3. Delete each ES document that is not in the published set:
+     `DELETE /api/dataset/index/restore/extra-documents`.
+  4. The same call compares the ids in ES with the published set. Open the old search endpoints
+     only when `idsMatch` is true: deploy with `elasticSearch.searchesDisabled` false, then set
+     the dashboard switch to ES if wanted, then set the duos-ui flag off.
 - After step 9: no rollback to ES.
 
 ### 9.3 If duos-ui capacity is not available before the date
@@ -1458,23 +1514,93 @@ or a live write omitted or added. Thus a second comparison is necessary:
 
 ### 9.5 External API clients
 
-The two search endpoints accept raw ES queries from each user who signs in. The team knows of no
-caller other than duos-ui. External API users exist, and one external research partner is a
-possible caller.
+The two search endpoints accept raw ES queries from each user who signs in. An earlier version of
+this section said that the team knew of no caller other than duos-ui. The access log review
+([DT-4505](https://broadworkbench.atlassian.net/browse/DT-4505), 2026-12-08) found callers that are
+not duos-ui.
 
-1. Read the access logs for `POST /api/dataset/search/index` and `/index/v2`. Find the requests that
-   do not come from duos-ui. Do this in the first sprint, because the result can change the plan.
-2. Ask the known external API users if they call these endpoints.
-3. If no external caller exists: mark the two endpoints as deprecated in the OpenAPI document, then
-   stop them at step 7 of the switch.
-4. If an external caller exists:
-   - Give the caller the new typed endpoint and a date for the removal.
+**The review.** The source is the log of the `consent-proxy` container in production, for the 30
+days before 8 December 2026. That log gives the route, the status, the email of the user, the
+`X-App-ID` header, the `Origin` header, and the user agent of each request. It does not give the
+request body. duos-ui sends `X-App-ID: DUOS` and a DUOS origin. A caller that calls less often than
+one time in 30 days does not show.
+
+**The callers that are not duos-ui.**
+
+| Caller | Route | Requests in 30 days | Query | What the caller reads |
+| --- | --- | --- | --- | --- |
+| TDR UI (`https://data.terra.bio`), about 35 users, some from other institutions | v1 | About 400. About 315 with status 200, and 91 with status 401. | Fixed. `must`: `match` on `_type` = `dataset`, `term` on `study.publicVisibility` = `true`, `term` on `dataLocation.keyword` = `TDR Location`. No `size`. | `datasetIdentifier` and `datasetName` |
+| Python script of one Broad user. The probable source is `broadinstitute/pyops-service-toolkit`. | v2 | 1,984. 1,961 with status 200, and 23 with status 429. | In the toolkit: `size: 0` with a `terms` aggregation on `study.studyId` (size 10000) and `top_hits` of `study.*`. Also `wildcard` on `study.phsId.keyword`. | `aggregations`: the study fields and `study.assets.workspaces` |
+| Notebooks in `broadinstitute/anvil_tdr_ingest`, fixed query | v1 | Not seen in the 30 days | `size: 2000`, `match_phrase` on `study.data.tags` = `Platform: AnVIL` | `study.studyId` |
+| Notebooks in `broadinstitute/anvil_tdr_ingest`, the `search_datasets` helper in `utility_duos_scripts.ipynb` | v1 | Not seen in the 30 days | Not fixed. `size: 2000` with a query that the user gives, or a `wildcard` or a `match_phrase` on a field that the user gives. | `datasetId`, `datasetIdentifier`, `datasetName`, `dacId`, `accessManagement`, `dataUse`, and more fields that the user names |
+| `repository-scoping-script` of one user at an external company | v2 | 2, with status 200 | Not known | Not known |
+
+- **TDR UI.** The call is `getDuosDatasets` in `src/sagas/repository.ts` of
+  `DataBiosphere/jade-data-repo-ui`. It fills the "DUOS Dataset" selector on the Snapshot Overview
+  page, where a user links a snapshot to a DUOS dataset. When the call fails, the UI shows no
+  error and no selector. The log of the dev environment shows the same call from a Cypress run of
+  the TDR UI, with a TDR service account. A user of TDR is not always a user of DUOS: the 91
+  responses with status 401 have the email of a user, so the proxy accepted the token and consent
+  refused the user. Consent gives 401 to a user who has no DUOS account (`DuosUserAuthenticator`),
+  and the TDR code expects this condition. The log does not show that this is the cause of each
+  401. Two points about the result are not confirmed:
+  - The query has no `size`, so it returns at most 10 datasets.
+  - The query has a `match` on `_type`. If the cluster has no `_type` field, the query returns no
+    datasets. The size of the responses in the proxy log can answer this.
+- **The toolkit.** `ops_utils/duos_utils/duos_util.py` sends raw queries to v2 and reads
+  `aggregations` from the raw response. The log does not show that the script of the Broad user is
+  this toolkit. The user agent (`python-requests`) and the route agree with it.
+- **Requests that are not from a caller.** 21 requests had no user email in the log and got status
+  401. One of them had the user agent `repository-scoping-script`. A DUOS team member made 11
+  manual test requests. These need no migration.
+- **The limits of the code search.** The search covered the default branches of the `DataBiosphere`
+  and `broadinstitute` organizations on GitHub. A caller in a different organization or in a
+  private script does not show.
+
+**The steps.**
+
+1. ~~Read the access logs for `POST /api/dataset/search/index` and `/index/v2`. Find the requests
+   that do not come from duos-ui.~~ **Done** (DT-4505). The table above gives the result.
+2. Ask the known external API users if they call these endpoints. Ask the owner of each script in
+   the table for its query and its purpose, because the log does not contain the request body.
+3. Mark the two endpoints as deprecated in the OpenAPI document when the transition is agreed.
+   Callers exist, so this is not sufficient: a script does not read the OpenAPI document. Decide
+   if the two endpoints also return a `Deprecation` response header (DT-3849), and record the
+   decision.
+4. For each caller in the table:
+   - Give the caller the new typed endpoint and a date for the removal. Record a contact and a
+     date for the change of the caller.
    - Do not keep ES for one client.
    - A narrow translator for the query shapes of that client is the last choice. It brings back
      the maintenance cost of option 2.
+5. The typed request does not give these callers their results today. The typed search contract
+   and its registries list only the duos-ui callers, and a request with a key that is not in a
+   registry gets a 400. Each point below is a change to the contract (DT-3848) or a separate
+   decision:
+   - TDR UI: the datasets registry has no filter on `dataLocation`. It is a search field and an
+     output field only. A small endpoint that returns only the identifier and the name of each
+     dataset is an alternative.
+   - The notebooks, fixed query: no filter on a study tag. `study.data.tags` is a search field
+     only.
+   - The notebooks, `search_datasets` helper: the helper sends a raw query on a field that the
+     user gives, so no fixed set of filters replaces it. Ask the owner which fields the users
+     search, then decide.
+   - The toolkit, studies by `phsId`: no filter on `phsId`. The toolkit matches the id without a
+     version, and the id with each version.
+   - The toolkit, workspaces: the `studies` view gives only a count of workspaces. The rows are in
+     the `assets` view, which has no row for an entry without an integer record id (DT-4208), and
+     which names the access field `accessManagement`.
+   - The contract says that no current caller loses a request that works now (contract section
+     6). That statement must include these callers, or name them as exceptions.
 
-An external caller gets the server-owned visibility rules too. A client that reads studies that are
-not public through a raw query today can lose those results.
+A caller that is not duos-ui gets the server-owned visibility rules too, and its result changes:
+
+- The toolkit and the notebooks send no visibility clause, so they read studies that are not
+  public today. With the typed request they lose those results, unless the user has a grant.
+- The TDR query asks only for studies that are public. In the `library` scope the result still
+  changes: a user with a grant (for example the Chairperson, Data Submitter, Admin, or Signing
+  Official role) also gets studies that are not public, and a controlled dataset appears only with
+  `dacApproval = true`. The TDR query has no approval clause today.
 
 ## 10. Risks
 
@@ -1487,7 +1613,7 @@ not public through a raw query today can lose those results.
 | Result order | Order without a sort changes | Define a default sort. |
 | A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | **Accepted (DT-4504): the change fails** (section 4.1b). The builder reads only the database and makes no remote call, so the causes are a database error or a defect in the builder. The team must monitor these errors after the writes start in step 2 of the switch. The other behavior, a log entry and a repair later, was not selected: it needs a savepoint around the row write or a row write after the commit, it brings back a stale row, and it needs a content check. |
 | Two repositories | Releases must agree | New endpoint beside the old ones. Feature flag in duos-ui. |
-| External API clients | The team knows of no external caller of the search endpoints. But external API users exist, and one of them is a possible caller. Options 1 and 3 break a client that sends ES queries. | See section 9.5. |
+| External API clients | The access log found callers of the search endpoints that are not duos-ui: the TDR UI, two Python sources, and one script of an external user (section 9.5). Options 1 and 3 break a client that sends ES queries. The date of each change is not in the control of the team, and step 7 of the switch needs a decision for each caller. | Give each caller the typed endpoint, a contact, and a date. Confirm that the typed request gives each caller its result. See section 9.5. |
 
 ## 11. Open questions
 
@@ -1499,9 +1625,11 @@ not public through a raw query today can lose those results.
    more than 10,000 in the next two quarters. Open part: the number of studies.
 4. ~~Can duos-ui changes occur in this period?~~ **Answered:** yes. Four people on the team can do
    duos-ui work, and all four can work on this migration.
-5. ~~Does a client other than duos-ui call the two search endpoints?~~ **Answered:** the team knows
-   of none. External API users exist, and one of them is a possible caller. Open part: the access log
-   check and the answers from those users (section 9.5).
+5. ~~Does a client other than duos-ui call the two search endpoints?~~ **Answered (DT-4505):** yes.
+   The access log found the TDR UI, two Python sources, and one script of an external user
+   (section 9.5). Open parts: the query and the purpose of each script, a contact and a date for
+   each caller, the answers from the known external API users, and the decision on the
+   `Deprecation` response header.
 6. ~~Who approves server-owned visibility rules?~~ **Answered:** product must approve. Open parts
    for product (section 7.5):
    - Which rule applies to search for a study that is not public: the contract rule (Admin, creator,
@@ -1541,8 +1669,8 @@ not public through a raw query today can lose those results.
     chairperson enabled. Does each event refresh the search row of each dataset of the DAC in
     the same transaction?
 
-Questions 5 and 7 have no owner. Question 5 can change the plan and must have an answer in the
-first sprint (section 9.5). The team must name one owner for each of these two questions.
+Questions 5 and 7 have no owner. Question 5 has its first answer (section 9.5), and its open parts
+can change the plan. The team must name one owner for each of these two questions.
 
 ## 12. Sources
 

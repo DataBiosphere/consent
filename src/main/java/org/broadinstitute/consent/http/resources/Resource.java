@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.broadinstitute.consent.http.cloudstore.UploadTooLargeException;
@@ -41,6 +42,7 @@ import org.broadinstitute.consent.http.exceptions.UnprocessableEntityException;
 import org.broadinstitute.consent.http.models.Error;
 import org.broadinstitute.consent.http.models.SubmissionApproval;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.service.search.SearchFieldException;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.glassfish.jersey.media.multipart.ContentDisposition;
@@ -81,6 +83,11 @@ public abstract class Resource implements ConsentLogger {
           Map.entry(
               PSQLState.UNIQUE_VIOLATION.getState(),
               ImmutablePair.of(Response.Status.CONFLICT.getStatusCode(), "Database conflict")),
+          Map.entry(
+              "40P01",
+              ImmutablePair.of(
+                  Response.Status.CONFLICT.getStatusCode(),
+                  "Another change held the same data. Try again.")),
           Map.entry(
               "22021",
               ImmutablePair.of(
@@ -146,6 +153,16 @@ public abstract class Resource implements ConsentLogger {
                 .build());
     DISPATCH.put(
         IOException.class,
+        e ->
+            Response.status(Response.Status.BAD_REQUEST)
+                .type(MediaType.APPLICATION_JSON)
+                .entity(new Error(e.getMessage(), Response.Status.BAD_REQUEST.getStatusCode()))
+                .build());
+    // A search request that names a key the field registry denies (typed search contract).
+    // This entry is a fallback only. The search endpoint must map its exceptions itself and must
+    // not call createExceptionResponse, which logs the exception message (contract, section 9).
+    DISPATCH.put(
+        SearchFieldException.class,
         e ->
             Response.status(Response.Status.BAD_REQUEST)
                 .type(MediaType.APPLICATION_JSON)
@@ -300,19 +317,40 @@ public abstract class Resource implements ConsentLogger {
       if (handler != null) {
         return handler.handle(e);
       } else {
-        logException(e);
-        return Response.serverError()
-            .type(MediaType.APPLICATION_JSON)
-            .entity(
-                new Error(e.getMessage(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()))
-            .build();
+        return internalServerError(e);
       }
     } catch (Throwable t) {
       logThrowable(t);
-      return Response.serverError()
-          .type(MediaType.APPLICATION_JSON)
-          .entity(new Error(e.getMessage(), Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()))
-          .build();
+      return internalServerError(e);
+    }
+  }
+
+  /**
+   * Answers an exception no handler maps with a generic 500. The exception's message can hold
+   * internal detail, such as a host or a query, so it goes only to the log, under a reference the
+   * body also carries for support to find it.
+   */
+  private Response internalServerError(Exception e) {
+    String reference = UUID.randomUUID().toString();
+    logException("Internal server error, reference %s:".formatted(reference), e);
+    return Response.serverError()
+        .type(MediaType.APPLICATION_JSON)
+        .entity(
+            new Error(
+                "Internal server error (reference %s)".formatted(reference),
+                Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()))
+        .build();
+  }
+
+  /** An integer query parameter, or {@code absent} when it is not given. */
+  protected static int parseIntParam(String name, String value, int absent) {
+    if (value == null) {
+      return absent;
+    }
+    try {
+      return Integer.parseInt(value);
+    } catch (NumberFormatException e) {
+      throw new BadRequestException(name + " must be an integer", e);
     }
   }
 

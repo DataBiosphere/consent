@@ -29,6 +29,8 @@ import static org.mockito.Mockito.when;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.ByteArrayInputStream;
@@ -39,20 +41,25 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpEntity;
+import org.apache.http.HttpHost;
 import org.apache.http.HttpVersion;
 import org.apache.http.StatusLine;
 import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
+import org.apache.http.message.BasicRequestLine;
 import org.apache.http.message.BasicStatusLine;
 import org.apache.http.nio.entity.NStringEntity;
+import org.apache.http.util.EntityUtils;
 import org.broadinstitute.consent.http.AbstractTestHelper;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
@@ -63,6 +70,7 @@ import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
@@ -74,6 +82,8 @@ import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.FileStorageObject;
 import org.broadinstitute.consent.http.models.Institution;
 import org.broadinstitute.consent.http.models.LibraryCard;
+import org.broadinstitute.consent.http.models.PublicationCheck;
+import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
 import org.broadinstitute.consent.http.models.Study;
 import org.broadinstitute.consent.http.models.StudyProperty;
 import org.broadinstitute.consent.http.models.User;
@@ -88,6 +98,7 @@ import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.broadinstitute.consent.http.util.gson.JerseyGsonProvider;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.Response;
+import org.elasticsearch.client.ResponseException;
 import org.elasticsearch.client.RestClient;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.transaction.TransactionException;
@@ -1169,7 +1180,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     added.setCreateUserId(indexed.getCreateUserId());
     when(studyDAO.findDatasetIdsByStudyId(indexed.getStudyId())).thenReturn(List.of(1, 2));
     when(esConfig.getDatasetIndexName()).thenReturn("dataset");
-    mockElasticSearchResponse("{\"errors\":false,\"items\":[]}");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\"}},{\"index\":{\"_id\":\"2\"}}]}");
 
     assertEquals(
         new ElasticSearchService.Reindex(Set.of(1, 2), Set.of()),
@@ -1261,6 +1273,55 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testAcknowledgedIdsAreOnlyDatasetIdsWithNoError() {
+    JsonObject body =
+        JsonParser.parseString(
+                """
+                {"items":[{"index":{"_id":"1"}},{"index":{"_id":"2","error":{}}},
+                 {"index":{"_id":"stray"}},{"index":{"_id":{}}},{"index":{}}]}""")
+            .getAsJsonObject();
+
+    assertEquals(Set.of(1), ElasticSearchService.acknowledgedIds(body));
+  }
+
+  @Test
+  void testReindexIndexedDatasetsReportsOnlyTheDatasetNoItemAcknowledges() throws IOException {
+    DatasetRecord datasetRecord = createDatasetRecord();
+    Dataset acknowledged = datasetRecord.dataset;
+    Dataset unacknowledged =
+        createDataset(
+            datasetRecord.createUser,
+            datasetRecord.updateUser,
+            new DataUseBuilder().setGeneralUse(true).build(),
+            datasetRecord.dac);
+    unacknowledged.setStudyId(acknowledged.getStudyId());
+    acknowledged.setDatasetId(1);
+    unacknowledged.setDatasetId(2);
+    acknowledged.setIndexedDate(new Date());
+    unacknowledged.setIndexedDate(new Date());
+    when(datasetDAO.findDatasetsByIdList(any())).thenReturn(List.of(acknowledged, unacknowledged));
+    when(studyDAO.findStudyById(acknowledged.getStudyId())).thenReturn(datasetRecord.study);
+    when(userDao.findUserById(any())).thenReturn(datasetRecord.createUser);
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\"}}]}");
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(1, 2), Set.of(2)),
+        service.reindexIndexedDatasets(Set.of(1, 2)));
+  }
+
+  @Test
+  void testReindexIndexedDatasetsReportsADatasetNoItemAcknowledges() throws IOException {
+    indexedDataset();
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"errors\":false}");
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(1), Set.of(1)),
+        service.reindexIndexedDatasets(Set.of(1)));
+  }
+
+  @Test
   void testReindexIndexedDatasetsReportsEveryDatasetWhenNoRejectionNamesOne() throws IOException {
     Dataset dataset = new Dataset();
     dataset.setDatasetId(1);
@@ -1302,7 +1363,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
     assertEquals(
         new ElasticSearchService.Reindex(
-            Set.of(dataset.getDatasetId()), Set.of(dataset.getDatasetId())),
+            Set.of(dataset.getDatasetId()), Set.of(dataset.getDatasetId()), true),
         service.reindexIndexedDatasets(Set.of(dataset.getDatasetId())));
   }
 
@@ -1421,6 +1482,345 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
           new String(
               capturedRequest.getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8));
     }
+  }
+
+  private ElasticSearchService serviceWithEsAccessDisabled() {
+    when(esConfig.isSearchesDisabled()).thenReturn(true);
+    when(esConfig.isIndexingDisabled()).thenReturn(true);
+    return new ElasticSearchService(
+        jdbi,
+        datasetServiceDAO,
+        esClient,
+        esConfig,
+        ontologyService,
+        new AssetDataUse(translationUtil),
+        true);
+  }
+
+  @Test
+  void testDisabledIndexingSendsAndDeletesNothing() throws IOException {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    Instant removedAt = Instant.parse("2026-12-15T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(removedAt);
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(), Set.of()),
+        disabled.reindexIndexedDatasets(List.of(1)));
+    try (var indexed = disabled.indexDataset(1);
+        var sent = disabled.indexDatasetTerms(List.of(new DatasetTerm()));
+        var deleted = disabled.deleteIndex(1, 2)) {
+      assertEquals(200, indexed.getStatus());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(indexed).orElseThrow());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(sent).orElseThrow());
+      assertEquals(200, deleted.getStatus());
+    }
+    verifyNoInteractions(esClient);
+    verify(datasetDAO).clearDatasetIndexConfirmed(1, removedAt);
+  }
+
+  @Test
+  void testDisabledIndexingSendsNoListAndSaysSo() throws IOException {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+
+    try (var response = disabled.indexDatasetList(List.of(new Dataset()))) {
+      assertEquals(200, response.getStatus());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(response).orElseThrow());
+    }
+    assertTrue(disabled.isIndexingDisabled());
+    assertFalse(service.isIndexingDisabled());
+    verifyNoInteractions(esClient);
+  }
+
+  @Test
+  void testDisabledIndexingRefusesTheBulkIndex() {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    List<Integer> datasetIds = List.of(1);
+
+    assertThrows(ConsentConflictException.class, () -> disabled.indexDatasetIds(datasetIds));
+    verifyNoInteractions(esClient);
+  }
+
+  @Test
+  void testDisabledIndexingLeavesThePublicationCheckIncomplete() {
+    PublicationCheck check = serviceWithEsAccessDisabled().checkPublication();
+
+    assertFalse(check.complete());
+    assertEquals("Elasticsearch indexing is disabled", check.problem());
+    verifyNoInteractions(esClient);
+    verify(datasetDAO, never()).findIndexStates();
+  }
+
+  @Test
+  void testDisabledSearchesAnswerUnavailable() {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    String query = "{\"query\": {\"match_all\": {}}}";
+
+    assertThrows(ServiceUnavailableException.class, () -> disabled.searchDatasets(query));
+    assertThrows(ServiceUnavailableException.class, () -> disabled.searchDatasetsStream(query));
+    verifyNoInteractions(esClient);
+  }
+
+  private ElasticSearchService serviceWithRowWrites() {
+    ElasticSearchService writesOn =
+        new ElasticSearchService(
+            jdbi,
+            datasetServiceDAO,
+            esClient,
+            esConfig,
+            ontologyService,
+            new AssetDataUse(translationUtil),
+            true);
+    writesOn.setIndexKey("_index");
+    return writesOn;
+  }
+
+  /** A delete answer; with {@code ignore=404} the client returns it whatever its status. */
+  private void mockDeleteResponse(String body) throws IOException {
+    Response response = mock(Response.class);
+    when(esClient.performRequest(any())).thenReturn(response);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+  }
+
+  @Test
+  void testDeleteExtraDocumentEncodesAnIdThatNamesNoDataset() throws IOException {
+    mockDeleteResponse("{\"_id\":\"a b/c\",\"result\":\"deleted\"}");
+
+    assertTrue(serviceWithRowWrites().deleteExtraDocument("a b/c"));
+
+    verify(esClient).performRequest(request.capture());
+    assertEquals("/dataset/_doc/a%20b%2Fc", request.getValue().getEndpoint());
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void testDeleteExtraDocumentClearsTheConfirmationOfADataset() throws IOException {
+    Instant boundary = Instant.parse("2026-12-14T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"deleted\"}");
+
+    assertTrue(serviceWithRowWrites().deleteExtraDocument("7"));
+
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsADeleteThatFoundNoDocument() throws IOException {
+    Instant boundary = Instant.parse("2026-12-14T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"not_found\"}");
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("7"));
+
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void testRefreshIndexFailsWhenAShardFailedToRefresh() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"_shards\":{\"total\":2,\"successful\":1,\"failed\":1}}");
+
+    assertThrows(IOException.class, () -> service.refreshIndex());
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsAnUnconfirmedDeleteOfADataset() throws IOException {
+    mockDeleteResponse("{\"error\":\"index_closed_exception\"}");
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("7"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentReadsTheAnswerOfARefusedDelete() throws IOException {
+    ResponseException refused = esError(409);
+    when(esClient.performRequest(any())).thenThrow(refused);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsADeleteWithNoAnswer() throws IOException {
+    Response response = mock(Response.class);
+    when(esClient.performRequest(any())).thenReturn(response);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"_shards\":{}}",
+        "{\"_shards\":{\"failed\":\"none\"}}",
+        "{\"_shards\":[]}"
+      })
+  void testRefreshIndexAcceptsAnAnswerThatNamesNoFailedShard(String body) throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(body);
+
+    assertDoesNotThrow(() -> service.refreshIndex());
+  }
+
+  @Test
+  void testRefreshIndexRefreshesTheConfiguredIndex() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"_shards\":{\"failed\":0}}");
+
+    service.refreshIndex();
+
+    verify(esClient).performRequest(request.capture());
+    assertEquals("/dataset/_refresh", request.getValue().getEndpoint());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", " ", ".", ".."})
+  void testDeleteExtraDocumentRefusesAnIdThatCouldNameTheIndex(String id) throws IOException {
+    assertFalse(serviceWithRowWrites().deleteExtraDocument(id));
+
+    verifyNoInteractions(esClient);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{\"error\":\"index_closed_exception\"}", "{\"result\":5}"})
+  void testDeleteExtraDocumentReportsAnUnconfirmedDelete(String body) throws IOException {
+    mockDeleteResponse(body);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  /** Dataset 1, found by the lookup and not published. */
+  private void unpublishedDataset() {
+    Dataset dataset = new Dataset();
+    dataset.setDatasetId(1);
+    when(datasetDAO.findDatasetsByIdList(List.of(1))).thenReturn(List.of(dataset));
+  }
+
+  @Test
+  void aSendWithRowWritesLeavesTheIndexedDateAlone() throws IOException {
+    indexedDataset();
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\",\"status\":200}}]}");
+
+    try (var response = serviceWithRowWrites().indexDataset(1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
+    verify(datasetDAO).confirmDatasetsIndexed(Set.of(1));
+  }
+
+  @Test
+  void aSendWithRowWritesSkipsADatasetThatIsNotPublished() throws IOException {
+    unpublishedDataset();
+
+    try (var response = serviceWithRowWrites().indexDataset(1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+      assertEquals(Optional.of(Set.of()), ElasticSearchService.rejectedIds(response));
+    }
+    verifyNoInteractions(esClient);
+    verify(datasetDAO, never()).updateDatasetsIndexedDate(any());
+  }
+
+  @Test
+  void aSendWithRowWritesSendsOnlyThePublishedDatasets() throws IOException {
+    Dataset unpublished = createDatasetRecord().dataset;
+    unpublished.setDatasetId(2);
+    unpublished.setIndexedDate(null);
+    indexedDatasetFoundWith(unpublished);
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\",\"status\":200}}]}");
+
+    try (var _ = serviceWithRowWrites().indexDatasets(List.of(1, 2))) {
+      verify(esClient).performRequest(request.capture());
+    }
+    String bulk =
+        new String(
+            request.getValue().getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+    assertTrue(bulk.contains("\"_id\": \"1\""));
+    assertFalse(bulk.contains("\"_id\": \"2\""));
+  }
+
+  @Test
+  void aStudyReindexWithRowWritesSkipsANewDatasetThatIsNotPublished() {
+    unpublishedDataset();
+    when(studyDAO.findDatasetIdsByStudyId(5)).thenReturn(List.of(1));
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(), Set.of()),
+        serviceWithRowWrites().indexStudy(5, Set.of(1)));
+    verifyNoInteractions(esClient);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"deleted", "not_found"})
+  void aRemovalWithRowWritesDeletesTheDocumentById(String result) throws IOException {
+    Instant boundary = Instant.parse("2026-12-11T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"%s\"}".formatted(result));
+
+    try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_OK, response.getStatus());
+    }
+    verify(esClient).performRequest(request.capture());
+    assertEquals("DELETE", request.getValue().getMethod());
+    assertEquals("/dataset/_doc/7", request.getValue().getEndpoint());
+    assertEquals("404", request.getValue().getParameters().get("ignore"));
+    assertEquals("true", request.getValue().getParameters().get("refresh"));
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+    verifyNoInteractions(datasetServiceDAO);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"result\":\"noop\"}",
+        "{\"error\":{\"type\":\"index_not_found_exception\"}}",
+        "not json"
+      })
+  void aRemovalWithRowWritesReportsAnUnconfirmedDelete(String body) throws IOException {
+    mockDeleteResponse(body);
+
+    try (var response = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+    }
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesAnswersAnErrorStatusWithItsBody() throws IOException {
+    String body = "{\"error\":{\"type\":\"index_closed_exception\"},\"status\":400}";
+    Response response = mock(Response.class);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+    ResponseException rejected = mock(ResponseException.class);
+    when(rejected.getResponse()).thenReturn(response);
+    when(esClient.performRequest(any())).thenThrow(rejected);
+
+    try (var answer = serviceWithRowWrites().deleteIndex(7, 1)) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, answer.getStatus());
+      assertEquals(body, answer.getEntity());
+    }
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void aRemovalWithRowWritesThrowsWhenElasticsearchDoesNotAnswer() throws IOException {
+    when(esClient.performRequest(any())).thenThrow(new IOException("timed out"));
+    ElasticSearchService writesOn = serviceWithRowWrites();
+
+    assertThrows(IOException.class, () -> writesOn.deleteIndex(7, 1));
+  }
+
+  @Test
+  void aRemovalWithRowWritesUsesTheDocumentTypeOfAnOldCluster() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset-v6");
+    mockDeleteResponse("{\"result\":\"deleted\"}");
+    ElasticSearchService writesOn = serviceWithRowWrites();
+    writesOn.setIndexKey("_type");
+
+    try (var _ = writesOn.deleteIndex(7, 1)) {
+      verify(esClient).performRequest(request.capture());
+    }
+    assertEquals("/dataset-v6/dataset/7", request.getValue().getEndpoint());
   }
 
   @Test
@@ -1597,6 +1997,108 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
       String received = IOUtils.toString(inputStream, Charset.defaultCharset());
       assertEquals(mockResponse, received);
     }
+  }
+
+  /**
+   * Elasticsearch's client throws a ResponseException for a 400 whose message names the cluster
+   * host and holds Elasticsearch's error body. Both searches answer it with a generic IOException,
+   * which Resource returns as a 400, so neither reaches the caller.
+   */
+  @Test
+  void aRejectedStreamSearchThrowsAGenericError() throws IOException {
+    ResponseException rejected = esError(400);
+    assertTrue(rejected.getMessage().contains(ES_HOST));
+    when(esClient.performRequest(any())).thenThrow(rejected);
+
+    assertGenericQueryError(
+        assertThrows(IOException.class, () -> service.searchDatasetsStream(QUERY)));
+  }
+
+  /** The query passes validation, and Elasticsearch rejects the search itself. */
+  @Test
+  void aRejectedSearchThrowsAGenericError() throws IOException {
+    ResponseException rejected = esError(400);
+    Response valid = mock(Response.class);
+    when(valid.getStatusLine()).thenReturn(new BasicStatusLine(HttpVersion.HTTP_1_1, 200, "OK"));
+    when(valid.getEntity())
+        .thenReturn(new NStringEntity("{\"valid\":true}", ContentType.APPLICATION_JSON));
+    when(esClient.performRequest(any()))
+        .thenAnswer(
+            invocation -> {
+              Request request = invocation.getArgument(0);
+              if (request.getEndpoint().endsWith("/_search")) {
+                throw rejected;
+              }
+              return valid;
+            });
+
+    assertGenericQueryError(assertThrows(IOException.class, () -> service.searchDatasets(QUERY)));
+  }
+
+  private static void assertGenericQueryError(IOException thrown) {
+    assertEquals(IOException.class, thrown.getClass());
+    assertEquals("Invalid Elasticsearch query", thrown.getMessage());
+  }
+
+  /**
+   * Any other refusal, such as a 403 for an expired key or a 503, is not the caller's query, so it
+   * is thrown unchanged and Resource returns a generic 500.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {403, 404, 429, 503})
+  void anotherRefusalThrowsElasticsearchsError(int status) throws IOException {
+    ResponseException refused = esError(status);
+    when(esClient.performRequest(any())).thenThrow(refused);
+
+    assertSame(
+        refused, assertThrows(ResponseException.class, () -> service.searchDatasetsStream(QUERY)));
+  }
+
+  /**
+   * The client rewraps a transport failure, such as an unknown host, as a plain IOException with
+   * the host in its message, which Resource would return in a 400. It becomes an exception no
+   * handler maps, with a generic message.
+   */
+  @Test
+  void anUnreachableClusterThrowsAGenericError() throws IOException {
+    IOException transport = new IOException(ES_HOST + ": Name or service not known");
+    when(esClient.performRequest(any())).thenThrow(transport);
+
+    IOException thrown = assertThrows(IOException.class, () -> service.searchDatasetsStream(QUERY));
+    assertEquals(ElasticSearchService.ElasticSearchUnavailableException.class, thrown.getClass());
+    assertFalse(thrown.getMessage().contains(ES_HOST));
+    assertSame(transport, thrown.getCause());
+  }
+
+  /**
+   * A 400 for a request Consent built, such as the bulk index body, is Consent's own fault, not a
+   * query the caller wrote, so it is thrown unchanged and Resource returns a generic 500.
+   */
+  @Test
+  void aRejectedIndexRequestThrowsElasticsearchsError() throws IOException {
+    ResponseException rejected = esError(400);
+    when(esClient.performRequest(any())).thenThrow(rejected);
+
+    assertSame(
+        rejected,
+        assertThrows(ResponseException.class, () -> service.indexDatasetTerms(List.of(term(1)))));
+  }
+
+  private static final String QUERY = "{ \"query\": { \"query_string\": { \"query\": \"GRU\" } } }";
+
+  private static final String ES_HOST = "cluster.example.es.io";
+
+  private static ResponseException esError(int status) throws IOException {
+    Response response = mock(Response.class);
+    when(response.getRequestLine())
+        .thenReturn(new BasicRequestLine("GET", "/dataset/_search", HttpVersion.HTTP_1_1));
+    when(response.getHost()).thenReturn(new HttpHost(ES_HOST, 443, "https"));
+    when(response.getStatusLine())
+        .thenReturn(new BasicStatusLine(HttpVersion.HTTP_1_1, status, "reason"));
+    when(response.getEntity())
+        .thenReturn(
+            new StringEntity("{\"error\":\"index dataset\"}", ContentType.APPLICATION_JSON));
+    return new ResponseException(response);
   }
 
   @ParameterizedTest
@@ -1833,5 +2335,158 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     service.setIndexKey(null);
     mockElasticSearchResponse("{}");
     assertEquals("_index", service.getIndexKey());
+  }
+
+  private Response esResponse(String body) {
+    Response response = mock(Response.class);
+    BasicStatusLine status =
+        new BasicStatusLine(HttpVersion.HTTP_1_1, 200, fromStatusCode(200).getReasonPhrase());
+    when(response.getStatusLine()).thenReturn(status);
+    when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+    return response;
+  }
+
+  private static String scanPage(long total, String... ids) {
+    return scanPage("scroll", total, ids);
+  }
+
+  private static String scanPage(String scrollId, long total, String... ids) {
+    String hits =
+        Arrays.stream(ids).map("{\"_id\": \"%s\"}"::formatted).collect(Collectors.joining(","));
+    return """
+        {"_scroll_id": "%s", "timed_out": false, "_shards": {"failed": 0},
+         "hits": {"total": {"value": %d}, "hits": [%s]}}
+        """
+        .formatted(scrollId, total, hits);
+  }
+
+  private void stubScan(String... pages) throws IOException {
+    List<Response> responses = new ArrayList<>();
+    for (String page : pages) {
+      responses.add(esResponse(page));
+    }
+    responses.add(mock(Response.class));
+    when(esClient.performRequest(any()))
+        .thenReturn(
+            responses.getFirst(), responses.subList(1, responses.size()).toArray(Response[]::new));
+  }
+
+  @Test
+  void testScanDocumentIdsReadsEachPageAndClearsTheScroll() throws IOException {
+    stubScan(scanPage("a", 3, "1", "2"), scanPage("b", 3, "3"), scanPage("c", 3));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertEquals(List.of("1", "2", "3"), scan.ids());
+    assertNull(scan.problem());
+    ArgumentCaptor<Request> requests = ArgumentCaptor.forClass(Request.class);
+    verify(esClient, times(4)).performRequest(requests.capture());
+    List<String> bodies = new ArrayList<>();
+    for (Request sent : requests.getAllValues()) {
+      bodies.add(EntityUtils.toString(sent.getEntity()));
+    }
+    assertTrue(bodies.get(0).contains("\"_source\": false"));
+    assertTrue(bodies.get(1).contains("\"a\""));
+    assertTrue(bodies.get(2).contains("\"b\""));
+    assertEquals("DELETE", requests.getAllValues().get(3).getMethod());
+    assertTrue(bodies.get(3).contains("\"c\""));
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenItReadsFewerIdsThanTheTotal() throws IOException {
+    stubScan(scanPage(3, "1"), scanPage(3));
+
+    assertEquals("Read 1 of 3 documents", service.scanDocumentIds().problem());
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenAShardFails() throws IOException {
+    stubScan(
+        scanPage(1, "1")
+            .replace("\"failed\": 0", "\"failed\": 1")
+            .replace("\"total\": {\"value\": 1}, ", ""));
+
+    assertEquals("An Elasticsearch shard failed", service.scanDocumentIds().problem());
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenARequestTimesOut() throws IOException {
+    stubScan(scanPage(1, "1").replace("\"timed_out\": false", "\"timed_out\": true"));
+
+    assertEquals("An Elasticsearch request timed out", service.scanDocumentIds().problem());
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenALaterPageFails() throws IOException {
+    stubScan(
+        scanPage("a", 3, "1", "2"), scanPage("b", 3).replace("\"failed\": 0", "\"failed\": 2"));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertEquals("An Elasticsearch shard failed", scan.problem());
+    assertEquals(List.of("1", "2"), scan.ids());
+  }
+
+  @Test
+  void testScanDocumentIdsKeepsTheScrollIdWhenAPageOmitsIt() throws IOException {
+    stubScan(
+        scanPage("a", 3, "1", "2"),
+        "{\"hits\": {\"hits\": [{\"_id\": \"3\"}]}}",
+        "{\"_shards\": {}, \"hits\": {\"hits\": []}}");
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertNull(scan.problem());
+    assertEquals(List.of("1", "2", "3"), scan.ids());
+    ArgumentCaptor<Request> requests = ArgumentCaptor.forClass(Request.class);
+    verify(esClient, times(4)).performRequest(requests.capture());
+    assertTrue(EntityUtils.toString(requests.getAllValues().get(2).getEntity()).contains("\"a\""));
+  }
+
+  @Test
+  void testScanDocumentIdsIsCompleteWhenClearingTheScrollFails() throws IOException {
+    Response first = esResponse(scanPage(1, "1"));
+    Response last = esResponse(scanPage(1));
+    when(esClient.performRequest(any()))
+        .thenReturn(first, last)
+        .thenThrow(new IOException("clear failed"));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertNull(scan.problem());
+    assertEquals(List.of("1"), scan.ids());
+  }
+
+  @Test
+  void testScanDocumentIdsIsIncompleteWhenARequestFails() throws IOException {
+    when(esClient.performRequest(any())).thenThrow(new IOException("down"));
+
+    PublicationCheck.DocumentScan scan = service.scanDocumentIds();
+
+    assertEquals("The Elasticsearch scan failed", scan.problem());
+    assertEquals(List.of(), scan.ids());
+  }
+
+  @Test
+  void testCheckPublicationSkipsTheDatabaseWhenTheScanIsIncomplete() throws IOException {
+    when(esClient.performRequest(any())).thenThrow(new IOException("down"));
+
+    PublicationCheck check = service.checkPublication();
+
+    assertFalse(check.complete());
+    verify(datasetDAO, never()).findIndexStates();
+  }
+
+  @Test
+  void testCheckPublicationComparesTheScanWithTheIndexDates() throws IOException {
+    stubScan(scanPage(1, "2"), scanPage(1));
+    when(datasetDAO.findIndexStates())
+        .thenReturn(List.of(new PublicationCheck.IndexState(1, true, false, false)));
+
+    PublicationCheck check = service.checkPublication();
+
+    assertTrue(check.complete());
+    assertEquals(List.of(1), check.disagreements().get(Disagreement.INDEXED_WITHOUT_DOCUMENT));
+    assertEquals(List.of(2), check.disagreements().get(Disagreement.DOCUMENT_WITHOUT_DATASET));
   }
 }

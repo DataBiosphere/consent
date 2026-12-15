@@ -17,12 +17,14 @@ public interface DashboardSearchService {
   long getDataSubmissionCount(User user);
 
   /**
-   * Data Library counts scoped to public studies or the caller's DACs and, for chairs only, the
-   * dataset count shown by My DAC's Datasets.
+   * Data Library counts scoped to public studies and studies in the caller's DACs and, for chairs
+   * only, the dataset count shown by My DAC's Datasets. The PostgreSQL provider also counts studies
+   * the caller created or keeps, and a dataset the caller created without its study.
    */
-  DacSearchCounts getDacSearchCounts(boolean isChair, List<Integer> dacIds);
+  DacSearchCounts getDacSearchCounts(User user, boolean isChair, List<Integer> dacIds);
 
-  InstitutionLibrary getInstitutionLibraryCounts(Integer institutionId);
+  /** The published datasets that users of the caller's institution created, and their studies. */
+  InstitutionLibrary getInstitutionLibraryCounts(User user);
 
   record DacSearchCounts(DataLibrary dataLibrary, long dacDatasets) {}
 }

@@ -19,6 +19,7 @@ import org.broadinstitute.consent.http.rules.DACAutomationRule;
 import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
 import org.broadinstitute.consent.http.rules.GeneralResearchUseV1;
 import org.broadinstitute.consent.http.rules.RuleState;
+import org.broadinstitute.consent.http.service.dao.DACAutomationRuleServiceDAO;
 import org.broadinstitute.consent.http.service.dao.VoteServiceDAO;
 import org.junit.jupiter.api.Test;
 
@@ -52,6 +53,7 @@ class DACAutomationRuleServiceTransactionTest extends DAOTestHelper {
     DACAutomationRuleService service =
         new DACAutomationRuleService(
             jdbi,
+            new DACAutomationRuleServiceDAO(jdbi),
             failingVoteServiceDAO,
             mock(VoteService.class),
             mock(ElasticSearchService.class),

@@ -42,8 +42,7 @@ public class SigningOfficialDashboardService {
             executorService);
     var libraryCounts =
         CompletableFuture.supplyAsync(
-            () -> dashboardSearchService.getInstitutionLibraryCounts(user.getInstitutionId()),
-            executorService);
+            () -> dashboardSearchService.getInstitutionLibraryCounts(user), executorService);
 
     DashboardDatabaseCounts db = join(databaseCounts);
     long inProcess = db.darTotal() - db.darApproved() - db.darCanceled();

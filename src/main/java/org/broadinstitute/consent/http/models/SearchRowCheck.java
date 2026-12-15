@@ -1,0 +1,11 @@
+package org.broadinstitute.consent.http.models;
+
+import java.util.List;
+
+/**
+ * The search table against the published set ({@code indexed_date}); ids only, in id order.
+ *
+ * @param missing published datasets without a search row
+ * @param extra search rows of datasets that are not published
+ */
+public record SearchRowCheck(List<Integer> missing, List<Integer> extra) {}

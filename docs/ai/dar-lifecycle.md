@@ -381,8 +381,7 @@ review bots have repeatedly claimed this opens a second pooled connection; it do
 
 ## Verification checklist
 
-- DAO and migration tests run locally (Testcontainers + Docker). Run them; don't defer to CI. Run
-  DAO suites one at a time: they all bind port 8180.
+- DAO and migration tests run locally (Testcontainers + Docker). Run them; don't defer to CI.
 - For grant or approval queries, test three cases: no closeout, a real closeout (progress report
   with a parent), and a supplement on an original DAR (must not close anything).
 - Check real data shapes in `localdb` (schema `consent`) before tightening a predicate. Confirm which

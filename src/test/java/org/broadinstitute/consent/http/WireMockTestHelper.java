@@ -8,8 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestPlan;
 
-public class WireMockTestHelper extends AbstractTestHelper
-    implements TestExecutionListener, WithWireMock {
+public class WireMockTestHelper extends AbstractTestHelper implements TestExecutionListener {
 
   public static final WireMockServer wireMockServer = new WireMockServer(options().dynamicPort());
 
@@ -22,11 +21,6 @@ public class WireMockTestHelper extends AbstractTestHelper
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
-  }
-
-  @Override
-  public void testPlanExecutionFinished(@NonNull TestPlan testPlan) {
-    stop(wireMockServer);
   }
 
   @BeforeEach

@@ -1,0 +1,12 @@
+type: object
+properties:
+  missing:
+    type: array
+    description: Published datasets without a search row, in id order.
+    items:
+      type: integer
+  extra:
+    type: array
+    description: Search rows of datasets that are not published, in id order.
+    items:
+      type: integer

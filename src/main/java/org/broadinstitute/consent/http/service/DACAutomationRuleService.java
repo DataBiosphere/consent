@@ -1,16 +1,12 @@
 package org.broadinstitute.consent.http.service;
 
-import static java.util.Objects.isNull;
-
 import com.google.common.annotations.VisibleForTesting;
 import com.google.inject.Inject;
 import jakarta.ws.rs.core.Response;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -36,6 +32,8 @@ import org.broadinstitute.consent.http.rules.DACAutomationRule;
 import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
 import org.broadinstitute.consent.http.rules.RuleImplementationInterface;
 import org.broadinstitute.consent.http.rules.Rules;
+import org.broadinstitute.consent.http.service.dao.DACAutomationRuleServiceDAO;
+import org.broadinstitute.consent.http.service.dao.DACAutomationRuleServiceDAO.RuleToggle;
 import org.broadinstitute.consent.http.service.dao.VoteServiceDAO;
 import org.broadinstitute.consent.http.util.ComplianceLogger;
 import org.broadinstitute.consent.http.util.ConsentLogger;
@@ -52,6 +50,7 @@ public class DACAutomationRuleService implements ConsentLogger {
   private final UserDAO userDAO;
   private final VoteDAO voteDAO;
   private final VoteService voteService;
+  private final DACAutomationRuleServiceDAO ruleServiceDAO;
   private final VoteServiceDAO voteServiceDAO;
   private final ElasticSearchService elasticSearchService;
   private final ExecutorService executorService;
@@ -67,10 +66,12 @@ public class DACAutomationRuleService implements ConsentLogger {
   @Inject
   public DACAutomationRuleService(
       Jdbi jdbi,
+      DACAutomationRuleServiceDAO ruleServiceDAO,
       VoteServiceDAO voteServiceDAO,
       VoteService voteService,
       ElasticSearchService elasticSearchService,
       ExecutorService executorService) {
+    this.ruleServiceDAO = ruleServiceDAO;
     this.elasticSearchService = elasticSearchService;
     this.executorService = executorService;
     this.dataAccessRequestDAO = jdbi.onDemand(DataAccessRequestDAO.class);
@@ -103,24 +104,23 @@ public class DACAutomationRuleService implements ConsentLogger {
     return ruleDAO.findAllDACAutomationRulesByDACId(dacId);
   }
 
+  /**
+   * Toggles the rule in the transaction of {@link DACAutomationRuleServiceDAO#toggleRule}. The send
+   * to Elasticsearch is queued after the commit, so a failed transaction queues nothing.
+   */
   public AutomationRuleToggleResponse toggleRule(Integer dacId, Integer ruleId, User user)
       throws ConsentConflictException, UnprocessableEntityException {
-    List<DACAutomationRule> dacRules = ruleDAO.findAllDACAutomationRulesByDACId(dacId);
-    DACAutomationRule ruleBeingToggled =
-        dacRules.stream()
-            .filter(r -> Objects.equals(r.id(), ruleId))
-            .findFirst()
-            .orElseThrow(() -> new UnprocessableEntityException("Rule ID not found."));
-    if (!isNull(ruleBeingToggled.enabledByUserId())) {
-      ruleDAO.auditedDeleteDACRuleSetting(dacId, ruleId, user.getUserId());
-      reindexDatasetsForRuleChange(dacId);
+    RuleToggle toggle = ruleServiceDAO.toggleRule(dacId, ruleId, user.getUserId());
+    reindexDatasetsForRuleChange(dacId);
+    if (!toggle.enabled()) {
       return new AutomationRuleToggleResponse(ruleId, false, -1, null, null);
     }
-    Instant activationDate =
-        ruleDAO.auditedInsertDACRuleSetting(dacId, ruleId, user.getUserId()).activationDate();
-    reindexDatasetsForRuleChange(dacId);
     return new AutomationRuleToggleResponse(
-        ruleId, true, activationDate.toEpochMilli(), user.getDisplayName(), user.getEmail());
+        ruleId,
+        true,
+        toggle.activationDate().toEpochMilli(),
+        user.getDisplayName(),
+        user.getEmail());
   }
 
   /**
@@ -193,11 +193,7 @@ public class DACAutomationRuleService implements ConsentLogger {
   private void reindexDatasetsForDac(Integer dacId) {
     try {
       // Covers datasets carrying the DAC as a property as well as those assigned to it directly
-      List<Integer> datasetIds =
-          datasetDAO.findDatasetsAssociatedWithDac(dacId).stream()
-              .map(Dataset::getDatasetId)
-              .distinct()
-              .toList();
+      List<Integer> datasetIds = ruleServiceDAO.findDatasetIdsToIndex(dacId);
       if (datasetIds.isEmpty()) {
         return;
       }

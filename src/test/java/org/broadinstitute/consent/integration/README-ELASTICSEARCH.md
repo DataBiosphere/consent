@@ -9,7 +9,8 @@ thing to know:
 - **Locally, they run by default.** The `excludedTestGroups` property defaults to empty, so a plain
   `./mvnw test` includes them.
 - **In CI they do not.** GitHub Actions sets `CI=true`, which activates the `ci` profile in `pom.xml`
-  and sets `excludedTestGroups=elasticsearch`.
+  and sets `excludedTestGroups=elasticsearch,large-search-corpus` (the second tag is the large
+  search corpus loads, not an Elasticsearch test).
 
 So `-DexcludedTestGroups=` is needed only when `CI=true` is set in your environment — which is true of
 CI jobs and of some devcontainers. It is harmless otherwise, and the examples below include it so they
@@ -45,7 +46,7 @@ Run a single test method:
   -DexcludedTestGroups=
 ```
 
-Skip them locally the way CI does:
+Skip them locally (CI also skips `large-search-corpus`; add it to match CI exactly):
 
 ```bash
 ./mvnw clean test -DexcludedTestGroups=elasticsearch

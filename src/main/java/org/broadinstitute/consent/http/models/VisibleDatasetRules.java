@@ -17,7 +17,8 @@ import java.util.stream.Collectors;
  *     {@code dataUse} projection.
  * @param approvedRule Hide a controlled dataset that its DAC has not approved. Only in the library
  *     scopes.
- * @param scope The datasets the request asks for. The DAC scope takes no public rule.
+ * @param scope The datasets the request asks for. The DAC scope takes no public rule; the DAC
+ *     library scope needs it.
  * @throws IllegalArgumentException for a grant or rule that the contract does not allow in the
  *     scope
  */
@@ -37,16 +38,22 @@ public record VisibleDatasetRules(
     if (submittedDarGrant && !(scope instanceof Datasets)) {
       throw new IllegalArgumentException("The submitted DAR grant applies to the dataset scope");
     }
-    if (approvedRule && !(scope instanceof FullLibrary || scope instanceof Library)) {
+    if (approvedRule
+        && !(scope instanceof FullLibrary
+            || scope instanceof Library
+            || scope instanceof DacLibrary)) {
       throw new IllegalArgumentException("The approved rule applies to the library scopes");
     }
     if (publicRule && scope instanceof Dacs) {
       throw new IllegalArgumentException("The DAC scope takes no public rule");
     }
+    if (!publicRule && scope instanceof DacLibrary) {
+      throw new IllegalArgumentException("The DAC library scope needs the public rule");
+    }
   }
 
   public sealed interface Scope
-      permits FullLibrary, Library, OwnedByCaller, Study, Datasets, Dacs {}
+      permits FullLibrary, Library, DacLibrary, OwnedByCaller, Study, Datasets, Dacs {}
 
   public record FullLibrary() implements Scope {}
 
@@ -65,6 +72,18 @@ public record VisibleDatasetRules(
               .filter(name -> !name.isBlank())
               .map(name -> name.toLowerCase(Locale.ROOT))
               .collect(Collectors.toUnmodifiableSet());
+    }
+  }
+
+  /**
+   * The library of the DAC dashboard: under the public rule, the datasets of these DACs are visible
+   * and no role sees every study. The caller must check that the user belongs to these DACs: the
+   * scope does not.
+   */
+  public record DacLibrary(Set<Integer> dacIds) implements Scope {
+
+    public DacLibrary {
+      dacIds = Set.copyOf(dacIds);
     }
   }
 

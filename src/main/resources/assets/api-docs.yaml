@@ -679,6 +679,16 @@ paths:
     $ref: './paths/datasetBatch.yaml'
   /api/dataset/index:
     $ref: './paths/datasetIndex.yaml'
+  /api/dataset/index/publication-check:
+    $ref: './paths/datasetIndexPublicationCheck.yaml'
+  /api/dataset/index/restore:
+    $ref: './paths/datasetIndexRestore.yaml'
+  /api/dataset/index/restore/extra-documents:
+    $ref: './paths/datasetIndexRestoreExtraDocuments.yaml'
+  /api/dataset/index/search-rows:
+    $ref: './paths/datasetIndexSearchRows.yaml'
+  /api/dataset/index/search-rows/check:
+    $ref: './paths/datasetIndexSearchRowsCheck.yaml'
   /api/dataset/index/{datasetId}:
     $ref: './paths/datasetIndexById.yaml'
   /api/dataset/search/index:
@@ -691,6 +701,8 @@ paths:
     $ref: './paths/datasetAuthorizedReadersAddDelete.yaml'
   /api/dataset/{identifier}/approvedUsers:
     $ref: './paths/datasetAuthorizedUsers.yaml'
+  /api/dataset/v2/{identifier}/approvedUsers:
+    $ref: './paths/datasetAuthorizedUsersV2.yaml'
   /api/dataset/cleanupEmptyCertificationAndAlternativeSharingFiles:
     $ref: './paths/cleanupEmptyCertificationAndAlternativeSharingFiles.yaml'
   /api/document/{entity}/{entityId}:

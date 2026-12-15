@@ -32,6 +32,7 @@ import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.UserProperty;
 import org.broadinstitute.consent.http.models.UserRole;
 import org.broadinstitute.consent.http.models.mail.MailMessageInsert;
+import org.broadinstitute.consent.http.models.tdr.UserNihLink;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.result.ResultIterable;
 import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
@@ -670,5 +671,47 @@ class UserDAOTest extends DAOTestHelper {
     assertEquals(email, user.getEmail());
     assertEquals(displayName, user.getDisplayName());
     assertNotNull(user.getCreateDate());
+  }
+
+  @Test
+  void testFindNihLinksByUserIdsOrEmails() {
+    User byId = createUser();
+    User byEmail = createUser();
+    User noLink = createUser();
+    User notAsked = createUser();
+    String expirationKey = UserFields.ERA_EXPIRATION_DATE.getValue();
+    userDAO.updateEraCommonsId(byId.getUserId(), "BYID");
+    userDAO.updateEraCommonsId(byEmail.getUserId(), "BYEMAIL");
+    userDAO.updateEraCommonsId(notAsked.getUserId(), "NOTASKED");
+    userPropertyDAO.insertAll(
+        List.of(
+            new UserProperty(byId.getUserId(), expirationKey, "1000"),
+            new UserProperty(byId.getUserId(), UserFields.ERA_STATUS.getValue(), "true"),
+            new UserProperty(byEmail.getUserId(), expirationKey, "2000"),
+            new UserProperty(notAsked.getUserId(), expirationKey, "3000")));
+
+    List<UserNihLink> links =
+        userDAO.findNihLinksByUserIdsOrEmails(
+            List.of(byId.getUserId(), noLink.getUserId()),
+            List.of(byEmail.getEmail().toLowerCase()));
+
+    assertEquals(
+        List.of(
+            new UserNihLink(byId.getUserId(), byId.getEmail(), "BYID", "1000"),
+            new UserNihLink(byEmail.getUserId(), byEmail.getEmail(), "BYEMAIL", "2000"),
+            new UserNihLink(noLink.getUserId(), noLink.getEmail(), null, null)),
+        links);
+    assertTrue(userDAO.findNihLinksByUserIdsOrEmails(List.of(), List.of()).isEmpty());
+  }
+
+  @Test
+  void testFindNihLinksByUserIdsOrEmails_underscoreIsNotAWildcard() {
+    User user = createUser();
+    String email = user.getEmail().toLowerCase();
+    // An underscore in place of one character matches the email only if it is a wildcard.
+    String pattern = "_" + email.substring(1);
+
+    assertTrue(userDAO.findNihLinksByUserIdsOrEmails(List.of(), List.of(pattern)).isEmpty());
+    assertEquals(1, userDAO.findNihLinksByUserIdsOrEmails(List.of(), List.of(email)).size());
   }
 }

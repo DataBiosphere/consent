@@ -1,5 +1,7 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
@@ -7,14 +9,21 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DarState;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.Publication;
+import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
 
 /**
  * The core of the search corpus: one row for each case that the parity tests need (design section
- * 9.4), written out by hand so that no case depends on chance. This part holds the users and the
- * DACs. It is small enough for the tests of a pull request. Nothing here is random, so two calls
- * give equal corpora.
+ * 9.4), written out by hand so that no case depends on chance. It is small enough for the tests of
+ * a pull request. Nothing here is random, so two calls give equal corpora.
  */
 public final class SearchCorpusCore {
 
@@ -28,14 +37,50 @@ public final class SearchCorpusCore {
           UserRoles.CHAIRPERSON,
           UserRoles.MEMBER);
 
+  /** The first alias of the core. It is far above the aliases that a test database gives out. */
+  public static final int FIRST_ALIAS = 900_001;
+
   public static final String DAC_A = "dac-a";
   public static final String DAC_B = "dac-b";
   public static final String DAC_WITHOUT_DATASETS = "dac-without-datasets";
 
-  /** A Member whose only DAC reviews no dataset. */
+  public static final String STUDY_PUBLIC = "study-public";
+  public static final String STUDY_PRIVATE = "study-private";
+  public static final String STUDY_WITHOUT_DATASETS = "study-without-datasets";
+
+  /** A user with no role who created {@link #STUDY_PRIVATE}. */
+  public static final String STUDY_CREATOR = "study-creator";
+
+  /** A user with no role who created one dataset of {@link #STUDY_PRIVATE}. */
+  public static final String DATASET_CREATOR = "dataset-creator";
+
+  /** A user with no role whose email is a data custodian email of {@link #STUDY_PRIVATE}. */
+  public static final String CUSTODIAN = "custodian";
+
+  /**
+   * A user with no role whose email differs from a custodian email of {@link #STUDY_PRIVATE} in
+   * case only. The custodian rule compares with regard to case, so this user is no custodian.
+   */
+  public static final String CUSTODIAN_IN_ANOTHER_CASE = "custodian-in-another-case";
+
+  /** A Member whose only DAC reviews no dataset, so no hidden study is theirs to see. */
   public static final String MEMBER_OF_DAC_WITHOUT_DATASETS = "member-of-dac-without-datasets";
 
   public static final String NO_INSTITUTION = "researcher-without-institution";
+
+  /**
+   * The signing official of the closeout. Each user with an institution shares one, so this user is
+   * at the institution of each researcher of a DAR.
+   */
+  public static final String SIGNING_OFFICIAL = roleUserKey(Set.of(UserRoles.SIGNINGOFFICIAL));
+
+  /** The closeout of the {@link DarState#CLOSED_OUT} DAR. */
+  public static final String CLOSEOUT = "dar-closeout";
+
+  /** The submission age of the DARs whose age decides nothing. */
+  private static final int RECENT_DAYS = 30;
+
+  private static final String CONTROLLED = "controlled";
 
   private SearchCorpusCore() {}
 
@@ -61,8 +106,15 @@ public final class SearchCorpusCore {
         membersOfB.add(key);
       }
     }
+    for (String key :
+        List.of(STUDY_CREATOR, DATASET_CREATOR, CUSTODIAN, CUSTODIAN_IN_ANOTHER_CASE)) {
+      users.add(user(key, Set.of(), true));
+    }
     users.add(user(MEMBER_OF_DAC_WITHOUT_DATASETS, Set.of(UserRoles.MEMBER), true));
     users.add(user(NO_INSTITUTION, Set.of(UserRoles.RESEARCHER), false));
+    for (DarState state : DarState.values()) {
+      users.add(user(researcherKey(state), Set.of(UserRoles.RESEARCHER), true));
+    }
 
     List<DacRow> dacs =
         List.of(
@@ -74,7 +126,309 @@ public final class SearchCorpusCore {
                 Set.of(),
                 Set.of(MEMBER_OF_DAC_WITHOUT_DATASETS)));
 
-    return new SearchCorpus(List.copyOf(users), dacs);
+    String admin = roleUserKey(Set.of(UserRoles.ADMIN));
+    List<StudyRow> studies =
+        List.of(
+            // The description holds the text that a search box splits in its own way: an
+            // identifier, an email address and a URL (design section 9.4).
+            new StudyRow(
+                STUDY_PUBLIC,
+                "Corpus public study",
+                "Follows %s. Contact help@%s or see https://corpus.invalid/study?id=1."
+                    .formatted(
+                        Dataset.parseAliasToIdentifier(FIRST_ALIAS), SearchCorpus.EMAIL_DOMAIN),
+                true,
+                admin,
+                List.of()),
+            // The custodian rule trims the stored email and compares with regard to case
+            // (DatasetService.isCreatorOrCustodian). The first email has spaces around it and
+            // matches its user; the second differs from its user's in case and does not.
+            new StudyRow(
+                STUDY_PRIVATE,
+                "Corpus private study",
+                "A study that is not public.",
+                false,
+                STUDY_CREATOR,
+                List.of(
+                    "  corpus-%s@%s ".formatted(CUSTODIAN, SearchCorpus.EMAIL_DOMAIN),
+                    "Corpus-%s@Corpus.INVALID".formatted(CUSTODIAN_IN_ANOTHER_CASE))),
+            new StudyRow(
+                STUDY_WITHOUT_DATASETS,
+                "Corpus study without datasets",
+                "A public study with no dataset.",
+                true,
+                admin,
+                List.of()));
+
+    List<DatasetRow> datasets = new ArrayList<>();
+    // A published, approved, controlled dataset of each study in each DAC.
+    for (String study : List.of(STUDY_PUBLIC, STUDY_PRIVATE)) {
+      for (String dac : List.of(DAC_A, DAC_B)) {
+        add(datasets, study, dac, admin, CONTROLLED, true, Publication.PUBLISHED);
+      }
+    }
+    add(datasets, STUDY_PRIVATE, DAC_B, DATASET_CREATOR, CONTROLLED, true, Publication.PUBLISHED);
+    add(datasets, null, DAC_A, admin, CONTROLLED, true, Publication.PUBLISHED);
+    // Controlled datasets without approval: not decided, and denied. Registration publishes a
+    // dataset before its DAC decides, so both are published.
+    add(datasets, STUDY_PUBLIC, DAC_A, admin, CONTROLLED, null, Publication.PUBLISHED);
+    add(datasets, STUDY_PUBLIC, DAC_A, admin, CONTROLLED, false, Publication.PUBLISHED);
+    add(datasets, STUDY_PUBLIC, DAC_A, admin, CONTROLLED, true, Publication.UNPUBLISHED);
+    // Datasets without a DAC, and one without the access management property.
+    add(datasets, STUDY_PUBLIC, null, admin, "open", null, Publication.PUBLISHED);
+    add(datasets, STUDY_PUBLIC, null, admin, "external", null, Publication.PUBLISHED);
+    add(datasets, STUDY_PUBLIC, DAC_A, admin, null, true, Publication.PUBLISHED);
+    // The differences of the publication check.
+    for (Publication difference :
+        List.of(
+            Publication.INDEXED_WITHOUT_DOCUMENT,
+            Publication.DOCUMENT_WITHOUT_INDEXED_DATE,
+            Publication.CONFIRMED_WITHOUT_INDEXED_DATE,
+            Publication.INDEXED_UNCONFIRMED,
+            Publication.CONFIRMED_WITHOUT_DOCUMENT,
+            Publication.DATES_WITHOUT_DOCUMENT)) {
+      add(datasets, STUDY_PUBLIC, DAC_A, admin, CONTROLLED, true, difference);
+    }
+    return new SearchCorpus(
+        List.copyOf(users),
+        dacs,
+        studies,
+        List.copyOf(datasets),
+        List.copyOf(assets()),
+        dars(datasets));
+  }
+
+  /**
+   * The DARs: one original in each state, each by a researcher of its own, so a scope that reads
+   * the DARs of a researcher meets one state at a time. A researcher may name only a dataset that
+   * they can see and that its DAC approved (DatasetService.findDatasetIdsNotRequestable,
+   * DataAccessRequestService.validateRequestDatasetsAreApproved), so each DAR names a controlled,
+   * approved, published dataset of the public study. A decided DAR names one of DAC A only: DAC B
+   * has no chair to cast the final vote. The submitted DAR names one in each DAC, so the DAC scope
+   * of either finds it.
+   */
+  private static List<DarRow> dars(List<DatasetRow> datasets) {
+    int inA = requestable(datasets, DAC_A);
+    int inB = requestable(datasets, DAC_B);
+    List<Integer> onlyA = List.of(inA);
+    // The closeout is newer than its parent and filed inside the parent's term, so it, and not the
+    // term, ends the access (DarMetricsDAO.EXPIRATIONS).
+    return List.of(
+        dar(DarState.DRAFT, onlyA, null, false, null),
+        dar(DarState.SUBMITTED, List.of(inA, inB), RECENT_DAYS, false, null),
+        dar(DarState.APPROVED, onlyA, RECENT_DAYS, false, true),
+        dar(DarState.DENIED, onlyA, RECENT_DAYS, false, false),
+        dar(DarState.CANCELED, onlyA, RECENT_DAYS, true, null),
+        dar(DarState.CLOSED_OUT, onlyA, 2 * RECENT_DAYS, false, true),
+        new DarRow(
+            CLOSEOUT,
+            researcherKey(DarState.CLOSED_OUT),
+            darKey(DarState.CLOSED_OUT),
+            onlyA,
+            RECENT_DAYS,
+            false,
+            null,
+            SIGNING_OFFICIAL),
+        dar(DarState.EXPIRED, onlyA, SearchCorpus.TERM_DAYS + RECENT_DAYS, false, true));
+  }
+
+  /** The key of the original DAR in this state. */
+  public static String darKey(DarState state) {
+    return "dar-" + slug(state);
+  }
+
+  /** The key of the researcher of the original DAR in this state. */
+  public static String researcherKey(DarState state) {
+    return "researcher-" + slug(state);
+  }
+
+  private static String slug(DarState state) {
+    return state.name().toLowerCase(Locale.ROOT).replace('_', '-');
+  }
+
+  private static DarRow dar(
+      DarState state,
+      List<Integer> aliases,
+      Integer submittedDaysAgo,
+      boolean canceled,
+      Boolean approved) {
+    return new DarRow(
+        darKey(state),
+        researcherKey(state),
+        null,
+        aliases,
+        submittedDaysAgo,
+        canceled,
+        approved,
+        null);
+  }
+
+  /**
+   * The alias of the first controlled, approved, published dataset of the public study in a DAC.
+   */
+  private static int requestable(List<DatasetRow> datasets, String dacKey) {
+    return datasets.stream()
+        .filter(
+            d ->
+                STUDY_PUBLIC.equals(d.studyKey())
+                    && dacKey.equals(d.dacKey())
+                    && CONTROLLED.equals(d.accessManagement())
+                    && Boolean.TRUE.equals(d.dacApproval())
+                    && d.publication() == Publication.PUBLISHED)
+        .findFirst()
+        .orElseThrow()
+        .alias();
+  }
+
+  /**
+   * The assets. The public study has three or more entries of each kind: two that give each
+   * filtered field (AssetKind#filteredFields) a different value, so a filter keeps one and drops
+   * the other, and a third without any filtered field. The asset rules read the study and its
+   * datasets, so the public study, with datasets in each scope, carries the cases.
+   */
+  private static List<AssetRow> assets() {
+    List<AssetRow> assets = new ArrayList<>();
+    // The description holds the text that a search box splits: an identifier, an email address and
+    // a URL. "MIT" is the license that modelLicense "MI" finds only on the server (registry section
+    // 4). The second model stores cloud as a lone string, as older registrations do. An open entry
+    // can have no primary data use (AssetDataUse), so the fourth model holds the second one.
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.MODELS,
+        """
+        [{"name": "Corpus model A", "format": "ONNX", "license": "MIT", "cloud": ["GCP", "AWS"],
+          "tags": ["genomics", "imaging"], "url": "https://corpus.invalid/models/a",
+          "description": "Uses %s. Ask models@corpus.invalid, https://corpus.invalid/m?id=1",
+          "maintainer": {"name": "Corpus Maintainer", "email": "maintainer@corpus.invalid"},
+          "accessManagement": "controlled",
+          "dataUse": {"generalUse": true, "nonProfitUse": true}},
+         {"name": "Corpus model B", "format": "PyTorch", "license": "Apache-2.0",
+          "cloud": "Azure", "tags": ["Imaging"], "accessManagement": "open",
+          "dataUse": {"ethicsApprovalRequired": true}},
+         {"name": "Corpus model without filtered fields"},
+         {"name": "Corpus model C", "accessManagement": "external",
+          "dataUse": {"hmbResearch": true, "collaboratorRequired": true}}]
+        """
+            .formatted(Dataset.parseAliasToIdentifier(FIRST_ALIAS)));
+    // The second workspace stores tools as a lone string, as older registrations do.
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.WORKSPACES,
+        """
+        [{"name": "Corpus workspace A", "platform": "Terra", "tools": ["Jupyter", "RStudio"],
+          "cloud": ["GCP"], "url": "https://corpus.invalid/workspaces/a",
+          "accessManagement": "controlled",
+          "dataUse": {"generalUse": true, "nonProfitUse": true}},
+         {"name": "Corpus workspace B", "platform": "AnVIL", "tools": "Galaxy",
+          "cloud": ["AWS", "Azure"], "accessManagement": "external",
+          "dataUse": {"hmbResearch": true, "collaboratorRequired": true}},
+         {"name": "Corpus workspace without filtered fields"}]
+        """);
+    // The third has no postMortemInterval and no dateOfCollection. The browser fills both today, so
+    // it passes some interval and date filters there and none on the server (registry section 4).
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.BIOSPECIMENS,
+        """
+        [{"sampleId": "CORPUS-S-1", "donorId": "CORPUS-D-1", "specimenType": "BLOOD",
+          "postMortemInterval": {"value": 6, "unit": "HOURS"}, "dateOfCollection": "2021-03-15",
+          "optionalDataUse": "General research use"},
+         {"sampleId": "CORPUS-S-2", "donorId": "CORPUS-D-2", "specimenType": "TISSUE",
+          "postMortemInterval": {"value": 2, "unit": "DAYS"}, "dateOfCollection": "2023-11-02",
+          "optionalDataUse": "Disease-specific research"},
+         {"sampleId": "CORPUS-S-3"}]
+        """);
+    // The fourth trial's "suspended" is outside the schema enum and in lower case, and no other
+    // trial of the study is suspended: only a filter that ignores case keeps the study for
+    // clinicalTrialStatus "Suspended" (registry section 4).
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.CLINICAL_TRIALS,
+        """
+        [{"title": "Corpus trial A", "registry": "ClinicalTrials.gov", "identifier": "NCT90000001",
+          "status": "Recruiting", "phase": "Phase 2", "interventionType": "Drug",
+          "startDate": "2020-01-01", "endDate": "2022-12-31", "sponsor": "Corpus Sponsor"},
+         {"title": "Corpus trial B", "registry": "ISRCTN", "identifier": "ISRCTN90000002",
+          "status": "Completed", "phase": "Phase 3", "interventionType": "Behavioral",
+          "startDate": "2023-06-01", "endDate": "2025-06-30"},
+         {"title": "Corpus trial without filtered fields"},
+         {"title": "Corpus trial in lower case", "status": "suspended"}]
+        """);
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.PUBLICATIONS,
+        """
+        [{"title": "Corpus publication A", "journal": "Corpus Journal of Genomics",
+          "access": "Open", "publishedDate": "2021-05-10", "doi": "10.5555/corpus.1",
+          "pubmedId": "90000001", "authors": [{"name": "Corpus Author", "orcId": "0000-0000"}]},
+         {"title": "Corpus publication B", "journal": "Corpus Reviews", "access": "Restricted",
+          "publishedDate": "2024-02-29"},
+         {"title": "Corpus publication without filtered fields"}]
+        """);
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.PRESENTATIONS,
+        """
+        [{"title": "Corpus presentation A", "event": "Corpus Annual Meeting", "format": "Poster",
+          "access": "Open", "date": "2022-09-12",
+          "presenter": {"name": "Corpus Presenter", "email": "presenter@corpus.invalid"}},
+         {"title": "Corpus presentation B", "event": "Corpus Workshop", "format": "Talk",
+          "access": "Restricted", "date": "2024-04-01"},
+         {"title": "Corpus presentation without filtered fields"}]
+        """);
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.INTELLECTUAL_PROPERTIES,
+        """
+        [{"title": "Corpus patent", "type": "Patent", "status": "Granted",
+          "filingDate": "2019-07-01", "patentNumber": "CORPUS-P-1"},
+         {"title": "Corpus copyright", "type": "Copyright", "status": "Pending",
+          "filingDate": "2024-01-15"},
+         {"title": "Corpus property without filtered fields"}]
+        """);
+    add(
+        assets,
+        STUDY_PUBLIC,
+        AssetKind.FUNDING_RESOURCES,
+        """
+        [{"funderName": "Corpus Foundation", "grantNumber": "CORPUS-G-1",
+          "startDate": "2020-01-01", "endDate": "2023-12-31"},
+         {"funderName": "Corpus Institute", "startDate": "2024-01-01", "endDate": "2026-12-31"},
+         {"projectTitle": "Corpus project without filtered fields"}]
+        """);
+    // The study rules hide the assets of the private study too: one kind with a table and one
+    // without. Their values equal some of the public study, so a filter that matches them must
+    // still leave them out for a user who cannot see the study.
+    add(
+        assets,
+        STUDY_PRIVATE,
+        AssetKind.MODELS,
+        """
+        [{"name": "Corpus private model", "format": "ONNX", "license": "MIT", "cloud": ["GCP"]}]
+        """);
+    add(
+        assets,
+        STUDY_PRIVATE,
+        AssetKind.PUBLICATIONS,
+        """
+        [{"title": "Corpus private publication", "journal": "Corpus Reviews", "access": "Open"}]
+        """);
+    // An asset row needs a dataset of its study in the scope, so no request returns this one.
+    add(
+        assets,
+        STUDY_WITHOUT_DATASETS,
+        AssetKind.FUNDING_RESOURCES,
+        """
+        [{"funderName": "Corpus Foundation", "startDate": "2021-01-01"}]
+        """);
+    return assets;
   }
 
   /** The key of the core user with exactly these roles of {@link #ROLES}. */
@@ -90,5 +444,29 @@ public final class SearchCorpusCore {
   private static UserRow user(String key, Set<UserRoles> roles, boolean hasInstitution) {
     String email = "corpus-%s@%s".formatted(key, SearchCorpus.EMAIL_DOMAIN);
     return new UserRow(key, email, "Corpus " + key, Set.copyOf(roles), hasInstitution);
+  }
+
+  /** Adds each entry of a JSON array, in its order, with the key study-kind-position. */
+  private static void add(List<AssetRow> assets, String studyKey, AssetKind kind, String json) {
+    List<JsonElement> entries = JsonParser.parseString(json).getAsJsonArray().asList();
+    for (int position = 0; position < entries.size(); position++) {
+      String key = studyKey + "-" + kind.name().toLowerCase(Locale.ROOT) + "-" + position;
+      assets.add(new AssetRow(key, studyKey, kind, entries.get(position).toString()));
+    }
+  }
+
+  private static void add(
+      List<DatasetRow> datasets,
+      String studyKey,
+      String dacKey,
+      String creatorKey,
+      String accessManagement,
+      Boolean dacApproval,
+      Publication publication) {
+    int alias = FIRST_ALIAS + datasets.size();
+    String name = "Corpus dataset " + alias;
+    datasets.add(
+        new DatasetRow(
+            alias, name, studyKey, dacKey, creatorKey, accessManagement, dacApproval, publication));
   }
 }

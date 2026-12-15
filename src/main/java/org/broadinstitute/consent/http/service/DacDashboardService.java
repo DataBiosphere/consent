@@ -55,7 +55,8 @@ public class DacDashboardService {
             executorService);
     CompletableFuture<DacSearchCounts> searchCounts =
         CompletableFuture.supplyAsync(
-            () -> dashboardSearchService.getDacSearchCounts(isChair, dacIds), executorService);
+            () -> dashboardSearchService.getDacSearchCounts(user, isChair, dacIds),
+            executorService);
     // The DAC Console's Metrics page has no SO approvals tab, so neither does its dashboard.
     CompletableFuture<DashboardMetrics> metrics =
         CompletableFuture.supplyAsync(() -> dashboardMetrics.read(dacIds, false), executorService);

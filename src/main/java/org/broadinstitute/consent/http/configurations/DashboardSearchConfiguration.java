@@ -7,7 +7,7 @@ public class DashboardSearchConfiguration {
 
   public enum Provider {
     ELASTICSEARCH,
-    /** The Researcher dashboard counts in PostgreSQL; the DAC and Signing Official ones in ES. */
+    /** The Researcher, DAC and Signing Official dashboard counts in PostgreSQL. */
     POSTGRESQL
   }
 

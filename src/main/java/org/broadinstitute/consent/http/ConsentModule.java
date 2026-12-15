@@ -72,6 +72,7 @@ import org.broadinstitute.consent.http.service.DatasetRegistrationService;
 import org.broadinstitute.consent.http.service.DatasetService;
 import org.broadinstitute.consent.http.service.ElasticSearchCapabilityService;
 import org.broadinstitute.consent.http.service.ElasticSearchDashboardSearchService;
+import org.broadinstitute.consent.http.service.ElasticSearchRestoreService;
 import org.broadinstitute.consent.http.service.ElasticSearchService;
 import org.broadinstitute.consent.http.service.ElectionService;
 import org.broadinstitute.consent.http.service.EmailService;
@@ -86,6 +87,7 @@ import org.broadinstitute.consent.http.service.OidcService;
 import org.broadinstitute.consent.http.service.OntologyService;
 import org.broadinstitute.consent.http.service.PostgresDashboardSearchService;
 import org.broadinstitute.consent.http.service.ResearcherDashboardService;
+import org.broadinstitute.consent.http.service.SearchRowService;
 import org.broadinstitute.consent.http.service.SigningOfficialDashboardService;
 import org.broadinstitute.consent.http.service.StudyAssetService;
 import org.broadinstitute.consent.http.service.StudyCommentService;
@@ -95,6 +97,7 @@ import org.broadinstitute.consent.http.service.UserService;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
 import org.broadinstitute.consent.http.service.VoteService;
 import org.broadinstitute.consent.http.service.dao.AssetCatalogServiceDAO;
+import org.broadinstitute.consent.http.service.dao.DACAutomationRuleServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DaaServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DacServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DarCollectionServiceDAO;
@@ -103,6 +106,7 @@ import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DraftFileStorageServiceDAO;
 import org.broadinstitute.consent.http.service.dao.DraftServiceDAO;
 import org.broadinstitute.consent.http.service.dao.NihServiceDAO;
+import org.broadinstitute.consent.http.service.dao.SearchRowServiceDAO;
 import org.broadinstitute.consent.http.service.dao.UserServiceDAO;
 import org.broadinstitute.consent.http.service.dao.VoteServiceDAO;
 import org.broadinstitute.consent.http.service.feature.InstitutionAndLibraryCardEnforcement;
@@ -466,7 +470,21 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
         esClient,
         elasticSearchConfiguration,
         ontologyService,
-        assetDataUse);
+        assetDataUse,
+        config.getSearchRowsConfiguration().isWrites());
+  }
+
+  @Provides
+  @Singleton
+  private ElasticSearchRestoreService providesElasticSearchRestoreService(
+      Jdbi jdbi,
+      ElasticSearchService elasticSearchService,
+      ElasticSearchConfiguration elasticSearchConfiguration) {
+    return new ElasticSearchRestoreService(
+        jdbi,
+        elasticSearchService,
+        elasticSearchConfiguration.isIndexingDisabled(),
+        config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides
@@ -525,12 +543,9 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
     DashboardSearchConfiguration.Provider provider =
         config.getDashboardSearchConfiguration().getProvider();
     logInfo("Dashboard search provider: " + provider);
-    ElasticSearchDashboardSearchService elasticSearch =
-        new ElasticSearchDashboardSearchService(elasticSearchService);
     return switch (provider) {
-      case ELASTICSEARCH -> elasticSearch;
-      case POSTGRESQL ->
-          new PostgresDashboardSearchService(jdbi, visibleDatasetService, elasticSearch);
+      case ELASTICSEARCH -> new ElasticSearchDashboardSearchService(elasticSearchService);
+      case POSTGRESQL -> new PostgresDashboardSearchService(jdbi, visibleDatasetService);
     };
   }
 
@@ -561,8 +576,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
-  private AssetLookupService providesAssetLookupService(Jdbi jdbi, DatasetService datasetService) {
-    return new AssetLookupService(jdbi, datasetService);
+  private AssetLookupService providesAssetLookupService(
+      Jdbi jdbi,
+      DatasetService datasetService,
+      ElasticSearchConfiguration elasticSearchConfiguration) {
+    return new AssetLookupService(
+        jdbi, datasetService, elasticSearchConfiguration.isIndexingDisabled());
   }
 
   @Provides
@@ -642,7 +661,7 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private DatasetServiceDAO providesDatasetServiceDAO(Jdbi jdbi) {
-    return new DatasetServiceDAO(jdbi);
+    return new DatasetServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides
@@ -672,7 +691,13 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private DacServiceDAO providesDacServiceDAO(Jdbi jdbi) {
-    return new DacServiceDAO(jdbi);
+    return new DacServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
+  }
+
+  @Provides
+  @Singleton
+  private DACAutomationRuleServiceDAO providesDACAutomationRuleServiceDAO(Jdbi jdbi) {
+    return new DACAutomationRuleServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides
@@ -683,8 +708,20 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
+  private SearchRowServiceDAO providesSearchRowServiceDAO(Jdbi jdbi) {
+    return new SearchRowServiceDAO(jdbi);
+  }
+
+  @Provides
+  @Singleton
+  private SearchRowService providesSearchRowService(Jdbi jdbi, SearchRowServiceDAO serviceDAO) {
+    return new SearchRowService(jdbi, serviceDAO, config.getSearchRowsConfiguration().isWrites());
+  }
+
+  @Provides
+  @Singleton
   private UserServiceDAO providesUserServiceDAO(Jdbi jdbi) {
-    return new UserServiceDAO(jdbi);
+    return new UserServiceDAO(jdbi, config.getSearchRowsConfiguration().isWrites());
   }
 
   @Provides
@@ -791,12 +828,13 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private DACAutomationRuleService providesRuleService(
       Jdbi jdbi,
+      DACAutomationRuleServiceDAO ruleServiceDAO,
       VoteServiceDAO voteServiceDAO,
       VoteService voteService,
       ElasticSearchService elasticSearchService,
       ExecutorService executorService) {
     return new DACAutomationRuleService(
-        jdbi, voteServiceDAO, voteService, elasticSearchService, executorService);
+        jdbi, ruleServiceDAO, voteServiceDAO, voteService, elasticSearchService, executorService);
   }
 
   @Provides

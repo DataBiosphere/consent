@@ -45,6 +45,12 @@ post:
         application/json:
           schema:
             $ref: '../schemas/ErrorResponse.yaml'
+    409:
+      description: A dataset of the DAC changed during the conversion, or the conversion lost a deadlock. Send the request again.
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
     429:
       description: Too Many Requests - rate limit exceeded
       content:

@@ -24,6 +24,7 @@ import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.DatasetStudySummary;
 import org.broadinstitute.consent.http.models.Dictionary;
 import org.broadinstitute.consent.http.models.FileStorageObject;
+import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.ShowcaseDatasetSummary;
 import org.broadinstitute.consent.http.models.ShowcaseStatsResponse;
 import org.broadinstitute.consent.http.models.Study;
@@ -554,6 +555,9 @@ public interface DatasetDAO extends Transactional<DatasetDAO> {
   @SqlQuery("SELECT dac_id FROM dataset WHERE dataset_id = :datasetId FOR NO KEY UPDATE")
   Integer lockDatasetDacId(@Bind("datasetId") Integer datasetId);
 
+  @SqlQuery("SELECT dac_approval FROM dataset WHERE dataset_id = :datasetId FOR NO KEY UPDATE")
+  Boolean lockDatasetDacApproval(@Bind("datasetId") Integer datasetId);
+
   @SqlUpdate("UPDATE dataset SET dac_id = :dacId WHERE dataset_id = :datasetId")
   void updateDatasetDacId(@Bind("datasetId") Integer datasetId, @Bind("dacId") Integer dacId);
 
@@ -743,6 +747,21 @@ public interface DatasetDAO extends Transactional<DatasetDAO> {
       WHERE dataset_id IN (<datasetIds>) AND indexed_date IS NOT NULL
       """)
   void confirmDatasetsIndexed(@BindList("datasetIds") Set<Integer> datasetIds);
+
+  /** Each dataset's two index dates, and whether a removal from the index was ever audited. */
+  @RegisterConstructorMapper(PublicationCheck.IndexState.class)
+  @SqlQuery(
+      """
+      SELECT d.dataset_id,
+             d.indexed_date IS NOT NULL AS indexed,
+             d.index_confirmed_date IS NOT NULL AS confirmed,
+             EXISTS (
+                 SELECT 1 FROM dataset_audit a
+                 WHERE a.dataset_id = d.dataset_id AND UPPER(a.change_action) = 'DEINDEXED'
+             ) AS removed
+      FROM dataset d
+      """)
+  List<PublicationCheck.IndexState> findIndexStates();
 
   /** The database clock, so confirmations from different pods compare on one clock. */
   @SqlQuery("SELECT clock_timestamp()")

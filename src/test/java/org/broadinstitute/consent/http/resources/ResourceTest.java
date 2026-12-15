@@ -1,7 +1,10 @@
 package org.broadinstitute.consent.http.resources;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,6 +40,38 @@ class ResourceTest {
     assertThat(entity.message(), is("Database error"));
   }
 
+  /**
+   * An exception no handler maps returns a generic 500. Its message, which can name internal hosts,
+   * stays in the log, and the body carries a reference to find it there.
+   */
+  @Test
+  void anUnmappedExceptionReturnsAGenericServerError() {
+    Resource resource = new Resource() {};
+    var internal = new IllegalStateException("host [https://cluster.example.es.io:443] said no");
+
+    var result = resource.createExceptionResponse(internal);
+
+    assertThat(result.getStatus(), is(500));
+    var message = ((Error) result.getEntity()).message();
+    assertThat(
+        message,
+        matchesPattern(
+            "Internal server error \\(reference [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\)"));
+    assertThat(message, not(containsString("cluster.example.es.io")));
+  }
+
+  /** A subclass of a mapped exception is not mapped, so it also gets the generic 500. */
+  @Test
+  void anUnmappedSubclassOfAMappedExceptionReturnsAGenericServerError() {
+    Resource resource = new Resource() {};
+    var internal = new java.io.FileNotFoundException("/etc/consent/secret.yaml");
+
+    var result = resource.createExceptionResponse(internal);
+
+    assertThat(result.getStatus(), is(500));
+    assertThat(((Error) result.getEntity()).message(), not(containsString("secret.yaml")));
+  }
+
   @Test
   void testUnableToExecuteExceptionDatabaseConflict() {
     PSQLException psqlException =
@@ -52,6 +87,23 @@ class ResourceTest {
     var entity = (Error) result.getEntity();
     assertThat(result.getStatus(), is(409));
     assertThat(entity.message(), is("Database conflict"));
+  }
+
+  @Test
+  void testUnableToExecuteExceptionDeadlockIsAConflict() {
+    PSQLState psqlState = mock(PSQLState.class);
+    when(psqlState.getState()).thenReturn("40P01");
+    PSQLException psqlException = new PSQLException("deadlock detected", psqlState);
+    StatementContext ctx = mock(StatementContext.class);
+    StatementExceptions exceptions = mock(StatementExceptions.class);
+    when(ctx.getConfig(StatementExceptions.class)).thenReturn(exceptions);
+    UnableToExecuteStatementException exception =
+        new UnableToExecuteStatementException("Failed to execute statement", psqlException, ctx);
+
+    var result = Resource.unableToExecuteExceptionHandler(exception);
+    var entity = (Error) result.getEntity();
+    assertThat(result.getStatus(), is(409));
+    assertThat(entity.message(), is("Another change held the same data. Try again."));
   }
 
   @Test

@@ -1,0 +1,21 @@
+{
+  "requests": {
+    "option-corpus-library-clinical-trial-status": {
+      "endpoint": "v2",
+      "source": "hooks/useLibraryTabCounts.ts useOptionCorpus (the user filters on registry and status; it leaves out the registry filter)",
+      "body": {"size": 0, "query": {"bool": {"must": [{"exists": {"field": "study"}}, {"term": {"study.publicVisibility": true}}], "filter": [{"bool": {"should": [{"match_phrase": {"study.assets.clinicalTrials.status": "Recruiting"}}]}}]}}, "aggs": {"studies": {"terms": {"field": "study.studyId", "size": 10000}, "aggs": {"study_details": {"top_hits": {"size": 1, "_source": ["study.studyId", "study.assets.*"]}}}}}}
+    }
+  },
+  "pairs": [
+    {
+      "id": "clinical_trials-options-with-filters",
+      "caller": "Option corpus",
+      "user": {"roles": ["RESEARCHER"]},
+      "es": "option-corpus-library-clinical-trial-status",
+      "browser": {"assetType": "clinical_trials", "options": true, "rowFilters": true},
+      "typed": {"view": "assets", "assetType": "clinical_trials", "scope": {"library": null}, "filters": [{"key": "clinicalTrialStatus", "values": ["Recruiting"]}], "facets": [{"key": "clinicalTrialRegistry", "size": 10000}], "page": {"offset": 0, "limit": 0}},
+      "compare": ["facets"],
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the options come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#6-limits", "expect": "a facet has 10,000 values at most; the browser option list has no limit", "status": "proposed"}]
+    }
+  ]
+}

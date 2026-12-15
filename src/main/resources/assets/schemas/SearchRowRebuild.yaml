@@ -1,0 +1,26 @@
+type: object
+properties:
+  rebuilt:
+    type: integer
+    description: How many rows the page built again.
+  skipped:
+    type: array
+    description: Datasets listed as published that were removed or deleted before their lock.
+    items:
+      type: integer
+  failed:
+    type: array
+    description: Datasets whose rebuild rolled back; the page went on without them.
+    items:
+      type: object
+      properties:
+        datasetId:
+          type: integer
+        status:
+          type: integer
+          description: The HTTP status of the failure; 409 when the DAC of the dataset changed during its rebuild or another write deadlocked with it, so a rerun of the page can succeed; 500 for any other error.
+        message:
+          type: string
+  nextAfterDatasetId:
+    type: [integer, 'null']
+    description: The afterDatasetId of the next page; null on the last page.

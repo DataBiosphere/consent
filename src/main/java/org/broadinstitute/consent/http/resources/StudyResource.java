@@ -153,7 +153,7 @@ public class StudyResource extends Resource {
       @QueryParam("afterStudyId") String afterStudyId,
       @QueryParam("limit") String limit) {
     try {
-      int pageSize = parseInt("limit", limit, DEFAULT_SYNC_LIMIT);
+      int pageSize = parseIntParam("limit", limit, DEFAULT_SYNC_LIMIT);
       if (pageSize < 1 || pageSize > MAX_SYNC_LIMIT) {
         throw new BadRequestException("limit must be from 1 to %d".formatted(MAX_SYNC_LIMIT));
       }
@@ -161,22 +161,11 @@ public class StudyResource extends Resource {
           datasetService.syncAllStudyAssets(
               duosUser.getUser(),
               parseSince(since),
-              parseInt("afterStudyId", afterStudyId, 0),
+              parseIntParam("afterStudyId", afterStudyId, 0),
               pageSize);
       return Response.ok(results, NDJSON).build();
     } catch (Exception e) {
       return createExceptionResponse(e);
-    }
-  }
-
-  private static int parseInt(String name, String value, int absent) {
-    if (value == null) {
-      return absent;
-    }
-    try {
-      return Integer.parseInt(value);
-    } catch (NumberFormatException e) {
-      throw new BadRequestException(name + " must be an integer", e);
     }
   }
 

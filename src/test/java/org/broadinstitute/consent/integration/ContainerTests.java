@@ -52,9 +52,19 @@ public abstract class ContainerTests implements ConsentLogger {
           .withCommand("postgres -c max_connections=20")
           .waitingFor(Wait.forListeningPorts());
 
+  /**
+   * WireMock server that stands in for every external service (Sam, ECM, GCS, etc.). It listens on
+   * a free port, so several test JVMs can run at the same time. Subclass tests stub specific paths
+   * on this server before making authenticated API calls.
+   */
+  protected static final WireMockServer WIRE_MOCK = new WireMockServer(options().dynamicPort());
+
   static {
     POSTGRES.start();
+    WIRE_MOCK.start();
   }
+
+  private static final String WIRE_MOCK_URL = WIRE_MOCK.baseUrl() + "/";
 
   public static final DropwizardAppExtension<ConsentConfiguration> APPLICATION =
       new DropwizardAppExtension<>(
@@ -66,14 +76,13 @@ public abstract class ContainerTests implements ConsentLogger {
           ConfigOverride.config("database.url", POSTGRES.getJdbcUrl()),
           ConfigOverride.config("database.user", POSTGRES.getUsername()),
           ConfigOverride.config("database.password", POSTGRES.getPassword()),
-          ConfigOverride.config("database.validationQuery", POSTGRES.getTestQueryString()));
-
-  /**
-   * WireMock server running on port 9999, which is the fixed base URL used by consent-ci.yaml for
-   * every external service (Sam, ECM, GCS, etc.). Subclass tests stub specific paths on this server
-   * before making authenticated API calls.
-   */
-  protected static final WireMockServer WIRE_MOCK = new WireMockServer(options().port(9999));
+          ConfigOverride.config("database.validationQuery", POSTGRES.getTestQueryString()),
+          ConfigOverride.config("googleStore.endpoint", WIRE_MOCK_URL),
+          ConfigOverride.config("services.ontologyURL", WIRE_MOCK_URL),
+          ConfigOverride.config("services.samUrl", WIRE_MOCK_URL),
+          ConfigOverride.config("services.ecmUrl", WIRE_MOCK_URL),
+          ConfigOverride.config("mailConfiguration.sendGridStatusUrl", WIRE_MOCK_URL),
+          ConfigOverride.config("oidcConfiguration.authorityEndpoint", WIRE_MOCK_URL));
 
   /**
    * Guards the one-time database seed so it executes only on the first {@code @BeforeAll}
@@ -93,7 +102,7 @@ public abstract class ContainerTests implements ConsentLogger {
   }
 
   /**
-   * Starts WireMock and seeds the database once per JVM run via typed DAO calls.
+   * Seeds the database once per JVM run via typed DAO calls.
    *
    * <p>{@link DropwizardExtensionsSupport} implements {@code BeforeAllCallback}, which JUnit 5
    * calls before {@code @BeforeAll} methods, so the application and its database are fully started
@@ -105,10 +114,6 @@ public abstract class ContainerTests implements ConsentLogger {
    */
   @BeforeAll
   static void seedDatabase() {
-    if (!WIRE_MOCK.isRunning()) {
-      WIRE_MOCK.start();
-    }
-
     if (!SEEDED.compareAndSet(false, true)) {
       return;
     }
@@ -137,10 +142,8 @@ public abstract class ContainerTests implements ConsentLogger {
   }
 
   @AfterAll
-  static void stopWireMock() {
-    if (WIRE_MOCK.isRunning()) {
-      WIRE_MOCK.stop();
-    }
+  static void resetWireMock() {
+    WIRE_MOCK.resetAll();
   }
 
   // -------------------------------------------------------------------------

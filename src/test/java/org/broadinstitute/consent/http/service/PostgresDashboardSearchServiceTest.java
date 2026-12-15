@@ -1,17 +1,16 @@
 package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.DashboardSummary.DataLibrary;
 import org.broadinstitute.consent.http.models.DashboardSummary.InstitutionLibrary;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.models.UserRole;
 import org.broadinstitute.consent.http.service.DashboardSearchService.DacSearchCounts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,8 +21,6 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
       "{\"study\": {\"assets\": {\"models\": [{}, {}], \"workspaces\": [{}]}}}";
   private static final String PRIVATE_ASSETS = "{\"study\": {\"assets\": {\"models\": [{}]}}}";
 
-  private final ElasticSearchDashboardSearchService elasticSearch =
-      mock(ElasticSearchDashboardSearchService.class);
   private PostgresDashboardSearchService service;
   private User publicStudyCreator;
   private User privateStudyCreator;
@@ -35,8 +32,7 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
    */
   @BeforeEach
   void setUp() {
-    service =
-        new PostgresDashboardSearchService(jdbi, new VisibleDatasetService(jdbi), elasticSearch);
+    service = new PostgresDashboardSearchService(jdbi, new VisibleDatasetService(jdbi));
     publicStudyCreator = createUserWithRole(UserRoles.DATASUBMITTER.getRoleId());
     privateStudyCreator = createUserWithRole(UserRoles.DATASUBMITTER.getRoleId());
     custodian = createUserWithRole(UserRoles.DATASUBMITTER.getRoleId());
@@ -84,6 +80,13 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
             .formatted(datasetId, document));
   }
 
+  private Integer createdBy(Integer datasetId, User creator) {
+    executeSql(
+        "UPDATE dataset SET create_user_id = %d WHERE dataset_id = %d"
+            .formatted(creator.getUserId(), datasetId));
+    return datasetId;
+  }
+
   private User loaded(User user) {
     return userDAO.findUserById(user.getUserId());
   }
@@ -121,16 +124,12 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
   }
 
   @Test
-  void countsTheDatasetThatIsNotPublicForItsCreator() {
+  void countsOnlyTheDatasetThatIsNotPublicForItsCreator() {
     User researcher = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
     Integer othersStudy = study(false, privateStudyCreator);
-    Integer datasetId = dataset(othersStudy, "open");
-    executeSql(
-        "UPDATE dataset SET create_user_id = %d WHERE dataset_id = %d"
-            .formatted(researcher.getUserId(), datasetId));
-    publish(datasetId, PRIVATE_ASSETS);
+    publish(createdBy(dataset(othersStudy, "open"), researcher), PRIVATE_ASSETS);
 
-    assertEquals(new DataLibrary(2, 2, 3, 1), service.getDataLibraryCounts(loaded(researcher)));
+    assertEquals(new DataLibrary(1, 2, 2, 1), service.getDataLibraryCounts(loaded(researcher)));
   }
 
   @Test
@@ -222,14 +221,169 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
     assertEquals(0, service.getDataSubmissionCount(loaded(submitter)));
   }
 
-  @Test
-  void takesTheDacAndInstitutionCountsFromElasticsearch() {
-    DacSearchCounts dacCounts = new DacSearchCounts(new DataLibrary(1, 2, 3, 4), 5);
-    InstitutionLibrary institutionCounts = new InstitutionLibrary(6, 7);
-    when(elasticSearch.getDacSearchCounts(true, List.of(1))).thenReturn(dacCounts);
-    when(elasticSearch.getInstitutionLibraryCounts(8)).thenReturn(institutionCounts);
+  /**
+   * A chair of DACs A and B, beside the public study and the study of another submitter: a study
+   * that is not public in each of A, B and an unrelated DAC C, and a dataset in A with no study.
+   */
+  private User chairOfTwoDacs() {
+    Integer dacA =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer dacB =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer dacC =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    publishInDac(dataset(study(false, publicStudyCreator), "open"), dacA, PRIVATE_ASSETS);
+    publishInDac(
+        dataset(study(false, publicStudyCreator), "controlled"),
+        dacB,
+        "{\"study\": {\"assets\": {\"workspaces\": [{}, {}]}}}");
+    publishInDac(dataset(study(false, publicStudyCreator), "open"), dacC, PRIVATE_ASSETS);
+    publishInDac(
+        datasetDAO.insertDataset(
+            "dataset " + UUID.randomUUID(), publicStudyCreator.getUserId(), null, null, null),
+        dacA,
+        "{}");
+    User chair = createUserWithRoleInDac(UserRoles.CHAIRPERSON.getRoleId(), dacA);
+    dacDAO.addDacMember(
+        UserRoles.CHAIRPERSON.getRoleId(), chair.getUserId(), dacB, chair.getUserId());
+    return loaded(chair);
+  }
 
-    assertSame(dacCounts, service.getDacSearchCounts(true, List.of(1)));
-    assertSame(institutionCounts, service.getInstitutionLibraryCounts(8));
+  private void publishInDac(Integer datasetId, Integer dacId, String document) {
+    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dacId, datasetId));
+    publish(datasetId, document);
+  }
+
+  private static List<Integer> dacIdsOf(User user) {
+    return user.getRoles().stream()
+        .map(UserRole::getDacId)
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
+  }
+
+  @Test
+  void countsThePublicStudiesAndTheDacsOfAChairOfTwoDacs() {
+    User chair = chairOfTwoDacs();
+
+    // The public study and the studies in A and B count; DAC C and the chair role add none.
+    // Of the four datasets with a study, the open ones in the public study and in A count.
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(3, 2, 3, 3), 3),
+        service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
+  }
+
+  @Test
+  void countsTheChairsOwnStudyThatIsNotPublicInAnotherDac() {
+    User chair = chairOfTwoDacs();
+    Integer dacD =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer ownStudy = study(false, chair);
+    publishInDac(createdBy(dataset(ownStudy, "open"), publicStudyCreator), dacD, PRIVATE_ASSETS);
+
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(4, 3, 4, 3), 3),
+        service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
+  }
+
+  @Test
+  void countsTheStudyThatIsNotPublicInAnotherDacForItsDataCustodian() {
+    User chair = chairOfTwoDacs();
+    Integer dacD =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer keptStudy = study(false, publicStudyCreator);
+    studyDAO.insertStudyProperty(
+        keptStudy, "dataCustodianEmail", "Json", "[\"%s\"]".formatted(chair.getEmail()));
+    publishInDac(dataset(keptStudy, "open"), dacD, PRIVATE_ASSETS);
+
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(4, 3, 4, 3), 3),
+        service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
+  }
+
+  @Test
+  void countsOnlyTheDatasetThatIsNotPublicInAnotherDacForItsCreator() {
+    User chair = chairOfTwoDacs();
+    Integer dacD =
+        dacDAO.createDac("dac " + UUID.randomUUID(), "description", custodian.getUserId());
+    Integer othersStudy = study(false, publicStudyCreator);
+    publishInDac(createdBy(dataset(othersStudy, "open"), chair), dacD, PRIVATE_ASSETS);
+
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(3, 3, 3, 3), 3),
+        service.getDacSearchCounts(chair, true, dacIdsOf(chair)));
+  }
+
+  @Test
+  void countsNoDacDatasetsForAMember() {
+    User chair = chairOfTwoDacs();
+    Integer dacA = dacIdsOf(chair).getFirst();
+    User member = loaded(createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dacA));
+
+    DacSearchCounts counts = service.getDacSearchCounts(member, false, dacIdsOf(member));
+
+    assertEquals(0, counts.dacDatasets());
+    assertEquals(2, counts.dataLibrary().studies());
+  }
+
+  @Test
+  void countsOnlyThePublicStudiesForAChairWithNoDac() {
+    chairOfTwoDacs();
+    User chair = loaded(createUserWithRole(UserRoles.CHAIRPERSON.getRoleId()));
+
+    assertEquals(
+        new DacSearchCounts(new DataLibrary(1, 1, 2, 1), 0),
+        service.getDacSearchCounts(chair, true, List.of()));
+  }
+
+  /** Only the dataset creator's institution decides, whatever the study and the rules. */
+  private User officialOfAnInstitutionWithSubmissions() {
+    User official = createUserWithInstitution();
+    User submitter =
+        createUserWithRole(UserRoles.DATASUBMITTER.getRoleId(), official.getInstitutionId());
+    Integer study = study(false, submitter);
+    published(study, "open", PRIVATE_ASSETS);
+    published(study, "controlled", PRIVATE_ASSETS);
+    dataset(study, "open");
+    publish(
+        datasetDAO.insertDataset(
+            "dataset " + UUID.randomUUID(), submitter.getUserId(), null, null, null),
+        "{}");
+    User otherSubmitter =
+        createUserWithRole(
+            UserRoles.DATASUBMITTER.getRoleId(), createUserWithInstitution().getInstitutionId());
+    Integer otherStudy = study(true, otherSubmitter);
+    published(otherStudy, "open", PUBLIC_ASSETS);
+    publish(createdBy(dataset(otherStudy, "open"), submitter), PUBLIC_ASSETS);
+    publish(createdBy(dataset(study, "open"), otherSubmitter), PRIVATE_ASSETS);
+    return official;
+  }
+
+  @Test
+  void countsThePublishedSubmissionsOfTheInstitutionWithNeitherRule() {
+    User official = officialOfAnInstitutionWithSubmissions();
+
+    // Four published datasets, one of them with no study, in two studies.
+    assertEquals(new InstitutionLibrary(4, 2), service.getInstitutionLibraryCounts(official));
+  }
+
+  @Test
+  void countsNothingForAnInstitutionWithNoSubmissions() {
+    officialOfAnInstitutionWithSubmissions();
+
+    assertEquals(
+        new InstitutionLibrary(0, 0),
+        service.getInstitutionLibraryCounts(createUserWithInstitution()));
+  }
+
+  @Test
+  void countsTheSameForACallerWithoutTheSigningOfficialRole() {
+    User official = officialOfAnInstitutionWithSubmissions();
+    User researcher =
+        loaded(createUserWithRole(UserRoles.RESEARCHER.getRoleId(), official.getInstitutionId()));
+
+    assertEquals(
+        service.getInstitutionLibraryCounts(official),
+        service.getInstitutionLibraryCounts(researcher));
   }
 }
