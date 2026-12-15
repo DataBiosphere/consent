@@ -44,12 +44,16 @@ public final class SearchFieldRegistry {
           Map.of(
               SearchOperation.FILTER, FILTER_KEYS,
               SearchOperation.FACET, permitting(SearchOperation.FACET, DatasetSearchKey.values()),
-              SearchOperation.SORT, permitting(SearchOperation.SORT, StudySortKey.values())));
+              SearchOperation.SORT, permitting(SearchOperation.SORT, StudySortKey.values())),
+          // The counts view has no facet and no sort.
+          SearchView.COUNTS,
+          Map.of(SearchOperation.FILTER, FILTER_KEYS));
 
   private SearchFieldRegistry() {}
 
   /**
-   * The key that the request names, if the view permits the operation on it.
+   * The key that the request names, if the view permits the operation on it. It denies each key of
+   * the {@code assets} view, which takes its keys from {@link #requireAssetKey}.
    *
    * @throws SearchFieldException for a key that the view does not have or that does not permit the
    *     operation. The two cases get the same message.
