@@ -2,6 +2,7 @@ package org.broadinstitute.consent.http.health;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,7 +38,8 @@ class ElasticSearchHealthCheckTest extends WireMockTestHelper {
       wireMockServer.stubFor(
           any(anyUrl()).willReturn(aResponse().withStatus(statusCode).withBody(stringResponse)));
 
-      healthCheck = new ElasticSearchHealthCheck(ElasticSearchSupport.createRestClient(config));
+      healthCheck =
+          new ElasticSearchHealthCheck(ElasticSearchSupport.createRestClient(config), config);
     } catch (Exception e) {
       fail(e.getMessage());
     }
@@ -73,5 +75,16 @@ class ElasticSearchHealthCheckTest extends WireMockTestHelper {
 
     HealthCheck.Result result = healthCheck.check();
     assertFalse(result.isHealthy());
+  }
+
+  @Test
+  void testDisabledCheckIsHealthyWithoutCallingTheCluster() throws Exception {
+    config.setClusterChecksDisabled(true);
+    initHealthCheck("red", HttpStatusCodes.STATUS_CODE_SERVER_ERROR);
+
+    HealthCheck.Result result = healthCheck.check();
+
+    assertTrue(result.isHealthy());
+    wireMockServer.verify(0, anyRequestedFor(anyUrl()));
   }
 }

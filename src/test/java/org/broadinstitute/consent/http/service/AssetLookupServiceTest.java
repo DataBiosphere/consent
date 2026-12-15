@@ -40,7 +40,7 @@ class AssetLookupServiceTest extends DAOTestHelper {
     admin.addRole(new UserRole(UserRoles.ADMIN.getRoleId(), UserRoles.ADMIN.getRoleName()));
     datasetService = mock(DatasetService.class);
     catalogDAO = jdbi.onDemand(AssetCatalogDAO.class);
-    service = new AssetLookupService(jdbi, datasetService);
+    service = new AssetLookupService(jdbi, datasetService, false);
   }
 
   @Test
@@ -207,6 +207,29 @@ class AssetLookupServiceTest extends DAOTestHelper {
     assertEquals(
         false, service.lookup(format(AssetType.DATASET, datasetAlias(datasetId)), user).listed());
     assertEquals(false, service.lookup(format(AssetType.MODEL, modelId), user).listed());
+  }
+
+  @Test
+  void testWithIndexingDisabledAPublicationListsAndARemovalUnlists() {
+    AssetLookupService indexingOff = new AssetLookupService(jdbi, datasetService, true);
+    Integer studyId = insertStudy();
+    Integer datasetId = insertDataset(studyId);
+    Integer modelId = insertStudyAssetRow("study_model", studyId, false);
+    allowDataset(datasetId);
+    allowStudy(studyId);
+    String dataset = format(AssetType.DATASET, datasetAlias(datasetId));
+    String model = format(AssetType.MODEL, modelId);
+
+    executeSql(
+        "UPDATE dataset SET indexed_date = now() WHERE dataset_id = %d".formatted(datasetId));
+    assertEquals(true, indexingOff.lookup(dataset, user).listed());
+    assertEquals(true, indexingOff.lookup(model, user).listed());
+
+    executeSql(
+        "UPDATE dataset SET indexed_date = NULL, index_confirmed_date = now() WHERE dataset_id = %d"
+            .formatted(datasetId));
+    assertEquals(false, indexingOff.lookup(dataset, user).listed());
+    assertEquals(false, indexingOff.lookup(model, user).listed());
   }
 
   @Test

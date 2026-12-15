@@ -29,6 +29,8 @@ import static org.mockito.Mockito.when;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.ByteArrayInputStream;
@@ -68,6 +70,7 @@ import org.broadinstitute.consent.http.db.StudyDAO;
 import org.broadinstitute.consent.http.db.UserDAO;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.enumeration.SoApprovalModel;
+import org.broadinstitute.consent.http.exceptions.ConsentConflictException;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.models.Dac;
@@ -1177,7 +1180,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     added.setCreateUserId(indexed.getCreateUserId());
     when(studyDAO.findDatasetIdsByStudyId(indexed.getStudyId())).thenReturn(List.of(1, 2));
     when(esConfig.getDatasetIndexName()).thenReturn("dataset");
-    mockElasticSearchResponse("{\"errors\":false,\"items\":[]}");
+    mockElasticSearchResponse(
+        "{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\"}},{\"index\":{\"_id\":\"2\"}}]}");
 
     assertEquals(
         new ElasticSearchService.Reindex(Set.of(1, 2), Set.of()),
@@ -1269,6 +1273,55 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testAcknowledgedIdsAreOnlyDatasetIdsWithNoError() {
+    JsonObject body =
+        JsonParser.parseString(
+                """
+                {"items":[{"index":{"_id":"1"}},{"index":{"_id":"2","error":{}}},
+                 {"index":{"_id":"stray"}},{"index":{"_id":{}}},{"index":{}}]}""")
+            .getAsJsonObject();
+
+    assertEquals(Set.of(1), ElasticSearchService.acknowledgedIds(body));
+  }
+
+  @Test
+  void testReindexIndexedDatasetsReportsOnlyTheDatasetNoItemAcknowledges() throws IOException {
+    DatasetRecord datasetRecord = createDatasetRecord();
+    Dataset acknowledged = datasetRecord.dataset;
+    Dataset unacknowledged =
+        createDataset(
+            datasetRecord.createUser,
+            datasetRecord.updateUser,
+            new DataUseBuilder().setGeneralUse(true).build(),
+            datasetRecord.dac);
+    unacknowledged.setStudyId(acknowledged.getStudyId());
+    acknowledged.setDatasetId(1);
+    unacknowledged.setDatasetId(2);
+    acknowledged.setIndexedDate(new Date());
+    unacknowledged.setIndexedDate(new Date());
+    when(datasetDAO.findDatasetsByIdList(any())).thenReturn(List.of(acknowledged, unacknowledged));
+    when(studyDAO.findStudyById(acknowledged.getStudyId())).thenReturn(datasetRecord.study);
+    when(userDao.findUserById(any())).thenReturn(datasetRecord.createUser);
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\"}}]}");
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(1, 2), Set.of(2)),
+        service.reindexIndexedDatasets(Set.of(1, 2)));
+  }
+
+  @Test
+  void testReindexIndexedDatasetsReportsADatasetNoItemAcknowledges() throws IOException {
+    indexedDataset();
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"errors\":false}");
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(1), Set.of(1)),
+        service.reindexIndexedDatasets(Set.of(1)));
+  }
+
+  @Test
   void testReindexIndexedDatasetsReportsEveryDatasetWhenNoRejectionNamesOne() throws IOException {
     Dataset dataset = new Dataset();
     dataset.setDatasetId(1);
@@ -1310,7 +1363,7 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
 
     assertEquals(
         new ElasticSearchService.Reindex(
-            Set.of(dataset.getDatasetId()), Set.of(dataset.getDatasetId())),
+            Set.of(dataset.getDatasetId()), Set.of(dataset.getDatasetId()), true),
         service.reindexIndexedDatasets(Set.of(dataset.getDatasetId())));
   }
 
@@ -1431,6 +1484,82 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     }
   }
 
+  private ElasticSearchService serviceWithEsAccessDisabled() {
+    when(esConfig.isSearchesDisabled()).thenReturn(true);
+    when(esConfig.isIndexingDisabled()).thenReturn(true);
+    return new ElasticSearchService(
+        jdbi,
+        datasetServiceDAO,
+        esClient,
+        esConfig,
+        ontologyService,
+        new AssetDataUse(translationUtil),
+        true);
+  }
+
+  @Test
+  void testDisabledIndexingSendsAndDeletesNothing() throws IOException {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    Instant removedAt = Instant.parse("2026-12-15T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(removedAt);
+
+    assertEquals(
+        new ElasticSearchService.Reindex(Set.of(), Set.of()),
+        disabled.reindexIndexedDatasets(List.of(1)));
+    try (var indexed = disabled.indexDataset(1);
+        var sent = disabled.indexDatasetTerms(List.of(new DatasetTerm()));
+        var deleted = disabled.deleteIndex(1, 2)) {
+      assertEquals(200, indexed.getStatus());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(indexed).orElseThrow());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(sent).orElseThrow());
+      assertEquals(200, deleted.getStatus());
+    }
+    verifyNoInteractions(esClient);
+    verify(datasetDAO).clearDatasetIndexConfirmed(1, removedAt);
+  }
+
+  @Test
+  void testDisabledIndexingSendsNoListAndSaysSo() throws IOException {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+
+    try (var response = disabled.indexDatasetList(List.of(new Dataset()))) {
+      assertEquals(200, response.getStatus());
+      assertEquals(Set.of(), ElasticSearchService.rejectedIds(response).orElseThrow());
+    }
+    assertTrue(disabled.isIndexingDisabled());
+    assertFalse(service.isIndexingDisabled());
+    verifyNoInteractions(esClient);
+  }
+
+  @Test
+  void testDisabledIndexingRefusesTheBulkIndex() {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    List<Integer> datasetIds = List.of(1);
+
+    assertThrows(ConsentConflictException.class, () -> disabled.indexDatasetIds(datasetIds));
+    verifyNoInteractions(esClient);
+  }
+
+  @Test
+  void testDisabledIndexingLeavesThePublicationCheckIncomplete() {
+    PublicationCheck check = serviceWithEsAccessDisabled().checkPublication();
+
+    assertFalse(check.complete());
+    assertEquals("Elasticsearch indexing is disabled", check.problem());
+    verifyNoInteractions(esClient);
+    verify(datasetDAO, never()).findIndexStates();
+  }
+
+  @Test
+  void testDisabledSearchesAnswerUnavailable() {
+    ElasticSearchService disabled = serviceWithEsAccessDisabled();
+    String query = "{\"query\": {\"match_all\": {}}}";
+
+    assertThrows(ServiceUnavailableException.class, () -> disabled.searchDatasets(query));
+    assertThrows(ServiceUnavailableException.class, () -> disabled.searchDatasetsStream(query));
+    verifyNoInteractions(esClient);
+  }
+
   private ElasticSearchService serviceWithRowWrites() {
     ElasticSearchService writesOn =
         new ElasticSearchService(
@@ -1450,6 +1579,112 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     Response response = mock(Response.class);
     when(esClient.performRequest(any())).thenReturn(response);
     when(response.getEntity()).thenReturn(new NStringEntity(body, ContentType.APPLICATION_JSON));
+  }
+
+  @Test
+  void testDeleteExtraDocumentEncodesAnIdThatNamesNoDataset() throws IOException {
+    mockDeleteResponse("{\"_id\":\"a b/c\",\"result\":\"deleted\"}");
+
+    assertTrue(serviceWithRowWrites().deleteExtraDocument("a b/c"));
+
+    verify(esClient).performRequest(request.capture());
+    assertEquals("/dataset/_doc/a%20b%2Fc", request.getValue().getEndpoint());
+    verify(datasetDAO, never()).clearDatasetIndexConfirmed(any(), any());
+  }
+
+  @Test
+  void testDeleteExtraDocumentClearsTheConfirmationOfADataset() throws IOException {
+    Instant boundary = Instant.parse("2026-12-14T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"deleted\"}");
+
+    assertTrue(serviceWithRowWrites().deleteExtraDocument("7"));
+
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsADeleteThatFoundNoDocument() throws IOException {
+    Instant boundary = Instant.parse("2026-12-14T12:00:00Z");
+    when(datasetDAO.currentDatabaseTime()).thenReturn(boundary);
+    mockDeleteResponse("{\"_id\":\"7\",\"result\":\"not_found\"}");
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("7"));
+
+    verify(datasetDAO).clearDatasetIndexConfirmed(7, boundary);
+  }
+
+  @Test
+  void testRefreshIndexFailsWhenAShardFailedToRefresh() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"_shards\":{\"total\":2,\"successful\":1,\"failed\":1}}");
+
+    assertThrows(IOException.class, () -> service.refreshIndex());
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsAnUnconfirmedDeleteOfADataset() throws IOException {
+    mockDeleteResponse("{\"error\":\"index_closed_exception\"}");
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("7"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentReadsTheAnswerOfARefusedDelete() throws IOException {
+    ResponseException refused = esError(409);
+    when(esClient.performRequest(any())).thenThrow(refused);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  @Test
+  void testDeleteExtraDocumentReportsADeleteWithNoAnswer() throws IOException {
+    Response response = mock(Response.class);
+    when(esClient.performRequest(any())).thenReturn(response);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"_shards\":{}}",
+        "{\"_shards\":{\"failed\":\"none\"}}",
+        "{\"_shards\":[]}"
+      })
+  void testRefreshIndexAcceptsAnAnswerThatNamesNoFailedShard(String body) throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(body);
+
+    assertDoesNotThrow(() -> service.refreshIndex());
+  }
+
+  @Test
+  void testRefreshIndexRefreshesTheConfiguredIndex() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("{\"_shards\":{\"failed\":0}}");
+
+    service.refreshIndex();
+
+    verify(esClient).performRequest(request.capture());
+    assertEquals("/dataset/_refresh", request.getValue().getEndpoint());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", " ", ".", ".."})
+  void testDeleteExtraDocumentRefusesAnIdThatCouldNameTheIndex(String id) throws IOException {
+    assertFalse(serviceWithRowWrites().deleteExtraDocument(id));
+
+    verifyNoInteractions(esClient);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{\"error\":\"index_closed_exception\"}", "{\"result\":5}"})
+  void testDeleteExtraDocumentReportsAnUnconfirmedDelete(String body) throws IOException {
+    mockDeleteResponse(body);
+
+    assertFalse(serviceWithRowWrites().deleteExtraDocument("stray"));
   }
 
   /** Dataset 1, found by the lookup and not published. */

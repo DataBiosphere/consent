@@ -23,6 +23,15 @@ public class ElasticSearchConfiguration {
 
   private String authPassword;
 
+  /** Turns off the two raw dataset searches, which then answer 503. */
+  private boolean searchesDisabled = false;
+
+  /** Turns off every write, delete and scan of the dataset index, admin operations included. */
+  private boolean indexingDisabled = false;
+
+  /** Turns off the cluster health check and the capability and license endpoints. */
+  private boolean clusterChecksDisabled = false;
+
   public List<String> getServers() {
     return servers;
   }
@@ -85,5 +94,29 @@ public class ElasticSearchConfiguration {
 
   public void setAuthPassword(String authPassword) {
     this.authPassword = authPassword;
+  }
+
+  public boolean isSearchesDisabled() {
+    return searchesDisabled;
+  }
+
+  public void setSearchesDisabled(boolean searchesDisabled) {
+    this.searchesDisabled = searchesDisabled;
+  }
+
+  public boolean isIndexingDisabled() {
+    return indexingDisabled;
+  }
+
+  public void setIndexingDisabled(boolean indexingDisabled) {
+    this.indexingDisabled = indexingDisabled;
+  }
+
+  public boolean isClusterChecksDisabled() {
+    return clusterChecksDisabled;
+  }
+
+  public void setClusterChecksDisabled(boolean clusterChecksDisabled) {
+    this.clusterChecksDisabled = clusterChecksDisabled;
   }
 }

@@ -7,6 +7,7 @@ get:
     does not read every document, `complete` is false, `problem` says why, and no disagreement is
     listed. The index and the database are read one after the other, so a dataset published or
     removed during the check can show as a disagreement: run it again before acting on one.
+    With `elasticSearch.indexingDisabled` the index is not scanned and `complete` is false.
   operationId: apiDatasetIndexPublicationCheckGet
   tags:
     - Admin

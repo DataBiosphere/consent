@@ -1,7 +1,7 @@
 {
   "view": "datasets",
   "source": "docs/plans/typed-search-datasets-registry.md",
-  "librariesSource": "duos-ui src/libs/libraryVersions.ts at c52f9246 (the keys of the branded libraries)",
+  "librariesSource": "duos-ui src/libs/libraryVersions.ts at 499252d7 (the keys of the branded libraries)",
   "libraries": [
     "broad", "mgb", "elwazi", "myinstitution", "nhgri", "nhlbi", "scp",
     "nhlbi-blood-disorders-and-blood-safety", "nhlbi-health-disparities",
@@ -11,7 +11,7 @@
     "nhlbi-sleep-science-and-sleep-disorders", "nhlbi-womens-health", "anvil", "hca", "zoonomics",
     "terra", "cfde", "firecloud", "allofus", "openaccess", "ifgc", "schare", "stanleycenter",
     "getzlab", "broadasd", "pbn", "pgc", "broadsczbd", "esp", "broadibd", "helmsley", "ged",
-    "ccxdp", "ncpi-duo", "count-me-in", "nasa", "nasa2", "ga4gh", "crispi", "hartwig", "mhgc"
+    "ccxdp", "ncpi-duo", "count-me-in", "nasa", "nasa2", "ga4gh", "crispi", "hartwig", "mhgc", "cera"
   ],
   "requestFields": ["view", "scope", "search", "filters", "facets", "sort", "page", "projection"],
   "scopes": {
