@@ -1,6 +1,5 @@
 package org.broadinstitute.consent.http.service;
 
-import com.google.inject.Inject;
 import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.NotFoundException;
 import java.util.function.Supplier;
@@ -30,11 +29,14 @@ public class AssetLookupService {
   private final AssetCatalogDAO catalogDAO;
   private final DatasetService datasetService;
 
-  @Inject
-  public AssetLookupService(Jdbi jdbi, DatasetService datasetService) {
+  /** With the index writes off, nothing confirms a document, so a publication lists a dataset. */
+  private final boolean indexingDisabled;
+
+  public AssetLookupService(Jdbi jdbi, DatasetService datasetService, boolean indexingDisabled) {
     this.lookupDAO = jdbi.onDemand(AssetLookupDAO.class);
     this.catalogDAO = jdbi.onDemand(AssetCatalogDAO.class);
     this.datasetService = datasetService;
+    this.indexingDisabled = indexingDisabled;
   }
 
   /**
@@ -58,7 +60,7 @@ public class AssetLookupService {
         identifier.format(),
         identifier.type(),
         row.retiredDate() == null ? Status.LIVE : Status.RETIRED,
-        lookupDAO.hasIndexedDataset(row.studyId()),
+        lookupDAO.hasIndexedDataset(row.studyId(), indexingDisabled),
         row.rowId(),
         row.studyId());
   }
@@ -99,7 +101,7 @@ public class AssetLookupService {
         AssetIdentifier.format(AssetType.DATASET, dataset.getAlias()),
         AssetType.DATASET,
         Status.LIVE,
-        lookupDAO.isDatasetIndexed(dataset.getDatasetId()),
+        lookupDAO.isDatasetIndexed(dataset.getDatasetId(), indexingDisabled),
         dataset.getDatasetId(),
         dataset.getStudyId());
   }

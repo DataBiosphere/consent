@@ -73,8 +73,12 @@ after a security incident (see [Maintenance](#maintenance)).
 - The password of the `consent` role. It is the `password` field of the Secret Manager secret
   `consent-postgres-creds`.
 
-Use Cloud SQL Studio in the console for all SQL in this runbook. The Cloud SQL Auth Proxy works
-from a laptop for dev and staging, but the network rules for prod block it.
+Use Cloud SQL Studio in the console for all SQL in this runbook. The Cloud SQL Auth Proxy with
+`psql` is an alternative in each environment, prod included: it connected to prod from a laptop on
+2026-10-14 and on 2026-12-07. Step 2 of
+[`consent-role-scram-password-plan.md`](consent-role-scram-password-plan.md) starts the proxy. An
+older version of this runbook said that the network rules for prod block the proxy. That was not
+correct.
 
 This runbook uses placeholders: `<env>` (dev, staging or prod), `<project>` (GCP project) and
 `<instance>` (Cloud SQL instance of the consent database).
