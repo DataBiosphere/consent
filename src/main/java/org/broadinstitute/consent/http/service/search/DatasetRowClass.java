@@ -1,5 +1,6 @@
 package org.broadinstitute.consent.http.service.search;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
@@ -68,8 +69,8 @@ public enum DatasetRowClass {
    * that does not, the row counts as a row without a value: a filter does not match it, it is in no
    * facet bucket, and a sort puts it last.
    *
-   * @throws IllegalArgumentException for the return and search operations, which take no key. The
-   *     search fields of each row class come with the search field list.
+   * @throws IllegalArgumentException for the return and search operations, which take no key.
+   *     {@link #searchFields} gives the search fields of a row.
    */
   public boolean reads(SearchKey key, SearchOperation operation) {
     if (operation == SearchOperation.RETURN || operation == SearchOperation.SEARCH) {
@@ -77,5 +78,29 @@ public enum DatasetRowClass {
     }
     return key.operations().contains(operation)
         && (this != SUBMITTED_DAR_ONLY || DAR_GRANT_KEYS.contains(key));
+  }
+
+  /**
+   * The fields on which the {@code search} text matches a row of this class. A limited row is not
+   * matched on a field that it leaves out, so a search for a name or an email does not find it.
+   *
+   * <p>The set is complete for the row: a field that is not in it must not match the row. This
+   * includes the search fields of the asset types, which a limited row never matches.
+   */
+  public Set<DatasetSearchField> searchFields() {
+    EnumSet<DatasetSearchField> fields = EnumSet.allOf(DatasetSearchField.class);
+    switch (this) {
+      case FULL -> {}
+      case DAC_MEMBER_ONLY -> fields.removeIf(DatasetSearchField::personal);
+      case SUBMITTED_DAR_ONLY ->
+          fields.removeIf(
+              field ->
+                  DatasetProjection.DATA_USE.fields().stream()
+                      .noneMatch(
+                          returned ->
+                              field.path().equals(returned)
+                                  || field.path().startsWith(returned + ".")));
+    }
+    return Set.copyOf(fields);
   }
 }
