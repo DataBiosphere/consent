@@ -39,7 +39,7 @@ final class ElasticSearchAdminEndpoints {
   static ElasticSearchCapabilityResource resourceFor(
       RestClient client, ElasticSearchConfiguration configuration) {
     return new ElasticSearchCapabilityResource(
-        new ElasticSearchCapabilityService(client, configuration));
+        new ElasticSearchCapabilityService(client, configuration), configuration);
   }
 
   /** An authenticated admin principal, standing in for a request Jersey has already authorized. */

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import jakarta.ws.rs.core.Response;
@@ -11,6 +12,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import org.broadinstitute.consent.http.AbstractTestHelper;
+import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.models.AuthUser;
 import org.broadinstitute.consent.http.models.DuosUser;
 import org.broadinstitute.consent.http.models.User;
@@ -36,10 +38,11 @@ class ElasticSearchCapabilityResourceTest extends AbstractTestHelper {
   private final AuthUser authUser = new AuthUser("admin@test.com");
   private final User user = new User(1, "admin@test.com", "Admin", new Date());
   private final DuosUser duosUser = new DuosUser(authUser, user);
+  private final ElasticSearchConfiguration esConfig = new ElasticSearchConfiguration();
 
   @BeforeEach
   void setUp() {
-    resource = new ElasticSearchCapabilityResource(capabilityService);
+    resource = new ElasticSearchCapabilityResource(capabilityService, esConfig);
   }
 
   private ElasticSearchCapabilityReport report() {
@@ -241,5 +244,17 @@ class ElasticSearchCapabilityResourceTest extends AbstractTestHelper {
     Response response = resource.runCapabilityProbes(duosUser, null);
 
     assertEquals(500, response.getStatus());
+  }
+
+  @Test
+  void testDisabledClusterChecksAnswer503WithoutCallingTheService() {
+    esConfig.setClusterChecksDisabled(true);
+    resource = new ElasticSearchCapabilityResource(capabilityService, esConfig);
+
+    assertEquals(503, resource.getCapabilities(duosUser, null).getStatus());
+    assertEquals(503, resource.runCapabilityProbes(duosUser, null).getStatus());
+    assertEquals(503, resource.getLicense(duosUser).getStatus());
+    assertEquals(503, resource.activateTrialLicense(duosUser, true).getStatus());
+    verifyNoInteractions(capabilityService);
   }
 }
