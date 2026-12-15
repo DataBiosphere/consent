@@ -5,8 +5,8 @@ properties:
     type: integer
   index:
     type: string
-    enum: [UPDATED, NOT_INDEXED, FAILED]
-    description: Present when synced. NOT_INDEXED means none of the study's datasets is in the search index.
+    enum: [UPDATED, NOT_INDEXED, NOT_SENT, FAILED]
+    description: Present when synced. NOT_INDEXED means none of the study's datasets is in the search index; NOT_SENT means `elasticSearch.indexingDisabled` is on, so nothing was sent.
   status:
     type: integer
     description: Present when the sync failed; the HTTP status the single-study call would return.

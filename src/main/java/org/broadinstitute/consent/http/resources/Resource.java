@@ -342,6 +342,18 @@ public abstract class Resource implements ConsentLogger {
         .build();
   }
 
+  /** An integer query parameter, or {@code absent} when it is not given. */
+  protected static int parseIntParam(String name, String value, int absent) {
+    if (value == null) {
+      return absent;
+    }
+    try {
+      return Integer.parseInt(value);
+    } catch (NumberFormatException e) {
+      throw new BadRequestException(name + " must be an integer", e);
+    }
+  }
+
   StreamingOutput createStreamingOutput(InputStream inputStream) {
     return output -> {
       try {

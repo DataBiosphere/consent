@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.ws.rs.NotFoundException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
@@ -165,9 +166,11 @@ class LibraryPublicationTest extends DAOTestHelper {
   }
 
   @Test
-  void aMissingDatasetChangesNothing() {
-    assertDoesNotThrow(() -> serviceDAO.publishInLibrary(datasetId + 1000, user.getUserId()));
-    assertDoesNotThrow(() -> serviceDAO.removeFromLibrary(datasetId + 1000, user.getUserId()));
+  void aMissingDatasetIsNotFoundForAPublishAndChangesNothingForARemoval() {
+    Integer missingId = datasetId + 1000;
+    Integer userId = user.getUserId();
+    assertThrows(NotFoundException.class, () -> serviceDAO.publishInLibrary(missingId, userId));
+    assertDoesNotThrow(() -> serviceDAO.removeFromLibrary(missingId, userId));
   }
 
   @Test
