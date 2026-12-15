@@ -9,6 +9,7 @@ import com.google.inject.Inject;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import org.apache.commons.io.IOUtils;
+import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.service.ontology.ElasticSearchSupport;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.RequestOptions;
@@ -18,6 +19,7 @@ import org.elasticsearch.client.RestClient;
 public class ElasticSearchHealthCheck extends HealthCheck {
 
   private final RestClient client;
+  private final boolean disabled;
 
   /**
    * Takes the application's shared {@link RestClient} rather than building one: a health check that
@@ -25,12 +27,16 @@ public class ElasticSearchHealthCheck extends HealthCheck {
    * is closed by the module that provides it, so nothing is closed here.
    */
   @Inject
-  public ElasticSearchHealthCheck(RestClient client) {
+  public ElasticSearchHealthCheck(RestClient client, ElasticSearchConfiguration esConfig) {
     this.client = client;
+    this.disabled = esConfig.isClusterChecksDisabled();
   }
 
   @Override
   protected Result check() throws Exception {
+    if (disabled) {
+      return Result.healthy("Elasticsearch cluster checks are disabled");
+    }
     try {
       RequestOptions.Builder builder = RequestOptions.DEFAULT.toBuilder();
       builder.addHeader(jsonHeader.getName(), jsonHeader.getValue());

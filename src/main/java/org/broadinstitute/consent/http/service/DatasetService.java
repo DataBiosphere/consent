@@ -656,6 +656,11 @@ public class DatasetService implements ConsentLogger {
 
   /** Reindexes the synced studies' datasets in one request; a failed reindex keeps the sync. */
   private List<StudyAssetSync> reindexSyncedStudies(List<Integer> studyIds) {
+    if (elasticSearchService.isIndexingDisabled()) {
+      return studyIds.stream()
+          .map(id -> StudyAssetSync.synced(id, StudyAssetSync.IndexOutcome.NOT_SENT))
+          .toList();
+    }
     Map<Integer, List<Integer>> datasetIds = new LinkedHashMap<>();
     try {
       studyIds.forEach(id -> datasetIds.put(id, studyDAO.findDatasetIdsByStudyId(id)));

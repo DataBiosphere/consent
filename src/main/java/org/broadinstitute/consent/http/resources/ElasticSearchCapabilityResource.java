@@ -9,8 +9,10 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
 import org.broadinstitute.consent.http.models.DuosUser;
 import org.broadinstitute.consent.http.models.elastic_search.ElasticSearchCapabilityReport;
 import org.broadinstitute.consent.http.service.ElasticSearchCapabilityService;
@@ -48,10 +50,19 @@ import org.broadinstitute.consent.http.service.ElasticSearchCapabilityService;
 public class ElasticSearchCapabilityResource extends Resource {
 
   private final ElasticSearchCapabilityService capabilityService;
+  private final boolean clusterChecksDisabled;
 
   @Inject
-  public ElasticSearchCapabilityResource(ElasticSearchCapabilityService capabilityService) {
+  public ElasticSearchCapabilityResource(
+      ElasticSearchCapabilityService capabilityService, ElasticSearchConfiguration esConfig) {
     this.capabilityService = capabilityService;
+    this.clusterChecksDisabled = esConfig.isClusterChecksDisabled();
+  }
+
+  private void requireClusterChecks() {
+    if (clusterChecksDisabled) {
+      throw new ServiceUnavailableException("Elasticsearch cluster checks are disabled");
+    }
   }
 
   /**
@@ -112,6 +123,7 @@ public class ElasticSearchCapabilityResource extends Resource {
   @RolesAllowed({ADMIN})
   public Response getLicense(@Auth DuosUser duosUser) {
     try {
+      requireClusterChecks();
       logInfo(
           "Elasticsearch license status requested by user %d"
               .formatted(duosUser.getUser().getUserId()));
@@ -150,6 +162,7 @@ public class ElasticSearchCapabilityResource extends Resource {
   public Response activateTrialLicense(
       @Auth DuosUser duosUser, @QueryParam("acknowledge") Boolean acknowledge) {
     try {
+      requireClusterChecks();
       Integer userId = duosUser.getUser().getUserId();
       if (!Boolean.TRUE.equals(acknowledge)) {
         // Refused before the service is reached: an unacknowledged call must not touch the cluster.
@@ -179,6 +192,7 @@ public class ElasticSearchCapabilityResource extends Resource {
    */
   private Response report(DuosUser duosUser, String runAsUser, boolean writeProbes) {
     try {
+      requireClusterChecks();
       // Worth an audit trail either way: this reports on the cluster's security posture, and with
       // write probes it also creates and removes credentials on that cluster.
       Integer userId = duosUser.getUser().getUserId();
