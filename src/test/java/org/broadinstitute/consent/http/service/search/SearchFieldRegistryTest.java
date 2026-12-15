@@ -162,7 +162,7 @@ class SearchFieldRegistryTest {
   @ParameterizedTest
   @EnumSource(
       value = SearchView.class,
-      names = {"DATASETS"},
+      names = {"DATASETS", "STUDIES"},
       mode = EnumSource.Mode.EXCLUDE)
   void testViewWithoutKeysDeniesEachKey(SearchView view) {
     assertDenied(view, FILTER, "dataType");

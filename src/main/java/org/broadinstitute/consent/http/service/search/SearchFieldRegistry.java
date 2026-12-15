@@ -20,8 +20,19 @@ public final class SearchFieldRegistry {
   private static final Set<SearchOperation> KEY_OPERATIONS =
       EnumSet.of(SearchOperation.FILTER, SearchOperation.SORT, SearchOperation.FACET);
 
-  private static final Map<SearchView, Map<String, SearchKey>> KEYS =
-      Map.of(SearchView.DATASETS, byName(DatasetSearchKey.values()));
+  /** The keys of each view for each operation. The studies view has its own sort keys. */
+  private static final Map<SearchView, Map<SearchOperation, Map<String, SearchKey>>> KEYS =
+      Map.of(
+          SearchView.DATASETS,
+          Map.of(
+              SearchOperation.FILTER, permitting(SearchOperation.FILTER, DatasetSearchKey.values()),
+              SearchOperation.FACET, permitting(SearchOperation.FACET, DatasetSearchKey.values()),
+              SearchOperation.SORT, permitting(SearchOperation.SORT, DatasetSearchKey.values())),
+          SearchView.STUDIES,
+          Map.of(
+              SearchOperation.FILTER, permitting(SearchOperation.FILTER, DatasetSearchKey.values()),
+              SearchOperation.FACET, permitting(SearchOperation.FACET, DatasetSearchKey.values()),
+              SearchOperation.SORT, permitting(SearchOperation.SORT, StudySortKey.values())));
 
   private SearchFieldRegistry() {}
 
@@ -39,15 +50,16 @@ public final class SearchFieldRegistry {
     if (key == null) {
       throw SearchFieldException.missingKey(operation);
     }
-    SearchKey found = KEYS.getOrDefault(view, Map.of()).get(key);
-    if (found == null || !found.operations().contains(operation)) {
+    SearchKey found = KEYS.getOrDefault(view, Map.of()).getOrDefault(operation, Map.of()).get(key);
+    if (found == null) {
       throw SearchFieldException.unknownKey(operation, key);
     }
     return found;
   }
 
-  private static Map<String, SearchKey> byName(SearchKey[] keys) {
+  private static Map<String, SearchKey> permitting(SearchOperation operation, SearchKey[] keys) {
     return Arrays.stream(keys)
+        .filter(key -> key.operations().contains(operation))
         .collect(Collectors.toUnmodifiableMap(SearchKey::key, Function.identity()));
   }
 }
