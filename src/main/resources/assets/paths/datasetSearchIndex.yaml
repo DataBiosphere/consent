@@ -88,3 +88,9 @@ post:
         application/json:
           schema:
             $ref: '../schemas/ErrorResponse.yaml'
+    503:
+      description: The raw searches are disabled by `elasticSearch.searchesDisabled`
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
