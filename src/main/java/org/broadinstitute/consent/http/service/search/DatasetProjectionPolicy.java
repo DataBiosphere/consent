@@ -11,14 +11,6 @@ import java.util.Collections;
 import java.util.List;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.SearchCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 
 /**
  * The projections that each scope of the {@code datasets} view permits:
@@ -35,49 +27,52 @@ public final class DatasetProjectionPolicy {
   /**
    * The projection of the request, or the default of the scope when the request names none.
    *
-   * @param scope The scope of the request. A set of dataset ids has no duplicates, so the request
-   *     parser must apply the one-id rule of {@code detail} to the list that the caller sent.
+   * @param scope The scope of the request. The one-id rule of {@code detail} counts the ids or
+   *     identifiers as the caller sent them, repeats included.
    * @param requested The {@code projection} of the request, or null
    * @throws SearchFieldException for a projection that the scope does not permit to the caller, or
-   *     that does not exist. The two cases get the same message.
-   * @throws IllegalArgumentException for a scope that no search request sends
+   *     that does not exist. The two cases get the same message, except for {@code dacTable} in the
+   *     DAC scope, which names the role for a caller who is neither a Chairperson nor an Admin.
    */
-  public static DatasetProjection resolve(SearchCaller caller, Scope scope, String requested) {
-    Permitted permitted = permitted(caller, scope);
+  public static DatasetProjection resolve(
+      SearchCaller caller, SearchScope scope, String requested) {
+    List<DatasetProjection> permitted = permitted(caller, scope);
     if (requested == null) {
-      return permitted.projections().getFirst();
+      return permitted.getFirst();
     }
-    return permitted.projections().stream()
+    if (scope instanceof SearchScope.Dacs
+        && DAC_TABLE.projectionName().equals(requested)
+        && !caller.roles().contains(UserRoles.ADMIN)
+        && !caller.roles().contains(UserRoles.CHAIRPERSON)) {
+      throw SearchFieldException.projectionNotPermittedForRole(requested);
+    }
+    return permitted.stream()
         .filter(projection -> projection.projectionName().equals(requested))
         .findFirst()
         .orElseThrow(
-            () -> SearchFieldException.projectionNotPermitted(permitted.scopeName(), requested));
+            () -> SearchFieldException.projectionNotPermitted(scope.scopeName(), requested));
   }
 
-  /** The scope name for a message, and its projections with the default first. */
-  private record Permitted(String scopeName, List<DatasetProjection> projections) {}
-
-  private static Permitted permitted(SearchCaller caller, Scope scope) {
+  /** The projections of the scope, with the default first. */
+  private static List<DatasetProjection> permitted(SearchCaller caller, SearchScope scope) {
     return switch (scope) {
-      case FullLibrary _ -> new Permitted("library", List.of(LIBRARY));
-      case Library _ -> new Permitted("library", List.of(LIBRARY));
-      case OwnedByCaller _ -> new Permitted("ownedByMe", List.of(SUBMISSION, LIBRARY));
-      case Study _ -> new Permitted("studyId", List.of(LIBRARY, SELECTION));
-      // The dataset page reads one dataset. A list of two or more ids cannot read its fields.
-      case Datasets datasets ->
-          new Permitted(
-              "datasetIds",
-              datasets.datasetIds().size() == 1 ? List.of(DATA_USE, DETAIL) : List.of(DATA_USE));
+      case SearchScope.Library _ -> List.of(LIBRARY);
+      case SearchScope.OwnedByMe _ -> List.of(SUBMISSION, LIBRARY);
+      case SearchScope.Study _ -> List.of(LIBRARY, SELECTION);
+      case SearchScope.Datasets datasets -> datasetPage(datasets.datasetIds().size());
+      case SearchScope.DatasetIdentifiers identifiers ->
+          datasetPage(identifiers.identifiers().size());
       // Only a Chairperson can open the DAC Datasets page. A Member reads the data use fields.
-      case Dacs dacs ->
-          new Permitted(
-              "dacIds",
-              caller.roles().contains(UserRoles.ADMIN)
-                      || !Collections.disjoint(caller.chairDacIds(), dacs.dacIds())
-                  ? List.of(DAC_TABLE, DATA_USE)
-                  : List.of(DATA_USE));
-      case DacLibrary _ ->
-          throw new IllegalArgumentException("No search request sends the DAC library scope");
+      case SearchScope.Dacs dacs ->
+          caller.roles().contains(UserRoles.ADMIN)
+                  || !Collections.disjoint(caller.chairDacIds(), dacs.dacIds())
+              ? List.of(DAC_TABLE, DATA_USE)
+              : List.of(DATA_USE);
     };
+  }
+
+  /** The dataset page reads one dataset. A list of two or more cannot read its fields. */
+  private static List<DatasetProjection> datasetPage(int targets) {
+    return targets == 1 ? List.of(DATA_USE, DETAIL) : List.of(DATA_USE);
   }
 }

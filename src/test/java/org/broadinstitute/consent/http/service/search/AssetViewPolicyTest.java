@@ -5,16 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.util.Set;
+import java.util.List;
 import java.util.stream.Stream;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -27,16 +19,20 @@ class AssetViewPolicyTest {
 
   static Stream<Arguments> scopes() {
     return Stream.of(
-        Arguments.of(new FullLibrary(), "library"),
-        Arguments.of(new Library(Set.of("tag"), Set.of(), null), "library"),
-        Arguments.of(new OwnedByCaller(), "ownedByMe"));
+        Arguments.of(new SearchScope.Library(null), "library"),
+        Arguments.of(new SearchScope.Library("broad"), "library"),
+        Arguments.of(new SearchScope.OwnedByMe(), "ownedByMe"));
   }
 
   static Stream<Arguments> refusedScopes() {
     return Stream.of(
-        Arguments.of(new Study(42), "Scope not accepted by view assets: studyId"),
-        Arguments.of(new Dacs(Set.of(3)), "Scope not accepted by view assets: dacIds"),
-        Arguments.of(new Datasets(Set.of(10)), "Scope not accepted by view assets: datasetIds"));
+        Arguments.of(new SearchScope.Study(42), "Scope not accepted by view assets: studyId"),
+        Arguments.of(new SearchScope.Dacs(List.of(3)), "Scope not accepted by view assets: dacIds"),
+        Arguments.of(
+            new SearchScope.Datasets(List.of(10)), "Scope not accepted by view assets: datasetIds"),
+        Arguments.of(
+            new SearchScope.DatasetIdentifiers(List.of("DUOS-1")),
+            "Scope not accepted by view assets: datasetIdentifiers"));
   }
 
   @ParameterizedTest
@@ -52,7 +48,7 @@ class AssetViewPolicyTest {
     SearchFieldException e =
         assertThrows(SearchFieldException.class, () -> AssetViewPolicy.requireAssetType(requested));
 
-    assertEquals("Unknown assetType: " + requested, e.getMessage());
+    assertEquals("Unknown asset type: " + requested, e.getMessage());
   }
 
   @Test
@@ -60,7 +56,7 @@ class AssetViewPolicyTest {
     SearchFieldException e =
         assertThrows(SearchFieldException.class, () -> AssetViewPolicy.requireAssetType(null));
 
-    assertEquals("Missing assetType", e.getMessage());
+    assertEquals("Missing field: assetType", e.getMessage());
   }
 
   @Test
@@ -70,15 +66,17 @@ class AssetViewPolicyTest {
     SearchFieldException e =
         assertThrows(SearchFieldException.class, () -> AssetViewPolicy.requireAssetType(requested));
 
-    assertEquals("Unknown assetType: " + "x".repeat(64) + "…", e.getMessage());
+    assertEquals("Unknown asset type: " + "x".repeat(64) + "…", e.getMessage());
   }
 
   @ParameterizedTest
   @MethodSource("scopes")
-  void testScopeOfTheViewTakesTheRowProjection(Scope scope, String scopeName) {
+  void testScopeOfTheViewTakesTheRowProjection(SearchScope scope, String scopeName) {
     assertDoesNotThrow(() -> AssetViewPolicy.requireScope(scope));
-    assertDoesNotThrow(() -> AssetViewPolicy.requireProjection(scope, null));
-    assertDoesNotThrow(() -> AssetViewPolicy.requireProjection(scope, "row"));
+    assertDoesNotThrow(
+        () -> AssetViewPolicy.requireProjection(scope, SearchAssetType.MODELS, null));
+    assertDoesNotThrow(
+        () -> AssetViewPolicy.requireProjection(scope, SearchAssetType.MODELS, "row"));
   }
 
   /** The view has one projection. It does not take a projection of a different view. */
@@ -86,35 +84,26 @@ class AssetViewPolicyTest {
   @ValueSource(strings = {"Row", "library", "submission", "header", "detail", "dataUse", ""})
   void testProjectionThatIsNotRowIsRefused(String requested) {
     for (Arguments arguments : scopes().toList()) {
-      Scope scope = (Scope) arguments.get()[0];
+      SearchScope scope = (SearchScope) arguments.get()[0];
 
       SearchFieldException e =
           assertThrows(
               SearchFieldException.class,
-              () -> AssetViewPolicy.requireProjection(scope, requested));
+              () -> AssetViewPolicy.requireProjection(scope, SearchAssetType.MODELS, requested));
 
-      assertEquals(
-          "Projection not permitted for scope %s: %s".formatted(arguments.get()[1], requested),
-          e.getMessage());
+      assertEquals("Unknown projection for models: " + requested, e.getMessage());
     }
   }
 
   @ParameterizedTest
   @MethodSource("refusedScopes")
-  void testScopeOfADifferentViewIsRefused(Scope scope, String message) {
+  void testScopeOfADifferentViewIsRefused(SearchScope scope, String message) {
     SearchFieldException e =
         assertThrows(SearchFieldException.class, () -> AssetViewPolicy.requireScope(scope));
 
     assertEquals(message, e.getMessage());
-    assertThrows(SearchFieldException.class, () -> AssetViewPolicy.requireProjection(scope, "row"));
-  }
-
-  @Test
-  void testDacLibraryScopeIsNotASearchScope() {
-    Scope dashboard = new DacLibrary(Set.of(1));
-
-    assertThrows(IllegalArgumentException.class, () -> AssetViewPolicy.requireScope(dashboard));
     assertThrows(
-        IllegalArgumentException.class, () -> AssetViewPolicy.requireProjection(dashboard, null));
+        SearchFieldException.class,
+        () -> AssetViewPolicy.requireProjection(scope, SearchAssetType.MODELS, "row"));
   }
 }

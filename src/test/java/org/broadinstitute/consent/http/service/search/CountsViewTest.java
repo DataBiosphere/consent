@@ -12,16 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Stream;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -31,16 +22,20 @@ import org.junit.jupiter.params.provider.MethodSource;
 /** docs/plans/typed-search-counts.md, sections 1 and 2. */
 class CountsViewTest {
 
-  static Stream<Scope> scopes() {
+  static Stream<SearchScope> scopes() {
     return Stream.of(
-        new FullLibrary(), new Library(Set.of("tag"), Set.of(), null), new OwnedByCaller());
+        new SearchScope.Library(null),
+        new SearchScope.Library("broad"),
+        new SearchScope.OwnedByMe());
   }
 
   static Stream<Arguments> refusedScopes() {
     return Stream.of(
-        Arguments.of(new Study(42), "Scope not accepted by view counts: studyId"),
-        Arguments.of(new Dacs(Set.of(3)), "Scope not accepted by view counts: dacIds"),
-        Arguments.of(new Datasets(Set.of(10)), "Scope not accepted by view counts: datasetIds"));
+        Arguments.of(new SearchScope.Study(42), "Scope not accepted by view counts: studyId"),
+        Arguments.of(new SearchScope.Dacs(List.of(3)), "Scope not accepted by view counts: dacIds"),
+        Arguments.of(
+            new SearchScope.Datasets(List.of(10)),
+            "Scope not accepted by view counts: datasetIds"));
   }
 
   @Test
@@ -125,24 +120,17 @@ class CountsViewTest {
 
   @ParameterizedTest
   @MethodSource("scopes")
-  void testScopeOfTheViewIsAccepted(Scope scope) {
+  void testScopeOfTheViewIsAccepted(SearchScope scope) {
     assertDoesNotThrow(() -> CountsViewPolicy.requireScope(scope));
   }
 
   @ParameterizedTest
   @MethodSource("refusedScopes")
-  void testScopeOfADifferentViewIsRefused(Scope scope, String message) {
+  void testScopeOfADifferentViewIsRefused(SearchScope scope, String message) {
     SearchFieldException e =
         assertThrows(SearchFieldException.class, () -> CountsViewPolicy.requireScope(scope));
 
     assertEquals(message, e.getMessage());
-  }
-
-  @Test
-  void testDacLibraryScopeIsNotASearchScope() {
-    Scope dashboard = new DacLibrary(Set.of(1));
-
-    assertThrows(IllegalArgumentException.class, () -> CountsViewPolicy.requireScope(dashboard));
   }
 
   private static void assertDenied(SearchOperation operation, String key) {

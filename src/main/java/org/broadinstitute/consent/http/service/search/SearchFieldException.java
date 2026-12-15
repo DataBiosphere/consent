@@ -27,6 +27,16 @@ public class SearchFieldException extends RuntimeException {
         "Projection not permitted for scope %s: %s".formatted(scopeName, echoed(projection)));
   }
 
+  static SearchFieldException projectionNotPermittedForRole(String projection) {
+    return new SearchFieldException(
+        "Projection not permitted for the role: %s".formatted(echoed(projection)));
+  }
+
+  static SearchFieldException unknownProjection(String assetType, String projection) {
+    return new SearchFieldException(
+        "Unknown projection for %s: %s".formatted(assetType, echoed(projection)));
+  }
+
   static SearchFieldException scopeNotAccepted(String view, String scopeName) {
     return new SearchFieldException("Scope not accepted by view %s: %s".formatted(view, scopeName));
   }
@@ -37,11 +47,11 @@ public class SearchFieldException extends RuntimeException {
   }
 
   static SearchFieldException missingAssetType() {
-    return new SearchFieldException("Missing assetType");
+    return new SearchFieldException("Missing field: assetType");
   }
 
   static SearchFieldException unknownAssetType(String assetType) {
-    return new SearchFieldException("Unknown assetType: %s".formatted(echoed(assetType)));
+    return new SearchFieldException("Unknown asset type: %s".formatted(echoed(assetType)));
   }
 
   private static String echoed(String value) {
