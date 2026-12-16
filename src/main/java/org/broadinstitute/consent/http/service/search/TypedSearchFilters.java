@@ -101,6 +101,9 @@ final class TypedSearchFilters {
             "Filter value is longer than %d characters: %s"
                 .formatted(limits.maxTextLength(), key.key()));
       }
+      if (text.isBlank()) {
+        throw badRequest("Filter value is blank: " + key.key());
+      }
       if (TypedSearchJson.hasNul(text)) {
         throw badRequest("Filter value has a NUL character: " + key.key());
       }

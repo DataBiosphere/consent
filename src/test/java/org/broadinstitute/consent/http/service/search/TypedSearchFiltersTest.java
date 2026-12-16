@@ -195,6 +195,16 @@ class TypedSearchFiltersTest {
         "Range end is out of range: fundingDate");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"", " ", "\\t"})
+  void aBlankFilterValueIsRefused(String blank) {
+    assertRefused(
+        TypedSearchLimits.DEFAULT,
+        "[{\"key\":\"dac\",\"values\":[\"%s\"]}]".formatted(blank),
+        DATASET_KEYS,
+        "Filter value is blank: dac");
+  }
+
   @Test
   void aFilterValueWithANulIsRefused() {
     assertRefused(
