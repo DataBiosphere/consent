@@ -80,8 +80,9 @@ table describe. The second is the personal data that no page shows, which no row
   with 0 today; the row no longer has that field (section 7).
 - **Dates** are stored as text. The schemas do not fix a format; the registration form writes
   `YYYY-MM-DD`, and the examples use that form. A date filter value must be `YYYY-MM-DD` (400
-  otherwise). A stored value that is not a valid `YYYY-MM-DD` date matches no date range and sorts
-  last; the server does not fail on it (design section 4.2, "safe cast").
+  otherwise). The server trims a stored date as it trims text (below). A stored value that is not
+  then a valid `YYYY-MM-DD` date matches no date range and sorts last; the server does not fail on
+  it (design section 4.2, "safe cast").
 - `duosIdentifier` is the identifier that consent adds to models, workspaces, and biospecimens
   (`DUOS-M-000045`, DT-4209).
 - **Access management and data use (DT-4580).** A `models` or `workspaces` row has the
