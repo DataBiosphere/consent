@@ -62,6 +62,11 @@ public class ConsentConfiguration extends Configuration {
   @Valid @NotNull @JsonProperty
   private final SearchRowsConfiguration searchRows = new SearchRowsConfiguration();
 
+  // Optional. If the config omits the typedSearch block, POST /api/search is off. See
+  // TypedSearchConfiguration.
+  @Valid @NotNull @JsonProperty
+  private final TypedSearchConfiguration typedSearch = new TypedSearchConfiguration();
+
   public DataSourceFactory getDataSourceFactory() {
     return database;
   }
@@ -112,6 +117,10 @@ public class ConsentConfiguration extends Configuration {
 
   public SearchRowsConfiguration getSearchRowsConfiguration() {
     return searchRows;
+  }
+
+  public TypedSearchConfiguration getTypedSearchConfiguration() {
+    return typedSearch;
   }
 
   /**
