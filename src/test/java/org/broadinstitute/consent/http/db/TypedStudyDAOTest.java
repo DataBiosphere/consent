@@ -12,6 +12,8 @@ import java.util.UUID;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
 import org.broadinstitute.consent.http.db.TypedStudyDAO.StudyRow;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
+import org.broadinstitute.consent.http.service.dao.DatasetPublication;
+import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
 import org.broadinstitute.consent.http.service.search.DatasetFilters;
 import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
 import org.broadinstitute.consent.http.service.search.StudySortKey;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Synthetic multi-dataset studies for the study rows of docs/plans/typed-search-studies.md. */
 class TypedStudyDAOTest extends DAOTestHelper {
@@ -254,6 +257,88 @@ class TypedStudyDAOTest extends DAOTestHelper {
             2,
             1),
         row);
+  }
+
+  private Integer study(String name, String piName, boolean publicVisibility) {
+    return studyDAO.insertStudy(
+        name, "description", piName, null, List.of(), publicVisibility, userId, UUID.randomUUID());
+  }
+
+  /** A dataset of the study, published with a document that the document builder writes. */
+  private Integer publishedDataset(Integer studyId) {
+    Integer datasetId =
+        datasetDAO.insertDataset("dataset " + UUID.randomUUID(), userId, null, null, null);
+    datasetDAO.updateStudyId(datasetId, studyId);
+    datasetDAO.updateDatasetIndexedDate(datasetId, true);
+    jdbi.useTransaction(handle -> DatasetPublication.refresh(handle, List.of(datasetId)));
+    rows.add(datasetId);
+    return datasetId;
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void testAMovedDatasetNeverShowsTheFieldsOfItsFormerStudy(boolean searchRowWrites) {
+    Integer hidden = study("Hidden Study", "Hidden PI", false);
+    Integer visible = study("Visible Study", "Visible PI", true);
+    Integer moved = publishedDataset(hidden);
+    publishedDataset(visible);
+
+    new DatasetServiceDAO(jdbi, searchRowWrites)
+        .convertDatasetToStudy(
+            moved,
+            visible,
+            null,
+            () -> {
+              datasetDAO.updateStudyId(moved, visible);
+              return visible;
+            });
+
+    for (StudySortKey key : List.of(StudySortKey.STUDY_NAME, StudySortKey.PI_NAME)) {
+      List<StudyRow> result = dao.findStudyRows(query(DatasetFilters.NONE), key, false, 0, 10);
+      assertEquals(1, result.size());
+      assertEquals(visible, result.getFirst().studyId());
+      assertEquals("Visible Study", result.getFirst().studyName());
+      assertEquals("Visible PI", result.getFirst().piName());
+      assertEquals(2, result.getFirst().datasetCount());
+    }
+  }
+
+  @Test
+  void testAStudyWhoseDocumentsAreAllOfAnotherStudyHasNoStudyFieldsAndSortsLast() {
+    Integer named = study();
+    new Row(named, term(named, "Named")).publish();
+    Integer stale = study();
+    JsonObject other = term(named, "Another Study");
+    other.addProperty("piName", "Another PI");
+    other.add("dataCustodianEmail", array("a@example.org"));
+    JsonObject assets = new JsonObject();
+    assets.add("models", array(asset("modelId", 1)));
+    other.add("assets", assets);
+    Row row = new Row(stale, other);
+    row.accessManagement = "open";
+    row.participantCount = 5;
+    Integer staleId = row.publish();
+
+    assertEquals(
+        new StudyRow(
+            stale,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of("open"),
+            1,
+            5,
+            List.of(staleId),
+            0,
+            0),
+        studyRows(DatasetFilters.NONE).getLast());
+    assertEquals(List.of(named, stale), order(StudySortKey.STUDY_NAME, false));
+    assertEquals(List.of(named, stale), order(StudySortKey.STUDY_NAME, true));
   }
 
   @Test

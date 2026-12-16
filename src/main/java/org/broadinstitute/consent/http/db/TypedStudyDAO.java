@@ -14,8 +14,9 @@ import org.jdbi.v3.sqlobject.statement.SqlQuery;
  * repeat one {@code matching} CTE, so a total counts the rows that the pages return.
  *
  * <p>The study is that of the live dataset, which the visibility rules read. The fields of the
- * study come from the search document of the study's first matching dataset, and the dataset fields
- * from the document of each matching dataset.
+ * study come from the search document of the first matching dataset whose document is of that
+ * study, and are empty without one. The dataset fields come from the document of each matching
+ * dataset.
  */
 public interface TypedStudyDAO {
 
@@ -130,24 +131,24 @@ public interface TypedStudyDAO {
           SELECT r.study_id, r.dataset_count, r.total_participants, r.matching_ids, r.first_dataset_id,
                  CASE CAST(:sortKey AS text)
                      WHEN 'STUDY_NAME' THEN
-                         CASE WHEN jsonb_typeof(m.document #> '{study,studyName}') = 'string'
-                              THEN NULLIF(m.document #>> '{study,studyName}', '') END
+                         CASE WHEN jsonb_typeof(s.study -> 'studyName') = 'string'
+                              THEN NULLIF(s.study ->> 'studyName', '') END
                      WHEN 'PHENOTYPE' THEN
-                         CASE WHEN jsonb_typeof(m.document #> '{study,phenotype}') = 'string'
-                              THEN NULLIF(m.document #>> '{study,phenotype}', '') END
+                         CASE WHEN jsonb_typeof(s.study -> 'phenotype') = 'string'
+                              THEN NULLIF(s.study ->> 'phenotype', '') END
                      WHEN 'SPECIES' THEN
-                         CASE WHEN jsonb_typeof(m.document #> '{study,species}') = 'string'
-                              THEN NULLIF(m.document #>> '{study,species}', '') END
+                         CASE WHEN jsonb_typeof(s.study -> 'species') = 'string'
+                              THEN NULLIF(s.study ->> 'species', '') END
                      WHEN 'PI_NAME' THEN
-                         CASE WHEN jsonb_typeof(m.document #> '{study,piName}') = 'string'
-                              THEN NULLIF(m.document #>> '{study,piName}', '') END
+                         CASE WHEN jsonb_typeof(s.study -> 'piName') = 'string'
+                              THEN NULLIF(s.study ->> 'piName', '') END
                      WHEN 'DATA_CUSTODIAN_EMAIL' THEN (
                          SELECT CASE WHEN :descending
                                      THEN max(element.value #>> '{}' COLLATE "C")
                                      ELSE min(element.value #>> '{}' COLLATE "C") END
                          FROM jsonb_array_elements(
-                             CASE WHEN jsonb_typeof(m.document #> '{study,dataCustodianEmail}') = 'array'
-                                  THEN m.document #> '{study,dataCustodianEmail}' ELSE '[]'::jsonb END
+                             CASE WHEN jsonb_typeof(s.study -> 'dataCustodianEmail') = 'array'
+                                  THEN s.study -> 'dataCustodianEmail' ELSE '[]'::jsonb END
                          ) AS element(value)
                          WHERE jsonb_typeof(element.value) = 'string' AND element.value #>> '{}' <> ''
                      )
@@ -157,7 +158,40 @@ public interface TypedStudyDAO {
                      WHEN 'DATASET_COUNT' THEN r.dataset_count
                  END AS sort_number
           FROM study_row r
-          JOIN dataset_search_document m ON m.dataset_id = r.first_dataset_id
+          -- A document keeps a former study until a refresh, so the study fields skip a document
+          -- whose study is not the row's. OFFSET 0 reads each document once, not once per use.
+          LEFT JOIN LATERAL (
+              SELECT source.study
+              FROM (
+                  (
+                      SELECT doc.study
+                      FROM (
+                          SELECT sd.document -> 'study' AS study
+                          FROM dataset_search_document sd
+                          WHERE sd.dataset_id = r.first_dataset_id
+                          OFFSET 0
+                      ) doc
+                      WHERE doc.study -> 'studyId' = to_jsonb(r.study_id)
+                  )
+                  UNION ALL
+                  (
+                      SELECT doc.study
+                      FROM (
+                          SELECT sd.dataset_id, sd.document -> 'study' AS study
+                          FROM dataset_search_document sd
+                          WHERE sd.dataset_id = ANY(r.matching_ids)
+                            AND sd.dataset_id > r.first_dataset_id
+                          OFFSET 0
+                      ) doc
+                      WHERE doc.study -> 'studyId' = to_jsonb(r.study_id)
+                      ORDER BY doc.dataset_id
+                      LIMIT 1
+                  )
+              ) source
+              WHERE CAST(:sortKey AS text)
+                  IN ('STUDY_NAME', 'PHENOTYPE', 'SPECIES', 'PI_NAME', 'DATA_CUSTODIAN_EMAIL')
+              LIMIT 1
+          ) s ON true
       ),
       page AS (
           SELECT v.study_id, v.dataset_count, v.total_participants, v.matching_ids, v.first_dataset_id,
@@ -263,9 +297,36 @@ public interface TypedStudyDAO {
                  WHERE id.number = trunc(id.number) AND id.number BETWEEN 1 AND 2147483647
              ) AS workspace_count
       FROM page p
-      JOIN dataset_search_document fd ON fd.dataset_id = p.first_dataset_id
-      -- OFFSET 0 keeps each document read once per row, not once per field
-      CROSS JOIN LATERAL (SELECT fd.document -> 'study' AS study OFFSET 0) s
+      LEFT JOIN LATERAL (
+          SELECT source.study
+          FROM (
+              (
+                  SELECT doc.study
+                  FROM (
+                      SELECT sd.document -> 'study' AS study
+                      FROM dataset_search_document sd
+                      WHERE sd.dataset_id = p.first_dataset_id
+                      OFFSET 0
+                  ) doc
+                  WHERE doc.study -> 'studyId' = to_jsonb(p.study_id)
+              )
+              UNION ALL
+              (
+                  SELECT doc.study
+                  FROM (
+                      SELECT sd.dataset_id, sd.document -> 'study' AS study
+                      FROM dataset_search_document sd
+                      WHERE sd.dataset_id = ANY(p.matching_ids)
+                        AND sd.dataset_id > p.first_dataset_id
+                      OFFSET 0
+                  ) doc
+                  WHERE doc.study -> 'studyId' = to_jsonb(p.study_id)
+                  ORDER BY doc.dataset_id
+                  LIMIT 1
+              )
+          ) source
+          LIMIT 1
+      ) s ON true
       ORDER BY p.position
       """)
   List<StudyRow> findStudyRows(
