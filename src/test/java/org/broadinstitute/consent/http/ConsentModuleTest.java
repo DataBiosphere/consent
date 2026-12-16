@@ -85,6 +85,7 @@ import org.broadinstitute.consent.http.service.OidcService;
 import org.broadinstitute.consent.http.service.OntologyService;
 import org.broadinstitute.consent.http.service.PostgresDashboardSearchService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
+import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
 import org.broadinstitute.consent.http.service.VoteService;
@@ -351,6 +352,9 @@ class ConsentModuleTest extends AbstractTestHelper {
     assertSame(
         injector.getInstance(ElasticSearchRestoreService.class),
         injector.getInstance(ElasticSearchRestoreService.class));
+    assertSame(
+        injector.getInstance(TypedDatasetFilterService.class),
+        injector.getInstance(TypedDatasetFilterService.class));
   }
 
   @Test
