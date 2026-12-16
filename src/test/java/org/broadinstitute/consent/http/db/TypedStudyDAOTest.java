@@ -215,6 +215,16 @@ class TypedStudyDAOTest extends DAOTestHelper {
   @Test
   void testTheStudyFieldsComeFromTheFirstMatchingDocumentAndSkipEmptyValues() {
     Integer studyId = study();
+    JsonObject hiddenTerm = term(studyId, "Hidden Study");
+    hiddenTerm.addProperty("piName", "Hidden PI");
+    Row hidden = new Row(studyId, hiddenTerm);
+    hidden.dataTypes = List.of("WGS");
+    rows.remove(hidden.publish());
+    JsonObject filteredTerm = term(studyId, "Filtered Study");
+    filteredTerm.addProperty("piName", "Filtered PI");
+    Row filtered = new Row(studyId, filteredTerm);
+    filtered.dataTypes = List.of("RNA");
+    filtered.publish();
     JsonObject term = term(studyId, "Heart Study");
     term.addProperty("description", "A cohort study.");
     term.addProperty("piName", "");
@@ -234,10 +244,17 @@ class TypedStudyDAOTest extends DAOTestHelper {
             asset("name", "no id")));
     assets.add("workspaces", array(asset("workspaceId", 2_147_483_647), "not an object"));
     term.add("assets", assets);
-    new Row(studyId, term).publish();
-    new Row(studyId, term(studyId, "A later name")).publish();
+    Row first = new Row(studyId, term);
+    first.dataTypes = List.of("WGS");
+    Integer firstId = first.publish();
+    Row later = new Row(studyId, term(studyId, "A later name"));
+    later.dataTypes = List.of("WGS");
+    Integer laterId = later.publish();
 
-    StudyRow row = studyRows(DatasetFilters.NONE).getFirst();
+    StudyRow row =
+        studyRows(
+                DatasetFilters.builder().values(DatasetSearchKey.DATA_TYPE, List.of("wgs")).build())
+            .getFirst();
 
     assertEquals(
         new StudyRow(
@@ -253,7 +270,7 @@ class TypedStudyDAOTest extends DAOTestHelper {
             List.of(),
             2,
             0,
-            List.copyOf(rows),
+            List.of(firstId, laterId),
             2,
             1),
         row);
@@ -344,20 +361,36 @@ class TypedStudyDAOTest extends DAOTestHelper {
   @Test
   void testTermsSummariesOrderByDatasetCountThenValueAndKeepTen() {
     Integer studyId = study();
+    Row hidden = new Row(studyId, term(studyId, "name"));
+    hidden.dataUse = List.of("NPU", "z");
+    hidden.accessManagement = "external";
+    hidden.dataTypes = List.of("WGS");
+    rows.remove(hidden.publish());
+    Row filtered = new Row(studyId, term(studyId, "name"));
+    filtered.dataUse = List.of("NPU", "z");
+    filtered.accessManagement = "external";
+    filtered.dataTypes = List.of("RNA");
+    filtered.publish();
     Row first = new Row(studyId, term(studyId, "name"));
     first.dataUse = List.of("HMB", "HMB", "GRU");
+    first.dataTypes = List.of("WGS");
     first.accessManagement = "open";
     first.publish();
     Row second = new Row(studyId, term(studyId, "name"));
     second.dataUse = List.of("GRU", "NPU");
+    second.dataTypes = List.of("WGS");
     second.accessManagement = "controlled";
     second.publish();
     Row third = new Row(studyId, term(studyId, "name"));
     third.dataUse = List.of("HMB", "DS", "a", "b", "c", "d", "e", "f", "g", "h");
+    third.dataTypes = List.of("WGS");
     third.accessManagement = "controlled";
     third.publish();
 
-    StudyRow row = studyRows(DatasetFilters.NONE).getFirst();
+    StudyRow row =
+        studyRows(
+                DatasetFilters.builder().values(DatasetSearchKey.DATA_TYPE, List.of("wgs")).build())
+            .getFirst();
 
     assertEquals(
         List.of("GRU", "HMB", "DS", "NPU", "a", "b", "c", "d", "e", "f"), row.dataUseCodes());
