@@ -1,14 +1,6 @@
 package org.broadinstitute.consent.http.service.search;
 
 import java.util.Arrays;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 
 /**
  * The checks of an {@code assets} request that come before its keys:
@@ -49,9 +41,8 @@ public final class AssetViewPolicy {
    * scope: a scope that the view does not accept gets a 400, also for a user who cannot use it.
    *
    * @throws SearchFieldException for the study scope, the DAC scope, and the dataset scopes
-   * @throws IllegalArgumentException for a scope that no search request sends
    */
-  public static void requireScope(Scope scope) {
+  public static void requireScope(SearchScope scope) {
     libraryScopeName(VIEW, scope);
   }
 
@@ -62,10 +53,11 @@ public final class AssetViewPolicy {
    * @throws SearchFieldException for a projection that is not {@code row}, and for a scope that
    *     {@link #requireScope} refuses
    */
-  public static void requireProjection(Scope scope, String requested) {
-    String scopeName = libraryScopeName(VIEW, scope);
+  public static void requireProjection(
+      SearchScope scope, SearchAssetType assetType, String requested) {
+    requireScope(scope);
     if (requested != null && !ROW.equals(requested)) {
-      throw SearchFieldException.projectionNotPermitted(scopeName, requested);
+      throw SearchFieldException.unknownProjection(assetType.typeName(), requested);
     }
   }
 
@@ -74,16 +66,10 @@ public final class AssetViewPolicy {
    *
    * @throws SearchFieldException for a scope that the view does not accept
    */
-  static String libraryScopeName(String view, Scope scope) {
-    return switch (scope) {
-      case FullLibrary _ -> "library";
-      case Library _ -> "library";
-      case OwnedByCaller _ -> "ownedByMe";
-      case Study _ -> throw SearchFieldException.scopeNotAccepted(view, "studyId");
-      case Dacs _ -> throw SearchFieldException.scopeNotAccepted(view, "dacIds");
-      case Datasets _ -> throw SearchFieldException.scopeNotAccepted(view, "datasetIds");
-      case DacLibrary _ ->
-          throw new IllegalArgumentException("No search request sends the DAC library scope");
-    };
+  static String libraryScopeName(String view, SearchScope scope) {
+    if (scope instanceof SearchScope.Library || scope instanceof SearchScope.OwnedByMe) {
+      return scope.scopeName();
+    }
+    throw SearchFieldException.scopeNotAccepted(view, scope.scopeName());
   }
 }

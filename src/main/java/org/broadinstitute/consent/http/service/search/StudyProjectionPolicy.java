@@ -5,14 +5,6 @@ import static org.broadinstitute.consent.http.service.search.StudyProjection.LIB
 import static org.broadinstitute.consent.http.service.search.StudyProjection.SUBMISSION;
 
 import java.util.List;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 
 /**
  * The scopes and projections of the {@code studies} view, and its sort rule:
@@ -32,18 +24,12 @@ public final class StudyProjectionPolicy {
    *
    * @throws SearchFieldException for the DAC scope and the dataset scopes, which no caller sends
    *     for studies today
-   * @throws IllegalArgumentException for a scope that no search request sends
    */
-  public static void requireScope(Scope scope) {
-    switch (scope) {
-      case FullLibrary _ -> {}
-      case Library _ -> {}
-      case OwnedByCaller _ -> {}
-      case Study _ -> {}
-      case Dacs _ -> throw SearchFieldException.scopeNotAccepted("studies", "dacIds");
-      case Datasets _ -> throw SearchFieldException.scopeNotAccepted("studies", "datasetIds");
-      case DacLibrary _ ->
-          throw new IllegalArgumentException("No search request sends the DAC library scope");
+  public static void requireScope(SearchScope scope) {
+    if (!(scope instanceof SearchScope.Library
+        || scope instanceof SearchScope.OwnedByMe
+        || scope instanceof SearchScope.Study)) {
+      throw SearchFieldException.scopeNotAccepted("studies", scope.scopeName());
     }
   }
 
@@ -55,19 +41,16 @@ public final class StudyProjectionPolicy {
    * @throws SearchFieldException for a projection that the scope does not permit or that does not
    *     exist, and for a scope that {@link #requireScope} refuses
    */
-  public static StudyProjection resolve(Scope scope, String requested) {
+  public static StudyProjection resolve(SearchScope scope, String requested) {
     requireScope(scope);
-    String scopeName;
+    String scopeName = scope.scopeName();
     // The default of the scope is first.
     List<StudyProjection> permitted;
-    if (scope instanceof OwnedByCaller) {
-      scopeName = "ownedByMe";
+    if (scope instanceof SearchScope.OwnedByMe) {
       permitted = List.of(SUBMISSION, LIBRARY);
-    } else if (scope instanceof Study) {
-      scopeName = "studyId";
+    } else if (scope instanceof SearchScope.Study) {
       permitted = List.of(HEADER);
     } else {
-      scopeName = "library";
       permitted = List.of(LIBRARY);
     }
     if (requested == null) {

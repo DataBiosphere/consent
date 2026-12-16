@@ -1,7 +1,5 @@
 package org.broadinstitute.consent.http.service.search;
 
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
-
 /**
  * The checks of a {@code counts} request: docs/plans/typed-search-counts.md, section 1. The view
  * has the library and owned-by-me scopes, as the {@code assets} view has. It takes the filter keys
@@ -22,9 +20,8 @@ public final class CountsViewPolicy {
    * scope: a scope that the view does not accept gets a 400, also for a user who cannot use it.
    *
    * @throws SearchFieldException for the study scope, the DAC scope, and the dataset scopes
-   * @throws IllegalArgumentException for a scope that no search request sends
    */
-  public static void requireScope(Scope scope) {
+  public static void requireScope(SearchScope scope) {
     AssetViewPolicy.libraryScopeName("counts", scope);
   }
 }

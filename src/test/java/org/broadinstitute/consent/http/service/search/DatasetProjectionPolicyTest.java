@@ -12,18 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.SearchCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -47,27 +40,50 @@ class DatasetProjectionPolicyTest {
 
   static Stream<Arguments> scopes() {
     return Stream.of(
-        Arguments.of(RESEARCHER, new FullLibrary(), LIBRARY, Set.of(LIBRARY)),
+        Arguments.of(RESEARCHER, new SearchScope.Library(null), LIBRARY, Set.of(LIBRARY)),
+        Arguments.of(RESEARCHER, new SearchScope.Library("broad"), LIBRARY, Set.of(LIBRARY)),
+        Arguments.of(ADMIN, new SearchScope.Library(null), LIBRARY, Set.of(LIBRARY)),
+        Arguments.of(ADMIN, new SearchScope.OwnedByMe(), SUBMISSION, Set.of(LIBRARY, SUBMISSION)),
+        Arguments.of(RESEARCHER, new SearchScope.Study(42), LIBRARY, Set.of(LIBRARY, SELECTION)),
         Arguments.of(
-            RESEARCHER, new Library(Set.of("tag"), Set.of(), null), LIBRARY, Set.of(LIBRARY)),
-        Arguments.of(ADMIN, new FullLibrary(), LIBRARY, Set.of(LIBRARY)),
-        Arguments.of(ADMIN, new OwnedByCaller(), SUBMISSION, Set.of(LIBRARY, SUBMISSION)),
-        Arguments.of(RESEARCHER, new Study(42), LIBRARY, Set.of(LIBRARY, SELECTION)),
-        Arguments.of(RESEARCHER, new Datasets(Set.of(10)), DATA_USE, Set.of(DATA_USE, DETAIL)),
-        Arguments.of(RESEARCHER, new Datasets(Set.of(10, 11)), DATA_USE, Set.of(DATA_USE)),
-        Arguments.of(ADMIN, new Datasets(Set.of(10, 11)), DATA_USE, Set.of(DATA_USE)),
+            RESEARCHER, new SearchScope.Datasets(List.of(10)), DATA_USE, Set.of(DATA_USE, DETAIL)),
         Arguments.of(
-            CHAIR_1_MEMBER_2, new Dacs(Set.of(1, 2)), DAC_TABLE, Set.of(DAC_TABLE, DATA_USE)),
-        Arguments.of(CHAIR_1_MEMBER_2, new Dacs(Set.of(1)), DAC_TABLE, Set.of(DAC_TABLE, DATA_USE)),
-        Arguments.of(CHAIR_1_MEMBER_2, new Dacs(Set.of(2)), DATA_USE, Set.of(DATA_USE)),
-        Arguments.of(ADMIN, new Dacs(Set.of(9)), DAC_TABLE, Set.of(DAC_TABLE, DATA_USE)));
+            RESEARCHER, new SearchScope.Datasets(List.of(10, 11)), DATA_USE, Set.of(DATA_USE)),
+        Arguments.of(ADMIN, new SearchScope.Datasets(List.of(10, 11)), DATA_USE, Set.of(DATA_USE)),
+        Arguments.of(
+            CHAIR_1_MEMBER_2,
+            new SearchScope.Dacs(List.of(1, 2)),
+            DAC_TABLE,
+            Set.of(DAC_TABLE, DATA_USE)),
+        Arguments.of(
+            CHAIR_1_MEMBER_2,
+            new SearchScope.Dacs(List.of(1)),
+            DAC_TABLE,
+            Set.of(DAC_TABLE, DATA_USE)),
+        Arguments.of(
+            CHAIR_1_MEMBER_2, new SearchScope.Dacs(List.of(2)), DATA_USE, Set.of(DATA_USE)),
+        Arguments.of(
+            ADMIN, new SearchScope.Dacs(List.of(9)), DAC_TABLE, Set.of(DAC_TABLE, DATA_USE)),
+        Arguments.of(
+            RESEARCHER,
+            new SearchScope.DatasetIdentifiers(List.of("DUOS-000123")),
+            DATA_USE,
+            Set.of(DATA_USE, DETAIL)),
+        Arguments.of(
+            RESEARCHER,
+            new SearchScope.DatasetIdentifiers(List.of("DUOS-000123", "DUOS-000124")),
+            DATA_USE,
+            Set.of(DATA_USE)),
+        // The one-id rule counts the ids as sent, so a repeated id is two.
+        Arguments.of(
+            RESEARCHER, new SearchScope.Datasets(List.of(10, 10)), DATA_USE, Set.of(DATA_USE)));
   }
 
   @ParameterizedTest
   @MethodSource("scopes")
   void testScopePermitsOnlyItsProjections(
       SearchCaller caller,
-      Scope scope,
+      SearchScope scope,
       DatasetProjection byDefault,
       Set<DatasetProjection> permitted) {
     assertEquals(byDefault, DatasetProjectionPolicy.resolve(caller, scope, null));
@@ -86,8 +102,8 @@ class DatasetProjectionPolicyTest {
 
   @Test
   void testDeniedMessageNamesTheScopeAndTheProjection() {
-    Scope library = new FullLibrary();
-    Scope study = new Study(42);
+    SearchScope library = new SearchScope.Library(null);
+    SearchScope study = new SearchScope.Study(42);
     SearchFieldException notPermitted =
         assertThrows(
             SearchFieldException.class,
@@ -101,14 +117,32 @@ class DatasetProjectionPolicyTest {
     assertEquals("Projection not permitted for scope studyId: DacTable", unknown.getMessage());
   }
 
-  /** The DAC library is the scope of a dashboard, which sends no search request. */
   @Test
-  void testDashboardScopeIsRefused() {
-    Scope dashboard = new DacLibrary(Set.of(1));
+  void testDacTableNamesTheRoleForACallerWhoCannotChair() {
+    SearchCaller member = caller(Set.of(UserRoles.MEMBER), Set.of(2), Set.of());
+    SearchScope dacs = new SearchScope.Dacs(List.of(2));
+    SearchFieldException byRole =
+        assertThrows(
+            SearchFieldException.class,
+            () -> DatasetProjectionPolicy.resolve(member, dacs, "dacTable"));
+    SearchFieldException byDac =
+        assertThrows(
+            SearchFieldException.class,
+            () -> DatasetProjectionPolicy.resolve(CHAIR_1_MEMBER_2, dacs, "dacTable"));
 
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> DatasetProjectionPolicy.resolve(ADMIN, dashboard, null));
+    assertEquals("Projection not permitted for the role: dacTable", byRole.getMessage());
+    assertEquals("Projection not permitted for scope dacIds: dacTable", byDac.getMessage());
+  }
+
+  @Test
+  void testDetailMessageNamesTheScopeOfTheRequest() {
+    SearchScope identifiers = new SearchScope.DatasetIdentifiers(List.of("DUOS-1", "DUOS-2"));
+    SearchFieldException e =
+        assertThrows(
+            SearchFieldException.class,
+            () -> DatasetProjectionPolicy.resolve(RESEARCHER, identifiers, "detail"));
+
+    assertEquals("Projection not permitted for scope datasetIdentifiers: detail", e.getMessage());
   }
 
   static Stream<Arguments> personalFields() {

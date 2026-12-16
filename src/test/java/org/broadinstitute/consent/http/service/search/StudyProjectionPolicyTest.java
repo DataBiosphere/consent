@@ -13,14 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Dacs;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.FullLibrary;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
-import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -32,16 +24,16 @@ class StudyProjectionPolicyTest {
 
   static Stream<Arguments> scopes() {
     return Stream.of(
-        Arguments.of(new FullLibrary(), LIBRARY, Set.of(LIBRARY)),
-        Arguments.of(new Library(Set.of("tag"), Set.of(), null), LIBRARY, Set.of(LIBRARY)),
-        Arguments.of(new OwnedByCaller(), SUBMISSION, Set.of(LIBRARY, SUBMISSION)),
-        Arguments.of(new Study(42), HEADER, Set.of(HEADER)));
+        Arguments.of(new SearchScope.Library(null), LIBRARY, Set.of(LIBRARY)),
+        Arguments.of(new SearchScope.Library("broad"), LIBRARY, Set.of(LIBRARY)),
+        Arguments.of(new SearchScope.OwnedByMe(), SUBMISSION, Set.of(LIBRARY, SUBMISSION)),
+        Arguments.of(new SearchScope.Study(42), HEADER, Set.of(HEADER)));
   }
 
   @ParameterizedTest
   @MethodSource("scopes")
   void testScopePermitsOnlyItsProjections(
-      Scope scope, StudyProjection byDefault, Set<StudyProjection> permitted) {
+      SearchScope scope, StudyProjection byDefault, Set<StudyProjection> permitted) {
     assertEquals(byDefault, StudyProjectionPolicy.resolve(scope, null));
     for (StudyProjection projection : StudyProjection.values()) {
       String name = projection.projectionName();
@@ -58,14 +50,20 @@ class StudyProjectionPolicyTest {
 
   static Stream<Arguments> refusedScopes() {
     return Stream.of(
-        Arguments.of(new Dacs(Set.of(3)), "Scope not accepted by view studies: dacIds"),
-        Arguments.of(new Datasets(Set.of(10)), "Scope not accepted by view studies: datasetIds"));
+        Arguments.of(
+            new SearchScope.Dacs(List.of(3)), "Scope not accepted by view studies: dacIds"),
+        Arguments.of(
+            new SearchScope.Datasets(List.of(10)),
+            "Scope not accepted by view studies: datasetIds"),
+        Arguments.of(
+            new SearchScope.DatasetIdentifiers(List.of("DUOS-1")),
+            "Scope not accepted by view studies: datasetIdentifiers"));
   }
 
   /** No caller sends these scopes for studies today. */
   @ParameterizedTest
   @MethodSource("refusedScopes")
-  void testScopeOfADifferentViewIsDenied(Scope scope, String message) {
+  void testScopeOfADifferentViewIsDenied(SearchScope scope, String message) {
     SearchFieldException e =
         assertThrows(SearchFieldException.class, () -> StudyProjectionPolicy.requireScope(scope));
 
@@ -75,23 +73,13 @@ class StudyProjectionPolicyTest {
 
   @ParameterizedTest
   @MethodSource("scopes")
-  void testScopeOfTheViewIsAccepted(Scope scope) {
+  void testScopeOfTheViewIsAccepted(SearchScope scope) {
     assertDoesNotThrow(() -> StudyProjectionPolicy.requireScope(scope));
   }
 
   @Test
-  void testDashboardScopeIsRefused() {
-    Scope dashboard = new DacLibrary(Set.of(1));
-
-    assertThrows(
-        IllegalArgumentException.class, () -> StudyProjectionPolicy.requireScope(dashboard));
-    assertThrows(
-        IllegalArgumentException.class, () -> StudyProjectionPolicy.resolve(dashboard, null));
-  }
-
-  @Test
   void testDeniedMessageNamesTheScopeAndTheProjection() {
-    Scope library = new FullLibrary();
+    SearchScope library = new SearchScope.Library(null);
     SearchFieldException e =
         assertThrows(
             SearchFieldException.class, () -> StudyProjectionPolicy.resolve(library, "header"));
