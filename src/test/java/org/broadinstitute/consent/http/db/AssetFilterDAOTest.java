@@ -188,6 +188,16 @@ class AssetFilterDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void aDateWithSpacesAroundItIsTrimmedBeforeTheRange() {
+    Integer spaced = dataset(1, "{\"publications\": [{\"publishedDate\": \" 2021-05-01 \"}]}");
+    List<Integer> ids = List.of(spaced);
+    AssetFilter day = range(PUBLICATION_DATE, "2021-05-01", "2021-05-01");
+
+    assertEquals(ids, matching(ids, day));
+    assertEquals(List.of("1/pos:0"), rows(ids, PUBLICATIONS, day));
+  }
+
+  @Test
   void aSingleValueStoredInAnArrayMatchesNothingAsTheRowReadsNothing() {
     Integer object =
         dataset(

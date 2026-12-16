@@ -12,8 +12,8 @@ import org.jdbi.v3.sqlobject.statement.SqlQuery;
  * The asset filters of a search over the study asset lists of {@code dataset_search_document}:
  * docs/plans/typed-search-assets-registry.md, section 4. An entry is an asset only if it is a row
  * of its type (section 1): an object, and for a model, workspace, or biospecimen one with a record
- * id from 1 to 2147483647. Text is trimmed as Java's {@code String.trim} does; a date that is not a
- * valid YYYY-MM-DD matches no range.
+ * id from 1 to 2147483647. Text is trimmed as Java's {@code String.trim} does, dates included; a
+ * date that is not a valid YYYY-MM-DD after the trim matches no range.
  *
  * <p>Each query reads the study assets of every dataset id it is given, so a caller must leave out
  * the datasets whose row class reads no asset field ({@code DatasetRowClass.reads}): those shown
@@ -218,22 +218,26 @@ public interface AssetFilterDAO {
                                AND d.date <= coalesce(CAST(af.filter ->> 'lte' AS date), d.date)
               END
           )
+      ),
+      filter_hit AS (
+          SELECT DISTINCT m.study_id,
+                 CASE WHEN CAST(af.filter ->> 'row' AS boolean) THEN m.position END AS position,
+                 m.filter_id
+          FROM row_match m
+          JOIN asset_filter af ON af.filter_id = m.filter_id
+      ),
+      hit_count AS (
+          SELECT study_id, position, count(*) AS hits
+          FROM filter_hit
+          GROUP BY study_id, position
       )
       SELECT r.study_id, r.dataset_id, r.position,
              CASE WHEN r.record_id IS NOT NULL THEN 'id:' || r.record_id ELSE 'pos:' || r.position END AS asset_key
       FROM asset_row r
+      LEFT JOIN hit_count study_hit ON study_hit.study_id = r.study_id AND study_hit.position IS NULL
+      LEFT JOIN hit_count row_hit ON row_hit.study_id = r.study_id AND row_hit.position = r.position
       WHERE r.list = :assetList
-        AND NOT EXISTS (
-            SELECT 1
-            FROM asset_filter af
-            WHERE NOT EXISTS (
-                SELECT 1
-                FROM row_match m
-                WHERE m.filter_id = af.filter_id
-                  AND m.study_id = r.study_id
-                  AND (m.position = r.position OR NOT CAST(af.filter ->> 'row' AS boolean))
-            )
-        )
+        AND coalesce(study_hit.hits, 0) + coalesce(row_hit.hits, 0) = (SELECT count(*) FROM asset_filter)
       ORDER BY r.study_id, coalesce(r.record_id, r.position)
       """)
   List<AssetRowMatch> findAssetRows(
