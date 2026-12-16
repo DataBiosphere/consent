@@ -15,7 +15,8 @@ import org.broadinstitute.consent.http.models.dataset_registration_v1.ConsentGro
  *
  * <ul>
  *   <li>{@code list}: the list in {@code study.assets}
- *   <li>{@code path}: the field in an entry, as a lax JSON path from the server's own keys
+ *   <li>{@code path}: the field in an entry, as a JSON path from the server's own keys: strict for
+ *       a single value, lax for a list
  *   <li>{@code match}: {@code contains}, {@code oneOf}, {@code exact} (one of, untrimmed), {@code
  *       number}, or {@code date}
  *   <li>{@code values}, or {@code gte} and {@code lte}
