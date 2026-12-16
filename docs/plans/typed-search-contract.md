@@ -242,7 +242,7 @@ response gives `total`, the number of rows that match without the page.
 No current caller loses a request that works now, and each kind of work in a request has a limit,
 except `page.offset`: a caller pages through a result of any size, as the `page.limit` row says.
 Some limits come from ES; the others are limits that this service chooses. Each limit is a
-server configuration value with the default below.
+server configuration value with the default below, except the length of a number, which is fixed.
 
 | Limit | Default | Error | Source |
 | --- | --- | --- | --- |
@@ -253,7 +253,7 @@ server configuration value with the default below.
 | `search` length, and the length of each filter value | 1,000 characters | 400 | |
 | `facets` entries | One for each facet key of the view, each key once | 400 | |
 | `facets[].size` | 10 by default, 10,000 at most | 400 | ES `terms` aggregation default size. ES 9 permits up to 65,536 buckets (`search.max_buckets`); 10,000 is the decision for this contract. |
-| A number in the body, as written | 1,023 characters | 400 | The JSON reader (Gson) holds a number in a buffer of 1,024 characters. No caller sends a number this long. |
+| A number in the body, as written | 1,023 characters, fixed | 400, with the message `Request body must be one JSON object` | The JSON reader (Gson) holds a number in a buffer of 1,024 characters, so this is not a configuration value. The reader stops at the number and cannot name its field. No caller sends a number this long. |
 | Request body | 1,048,576 bytes (1 MiB) | 413 | A size limit on this endpoint, with the existing `RequestTooLargeExceptionMapper`. Consent has no general body limit, but DT-4495 added a bounded request stream (`BoundedEntityStream`) and the upload size limit; DT-3849 can reuse them for this endpoint. |
 | Request time | 30 seconds for all the queries of one request | 504 | Section 8 |
 
@@ -340,6 +340,7 @@ The errors that the endpoint returns use the existing consent error body:
 | 429 | The consent rate limit for `/api/` (`RateLimitFilter`). The response has a `Retry-After` header and no body. |
 | 404 | A target id of the scope (a DAC, a study, a dataset) that the user cannot read or that does not exist, with the same body for both (Q13). An Admin can read each target, so an Admin gets 404 only for a study or dataset that does not exist; a DAC id that does not exist adds no rows for an Admin. |
 | 413 | The body is larger than 1,048,576 bytes. |
+| 501 | The view has no reader yet. Temporary: each view answers 501 until its reader is built, and the message names the view (`View not available: datasets`). |
 | 504 | The queries of the request took more than 30 seconds. |
 | 500 | Any other server failure. The body has a fixed message, `Search failed`. |
 
