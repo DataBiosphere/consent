@@ -73,7 +73,7 @@ future requirements such as fine-grained access control.
 | People | Four people on the team can do duos-ui work. All four can work on this migration. |
 | Cost | ES has a recurring yearly fee. The team expects the fee to increase. |
 | Compliance | A compliance requirement applies to the hosting of each data store, and it is a cause of the ES cost. The PostgreSQL databases already satisfy it. A replacement must not add a new system that needs a compliance approval. |
-| Data size | About 6,000 datasets in dev and in production. The team expects more than 10,000 in the next two quarters. The count will only increase. |
+| Data size | About 6,000 datasets in dev and in production. The team expects more than 10,000 in the next two quarters. The count will only increase. Forecast of 2026-12-16: about 10 times more datasets. The forecast gives no base and no date. This plan uses 10 times the 10,000 expected soon: a design size of 100,000 datasets (section 4.1). |
 | Approval | Product must approve server-owned visibility rules (section 7.4). |
 | Database host | The databases are Cloud SQL instances. Cloud SQL permits only the extensions on its supported list. |
 | Database version | The move from PostgreSQL 16 to 18 is in progress (`postgres-18-upgrade-plan.md`). The tests stay on PostgreSQL 16 until the production upgrade. Thus SQL that needs version 17 or later fails in the tests and cannot go to production before that upgrade. |
@@ -327,12 +327,27 @@ and it makes a comparison with ES possible document by document. Storage A or st
 field at a time. A view can later replace the table and the writes that keep it current; that is
 separate work, left out of this migration mainly because of time (section 9).
 
-Data size: the table holds about 6,000 rows now and more than 10,000 soon. This is small for
-PostgreSQL. A full scan of the table is fast at this size, so most filters do not need an index.
-The `tsvector` column gets a GIN index. Measure before the team adds more indexes. The size does
-not change the choice between storage A and storage B. The size helps storage C1 and storage C2:
-the joins and a full refresh are small at this size. But only a measurement can show that they are
-fast enough (see the notes for storage C).
+Data size: the table holds about 6,000 rows now and more than 10,000 soon. On 2026-12-16 the team
+forecast about 10 times more datasets. Design and measure for 100,000 rows.
+
+- **Text search needs an index.** The `tsvector` column gets a GIN index
+  ([DT-4731](https://broadworkbench.atlassian.net/browse/DT-4731)). The first version of the text
+  match ([#3497](https://github.com/DataBiosphere/consent/pull/3497), DT-4516) has no stored
+  `tsvector` and no index, so it builds the search text of each visible dataset again for each
+  search. In a rough test of that query on 2026-12-16, one text match took 2.8 seconds with 10,000
+  datasets, about 14 seconds with 50,000, and about 28 seconds with 100,000. The test used synthetic
+  data with 26 fields in each dataset, a caller who sees every dataset, and a developer machine. All
+  the queries of one request share 30 seconds (`typed-search-contract.md`, section 8).
+- **Measure the other queries.** An earlier version of this plan said that most filters do not need
+  an index, because a full scan is fast with 10,000 rows. This plan has no measurement of it with
+  100,000 rows. [DT-4541](https://broadworkbench.atlassian.net/browse/DT-4541) measures the filters,
+  the sorts, the tab counts, and the facets. Add an index only where the measurement shows the need.
+- **Measure the large writes.** The writes that change each dataset of a DAC (section 4.1b, rows 12
+  and 13) also grow. Measure them for a DAC of the forecast size.
+- **The storage decision stays.** The larger size does not favor storage A over storage B: storage A
+  has no stored search text to index. With 100,000 rows, the joins of storage C1 and a full refresh
+  of storage C2 can be slow. Measure them at that size before the team selects a view later (see the
+  notes for storage C).
 
 Personal data (section 3.1a): storage B and storage C2 store a copy of each personal data field.
 Storage A and storage C1 store no copy. In each storage type, the response projection decides which
@@ -387,7 +402,7 @@ conclusions are the opinion of the author:
   `psql` can all read.
 - **C1 has no index of its own.** The search box needs a `tsvector` over about 70 fields. C1
   computes it across the joins for each dataset on each query. The tab counts run on each filter
-  change. This can be fast enough at 10,000 rows. Measure it before the team selects C1.
+  change. Measure it with 100,000 datasets before the team selects C1.
 - **C2 cannot change one row.** `REFRESH MATERIALIZED VIEW` replaces the full contents. A
   registration, an admin publish, and an admin removal (section 4.1a) each need a full refresh
   before search shows the change.
@@ -1446,7 +1461,8 @@ production data.
   - Each asset type and each asset field that a filter uses.
   - Studies that are not public, datasets without a study, and controlled datasets without approval.
   - Identifiers, email addresses, and URLs in the text fields.
-  - The quantity of production: about 10,000 datasets.
+  - The quantity of production: about 10,000 datasets. The load test
+    ([DT-4541](https://broadworkbench.atlassian.net/browse/DT-4541)) also needs 100,000 datasets.
 - **Real data** is compared in the deployed environment, without an export. The method is a
   replay of query pairs:
   - The old endpoints get raw ES JSON, and the new endpoint gets a typed request. No translator
@@ -1608,7 +1624,7 @@ A caller that is not duos-ui gets the server-owned visibility rules too, and its
 | --- | --- | --- |
 | The date | A late finish causes a renewal for one more year. The sequence in section 9.1a ends about 3 February, after the target. | Start phases 1 and 2 now. Get the exact renewal date. Ask if a short renewal is possible. |
 | Search box parity | Users find different results | The team accepts small differences that are documented. The parity test finds them. `pg_trgm` for identifiers. |
-| Database load | Tab counts run on each filter change. The database connection limit is fixed. | The data is small (about 6,000 to 10,000 rows), so each query is short. Measure in the deployed environment and with generated data of the same quantity. Combine the counts and the page into one request. |
+| Database load | Tab counts run on each filter change. The database connection limit is fixed. | The forecast is about 10 times more datasets (section 4.1), so queries that scan the table will take longer. Measure in the deployed environment, and with generated data of 100,000 datasets (DT-4541). Add the stored search text and its index before step 4 of the switch (section 9.2, DT-4731). Combine the counts and the page into one request. |
 | Stale documents | Same as today under storage B | Accept for now. Move fields to live joins or to a standard view later (section 4.1). |
 | Result order | Order without a sort changes | Define a default sort. |
 | A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | **Accepted (DT-4504): the change fails** (section 4.1b). The builder reads only the database and makes no remote call, so the causes are a database error or a defect in the builder. The team must monitor these errors after the writes start in step 2 of the switch. The other behavior, a log entry and a repair later, was not selected: it needs a savepoint around the row write or a row write after the commit, it brings back a stale row, and it needs a content check. |
@@ -1622,7 +1638,8 @@ A caller that is not duos-ui gets the server-owned visibility rules too, and its
 2. ~~What is the yearly ES cost?~~ **Answered:** the team knows the fee and expects an
    increase. This document does not record the amount. See section 1.3.
 3. ~~How many datasets are in production?~~ **Answered:** about 6,000 in dev and in production, and
-   more than 10,000 in the next two quarters. Open part: the number of studies.
+   more than 10,000 in the next two quarters. On 2026-12-16 the team forecast about 10 times more
+   datasets. Open parts: the date of that growth, and the number of studies.
 4. ~~Can duos-ui changes occur in this period?~~ **Answered:** yes. Four people on the team can do
    duos-ui work, and all four can work on this migration.
 5. ~~Does a client other than duos-ui call the two search endpoints?~~ **Answered (DT-4505):** yes.
@@ -1651,7 +1668,7 @@ A caller that is not duos-ui gets the server-owned visibility rules too, and its
     possible only with a yes (section 4.1).
 11. *(Not needed for this migration: storage C is not part of it, DT-4501. Answer it, with an owner,
     before the team selects a view later.)* How long does a search box query take on a standard view
-    with 10,000 datasets? Storage C1 is possible only if this time is acceptable (section 4.1).
+    with 100,000 datasets? Storage C1 is possible only if this time is acceptable (section 4.1).
 12. For product: two asset filters can match two different assets of one study today, and the
     study and dataset tabs then show that study. Must the new search keep this, or must the two
     filters match the same asset (section 4.2)?
