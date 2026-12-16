@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+  <!-- The indexed text of the dataset search (DT-4731): one row for each searchable value of a
+       search document outside its study, such as the dataset name. One value per row keeps a phrase
+       inside one value, and gives each value its own PostgreSQL limits, so a long value cannot hide
+       or reject the rest of the dataset. The study fields do not go here: each dataset of a study
+       has the same ones. field_path is the path in the server's search field registry: a query must
+       limit it to the fields that the caller's row class can search.
+
+       The table starts empty. The application fills it each time it writes a search document. The
+       admin rebuild of the search rows fills it for datasets that are already published. Run it
+       when the search row writes are first turned on. Where they are already on, run it after the
+       last instance of the old version stops: an old instance that updates a document leaves its
+       old text, and the admin check cannot find that. -->
+  <changeSet id="changelog-consent-2026-12-16-dataset-search-text" author="otchet">
+    <!-- The foreign key locks dataset_search_document for a moment: fail fast on a busy table. -->
+    <sql>SET LOCAL lock_timeout = '10s'</sql>
+    <sql>
+      CREATE TABLE dataset_search_text (
+        dataset_id bigint NOT NULL
+          CONSTRAINT fk_dataset_search_text_document
+          REFERENCES dataset_search_document (dataset_id) ON DELETE CASCADE,
+        field_path text NOT NULL,
+        search_vector tsvector NOT NULL
+      )
+    </sql>
+    <sql>CREATE INDEX idx_dataset_search_text_dataset_id ON dataset_search_text (dataset_id)</sql>
+    <sql>
+      CREATE INDEX idx_dataset_search_text_search_vector
+      ON dataset_search_text USING gin (search_vector)
+    </sql>
+    <rollback>
+      <sql>SET LOCAL lock_timeout = '10s'</sql>
+      <dropTable tableName="dataset_search_text"/>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The search document table of DT-4502. The changeset only creates the table: the application
- * builds and writes the rows, and DT-4516 adds the text search column. So these tests show that the
+ * builds and writes the rows, and DT-4731 adds the search text table. So these tests show that the
  * table has the agreed columns, that it starts with no rows on an empty and on a populated
  * database, and that it accepts the rows the application will write.
  */
