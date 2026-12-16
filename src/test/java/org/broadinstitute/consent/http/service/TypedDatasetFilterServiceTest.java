@@ -2,12 +2,15 @@ package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
@@ -15,10 +18,14 @@ import org.broadinstitute.consent.http.service.search.DatasetFilters;
 import org.broadinstitute.consent.http.service.search.DatasetProjection;
 import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
+import org.broadinstitute.consent.http.service.search.SearchOperation;
+import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
+import org.broadinstitute.consent.http.service.search.TypedSearchResponse.FacetBucket;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class TypedDatasetFilterServiceTest extends DAOTestHelper {
 
@@ -42,7 +49,10 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
                     List.of(
                         new SearchRow(
                             datasetId,
-                            "{}",
+                            """
+                            {"dataUse": {"primary": [{"code": "GRU"}], "secondary": [{"code": "NPU"}]},
+                             "study": {"dataTypes": ["WGS"]}}
+                            """,
                             "open",
                             List.of("GRU"),
                             List.of("NPU"),
@@ -162,5 +172,143 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
     assertThrows(
         IllegalArgumentException.class,
         () -> service.findMatchingDatasetIds(ids, none, library, DatasetFilters.NONE, 0, -5));
+  }
+
+  private static final List<TypedSearchRequest.Facet> EACH_FACET =
+      Stream.of(
+              DatasetSearchKey.ACCESS_MANAGEMENT,
+              DatasetSearchKey.DATA_USE,
+              DatasetSearchKey.DATA_USE_MODIFIERS,
+              DatasetSearchKey.DATA_TYPE,
+              DatasetSearchKey.DAC)
+          .map(key -> new TypedSearchRequest.Facet(key, 10))
+          .toList();
+
+  private Map<String, List<FacetBucket>> facets(
+      DatasetRowClass rowClass, DatasetProjection projection, DatasetFilters filters) {
+    return service.countFacets(
+        List.of(datasetId), Map.of(datasetId, rowClass), projection, filters, EACH_FACET);
+  }
+
+  private static List<FacetBucket> one(String value) {
+    return List.of(new FacetBucket(value, 1));
+  }
+
+  @Test
+  void testTheFacetKeysAreTheFiveThatTheQueryCounts() {
+    assertEquals(
+        EACH_FACET.stream().map(TypedSearchRequest.Facet::key).collect(Collectors.toSet()),
+        Stream.of(DatasetSearchKey.values())
+            .filter(key -> key.operations().contains(SearchOperation.FACET))
+            .collect(Collectors.toSet()));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = DatasetRowClass.class,
+      names = {"FULL", "DAC_MEMBER_ONLY", "DATASET_CREATOR_ONLY"})
+  void testRowThatReadsEachDatasetKeyIsInEachFacetInTheOrderOfTheRequest(DatasetRowClass rowClass) {
+    Map<String, List<FacetBucket>> facets =
+        facets(rowClass, DatasetProjection.LIBRARY, DatasetFilters.NONE);
+
+    assertEquals(
+        List.of("accessManagement", "dataUse", "dataUseModifiers", "dataType", "dac"),
+        List.copyOf(facets.keySet()));
+    assertEquals(
+        Map.of(
+            "accessManagement", one("open"),
+            "dataUse", one("GRU"),
+            "dataUseModifiers", one("NPU"),
+            "dataType", one("WGS"),
+            "dac", one(dacName)),
+        facets);
+  }
+
+  @Test
+  void testSubmittedDarRowIsOnlyInTheDataUseAndDacFacetsAndStillInTheTotal() {
+    assertEquals(
+        Map.of(
+            "accessManagement", List.of(),
+            "dataUse", one("GRU"),
+            "dataUseModifiers", one("NPU"),
+            "dataType", List.of(),
+            "dac", one(dacName)),
+        facets(
+            DatasetRowClass.SUBMITTED_DAR_ONLY, DatasetProjection.DATA_USE, DatasetFilters.NONE));
+    assertEquals(
+        List.of(datasetId), matching(DatasetRowClass.SUBMITTED_DAR_ONLY, DatasetFilters.NONE));
+  }
+
+  @Test
+  void testRowTheProjectionCannotReadIsInNoFacet() {
+    assertTrue(
+        facets(DatasetRowClass.SUBMITTED_DAR_ONLY, DatasetProjection.LIBRARY, DatasetFilters.NONE)
+            .values()
+            .stream()
+            .allMatch(List::isEmpty));
+  }
+
+  @Test
+  void testFacetsCountOnlyTheRowsThatEachFilterMatchesTheirOwnKeyIncluded() {
+    DatasetFilters wgs =
+        DatasetFilters.builder().values(DatasetSearchKey.DATA_TYPE, List.of("wgs")).build();
+    DatasetFilters rna =
+        DatasetFilters.builder().values(DatasetSearchKey.DATA_TYPE, List.of("rna")).build();
+
+    assertEquals(
+        one("WGS"), facets(DatasetRowClass.FULL, DatasetProjection.LIBRARY, wgs).get("dataType"));
+    assertTrue(
+        facets(DatasetRowClass.FULL, DatasetProjection.LIBRARY, rna).values().stream()
+            .allMatch(List::isEmpty));
+  }
+
+  @Test
+  void testNoFacetGivesNoEntry() {
+    assertEquals(
+        Map.of(),
+        service.countFacets(
+            List.of(datasetId),
+            Map.of(datasetId, DatasetRowClass.FULL),
+            DatasetProjection.LIBRARY,
+            DatasetFilters.NONE,
+            List.of()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, -1})
+  void testAFacetSizeBelowOneIsRefused(int size) {
+    List<Integer> ids = List.of(datasetId);
+    Map<Integer, DatasetRowClass> full = Map.of(datasetId, DatasetRowClass.FULL);
+    List<TypedSearchRequest.Facet> facets =
+        List.of(new TypedSearchRequest.Facet(DatasetSearchKey.DAC, size));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            service.countFacets(ids, full, DatasetProjection.LIBRARY, DatasetFilters.NONE, facets));
+  }
+
+  @Test
+  void testAFacetOnAKeyWithoutFacetsOrWithoutARowClassIsRefused() {
+    List<Integer> ids = List.of(datasetId);
+    Map<Integer, DatasetRowClass> full = Map.of(datasetId, DatasetRowClass.FULL);
+    Map<Integer, DatasetRowClass> none = Map.of();
+    DatasetProjection library = DatasetProjection.LIBRARY;
+    List<TypedSearchRequest.Facet> participants =
+        List.of(new TypedSearchRequest.Facet(DatasetSearchKey.PARTICIPANT_COUNT, 10));
+    List<TypedSearchRequest.Facet> repeated =
+        List.of(
+            new TypedSearchRequest.Facet(DatasetSearchKey.DAC, 10),
+            new TypedSearchRequest.Facet(DatasetSearchKey.DAC, 5));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> service.countFacets(ids, full, library, DatasetFilters.NONE, participants));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> service.countFacets(ids, full, library, DatasetFilters.NONE, repeated));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> service.countFacets(ids, none, library, DatasetFilters.NONE, EACH_FACET));
   }
 }
