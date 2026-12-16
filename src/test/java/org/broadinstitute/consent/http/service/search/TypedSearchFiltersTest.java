@@ -186,6 +186,24 @@ class TypedSearchFiltersTest {
         "Range has an end of the wrong type: fundingDate");
   }
 
+  @Test
+  void aDateEndInYearZeroIsRefused() {
+    assertRefused(
+        TypedSearchLimits.DEFAULT,
+        "[{\"key\":\"fundingDate\",\"gte\":\"0000-01-01\"}]",
+        FUNDING_KEYS,
+        "Range end is out of range: fundingDate");
+  }
+
+  @Test
+  void aFilterValueWithANulIsRefused() {
+    assertRefused(
+        TypedSearchLimits.DEFAULT,
+        "[{\"key\":\"dac\",\"values\":[\"a\\u0000b\"]}]",
+        DATASET_KEYS,
+        "Filter value has a NUL character: dac");
+  }
+
   static Stream<Arguments> limits() {
     return Stream.of(
         arguments(

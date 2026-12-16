@@ -101,6 +101,9 @@ final class TypedSearchFilters {
             "Filter value is longer than %d characters: %s"
                 .formatted(limits.maxTextLength(), key.key()));
       }
+      if (TypedSearchJson.hasNul(text)) {
+        throw badRequest("Filter value has a NUL character: " + key.key());
+      }
       texts.add(text);
     }
     return new SearchFilter.Text(key, texts);
@@ -133,11 +136,17 @@ final class TypedSearchFilters {
     if (!TypedSearchJson.isString(end) || !DATE.matcher(end.getAsString()).matches()) {
       throw wrongRangeType(key);
     }
+    LocalDate date;
     try {
-      return LocalDate.parse(end.getAsString());
+      date = LocalDate.parse(end.getAsString());
     } catch (DateTimeParseException e) {
       throw wrongRangeType(key);
     }
+    // PostgreSQL has no year 0.
+    if (date.getYear() < 1) {
+      throw badRequest("Range end is out of range: " + key.key());
+    }
+    return date;
   }
 
   private BigDecimal number(JsonElement end, SearchKey key) {

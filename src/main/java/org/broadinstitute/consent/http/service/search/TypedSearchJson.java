@@ -83,6 +83,11 @@ final class TypedSearchJson {
     return value instanceof JsonPrimitive primitive && primitive.isString();
   }
 
+  /** PostgreSQL text cannot hold a NUL, so a bound text with one fails the query. */
+  static boolean hasNul(String text) {
+    return text.indexOf('\0') >= 0;
+  }
+
   static boolean isBoolean(JsonElement value) {
     return value instanceof JsonPrimitive primitive && primitive.isBoolean();
   }
