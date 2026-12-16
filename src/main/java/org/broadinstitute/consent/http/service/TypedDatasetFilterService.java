@@ -70,10 +70,21 @@ public class TypedDatasetFilterService {
       DatasetFilters filters) {
     Set<DatasetSearchKey> keys = filters.keys();
     // Filters combine with AND, so a row that one of them cannot read matches none.
-    return new TypedDatasetFilterQuery(
+    return query(
         datasetIds.stream()
             .filter(id -> reads(rowClass(rowClasses, id), projection, keys))
             .toList(),
+        filters);
+  }
+
+  /**
+   * The query over datasets that each read every filter key, such as the full rows of a study.
+   *
+   * @param readableIds The datasets the filters narrow, with no row that a filter cannot read
+   */
+  public static TypedDatasetFilterQuery query(List<Integer> readableIds, DatasetFilters filters) {
+    return new TypedDatasetFilterQuery(
+        readableIds,
         filters.accessManagement() != null,
         listOf(filters.accessManagement()),
         json(filters.dataUse()),
