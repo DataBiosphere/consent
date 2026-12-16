@@ -210,6 +210,21 @@ class DatasetFiltersTest {
   }
 
   @Test
+  void testARepeatedListFilterIsKeptOnce() {
+    DatasetFilters filters =
+        DatasetFilters.builder()
+            .values(DatasetSearchKey.DATA_TYPE, List.of("WGS", "RNA"))
+            .values(DatasetSearchKey.DATA_TYPE, List.of("RNA", "WGS"))
+            .values(DatasetSearchKey.DATA_TYPE, List.of("WGS"))
+            .values(DatasetSearchKey.DAC, List.of("DAC A"))
+            .values(DatasetSearchKey.DAC, List.of("DAC A"))
+            .build();
+
+    assertEquals(List.of(Set.of("wgs", "rna"), Set.of("wgs")), filters.dataType());
+    assertEquals(List.of(Set.of("DAC A")), filters.dac());
+  }
+
+  @Test
   void testABoundOfAThousandDigitsOnEachSideIsPermitted() {
     BigDecimal largest = new BigDecimal("1E+999");
     BigDecimal smallest = new BigDecimal("1E-1000");

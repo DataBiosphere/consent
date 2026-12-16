@@ -114,7 +114,11 @@ public record DatasetFilters(
         checked.add(checked(key, match, value));
       }
       if (key.list() || key == DatasetSearchKey.DAC) {
-        lists.computeIfAbsent(key, k -> new ArrayList<>()).add(checked);
+        List<Set<Object>> filters = lists.computeIfAbsent(key, k -> new ArrayList<>());
+        // A repeated filter changes no match, but each one costs a check on every row.
+        if (!filters.contains(checked)) {
+          filters.add(checked);
+        }
       } else {
         values.merge(
             key,
