@@ -96,6 +96,7 @@ import org.broadinstitute.consent.http.service.TypedCountsService;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
 import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
 import org.broadinstitute.consent.http.service.TypedSearchService;
+import org.broadinstitute.consent.http.service.TypedStudyService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
@@ -589,6 +590,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   private TypedCountsService providesTypedCountsService(
       Jdbi jdbi, TypedDatasetFilterService typedDatasetFilterService) {
     return new TypedCountsService(jdbi, typedDatasetFilterService);
+  }
+
+  @Provides
+  @Singleton
+  private TypedStudyService providesTypedStudyService(Jdbi jdbi) {
+    return new TypedStudyService(jdbi);
   }
 
   @Provides
