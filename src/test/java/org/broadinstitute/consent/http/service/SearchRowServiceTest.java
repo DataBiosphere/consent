@@ -89,6 +89,20 @@ class SearchRowServiceTest extends DAOTestHelper {
   }
 
   @Test
+  void theCheckListsARowWithoutTheTextOfItsStudy() {
+    Integer withoutText = dataset();
+    Integer studyId =
+        studyDAO.insertStudy(
+            "study", "text", "pi", null, List.of(), true, admin.getUserId(), UUID.randomUUID());
+    datasetDAO.updateStudyId(withoutText, studyId);
+    publish(withoutText);
+    assertEquals(new SearchRowCheck(List.of(), List.of()), service(true).check());
+    executeSql("DELETE FROM study_search");
+
+    assertEquals(new SearchRowCheck(List.of(withoutText), List.of()), service(true).check());
+  }
+
+  @Test
   void theCheckOfAnEmptyTableIsEmpty() {
     dataset();
 

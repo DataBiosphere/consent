@@ -318,4 +318,5 @@
   <include file="changesets/changelog-consent-2026-12-15-dataset-phrase-prefix.xml" relativeToChangelogFile="true" />
   <include file="changesets/changelog-consent-2026-12-17-dataset-phrase-combining-marks.xml" relativeToChangelogFile="true" />
   <include file="changesets/changelog-consent-2026-12-16-dataset-search-text.xml" relativeToChangelogFile="true" />
+  <include file="changesets/changelog-consent-2026-12-16-study-search-text.xml" relativeToChangelogFile="true" />
 </databaseChangeLog>

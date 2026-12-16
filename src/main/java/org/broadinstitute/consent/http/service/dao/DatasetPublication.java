@@ -43,8 +43,9 @@ import org.jdbi.v3.core.Handle;
  * {@code index_confirmed_date}, which stays the confirmation of Elasticsearch.
  *
  * <p>Lock order, before the data change: the DACs of the datasets ({@link #lockDacs}), the study,
- * then the datasets by id. If PostgreSQL still ends a transaction for a deadlock, the whole change
- * fails, and {@code Resource} answers 409 for its SQL state so the user can retry.
+ * then the datasets by id. The write of a search row then locks the search text of its study. If
+ * PostgreSQL still ends a transaction for a deadlock, the whole change fails, and {@code Resource}
+ * answers 409 for its SQL state so the user can retry.
  */
 public final class DatasetPublication {
 
@@ -53,6 +54,9 @@ public final class DatasetPublication {
    * study has the same ones, so a copy for each would multiply them.
    */
   private static final List<String> DATASET_TEXT_PATHS = searchPaths(false);
+
+  /** The study fields, which are indexed once for each study. */
+  private static final List<String> STUDY_TEXT_PATHS = searchPaths(true);
 
   private DatasetPublication() {}
 
@@ -259,6 +263,7 @@ public final class DatasetPublication {
     if (!documents.isEmpty()) {
       dao.writeRows(documents.stream().map(DatasetPublication::toRow).toList());
       dao.writeSearchText(writtenIds, DATASET_TEXT_PATHS);
+      dao.writeStudySearchText(writtenIds, STUDY_TEXT_PATHS);
     }
     return writtenIds;
   }
