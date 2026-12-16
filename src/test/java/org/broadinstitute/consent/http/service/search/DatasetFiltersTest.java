@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -205,6 +207,40 @@ class DatasetFiltersTest {
     assertThrows(
         DatasetFilterException.class,
         () -> builder.range(DatasetSearchKey.PARTICIPANT_COUNT, null, huge));
+  }
+
+  @Test
+  void testABoundOfAThousandDigitsOnEachSideIsPermitted() {
+    BigDecimal largest = new BigDecimal("1E+999");
+    BigDecimal smallest = new BigDecimal("1E-1000");
+
+    DatasetFilters filters =
+        DatasetFilters.builder()
+            .range(DatasetSearchKey.PARTICIPANT_COUNT, smallest, largest)
+            .build();
+
+    assertEquals(new DatasetFilters.Range(smallest, largest), filters.participantCount());
+    DatasetFilters.Builder builder = DatasetFilters.builder();
+    BigDecimal tooLarge = new BigDecimal("1E+1000");
+    assertThrows(
+        DatasetFilterException.class,
+        () -> builder.range(DatasetSearchKey.PARTICIPANT_COUNT, null, tooLarge));
+  }
+
+  @Test
+  void testTheConstructorCopiesEachSet() {
+    Set<String> dac = new HashSet<>(Set.of("dac a"));
+    Set<String> access = new HashSet<>(Set.of("open"));
+    List<Set<String>> dacFilters = new ArrayList<>(List.of(dac));
+
+    DatasetFilters filters =
+        new DatasetFilters(access, null, null, null, dacFilters, null, null, null);
+    dac.add("dac b");
+    access.add("controlled");
+    dacFilters.add(Set.of("dac c"));
+
+    assertEquals(List.of(Set.of("dac a")), filters.dac());
+    assertEquals(Set.of("open"), filters.accessManagement());
   }
 
   @Test

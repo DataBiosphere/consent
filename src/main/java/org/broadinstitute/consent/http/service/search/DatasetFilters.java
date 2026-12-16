@@ -20,6 +20,8 @@ import java.util.stream.Collectors;
  * common to both, and for a range the tighter bounds. A key that holds a list keeps each filter, as
  * a row must have an element of each. So does {@code dac}, whose case SQL folds, as Java folds some
  * letters otherwise.
+ *
+ * <p>Build one with {@link #builder()}: the constructor does not check the values.
  */
 public record DatasetFilters(
     Set<String> accessManagement,
@@ -34,10 +36,21 @@ public record DatasetFilters(
   public static final DatasetFilters NONE = builder().build();
 
   public DatasetFilters {
-    dataUse = dataUse == null ? List.of() : List.copyOf(dataUse);
-    dataUseModifiers = dataUseModifiers == null ? List.of() : List.copyOf(dataUseModifiers);
-    dataType = dataType == null ? List.of() : List.copyOf(dataType);
-    dac = dac == null ? List.of() : List.copyOf(dac);
+    accessManagement = copy(accessManagement);
+    dataUse = copy(dataUse);
+    dataUseModifiers = copy(dataUseModifiers);
+    dataType = copy(dataType);
+    dac = copy(dac);
+    soApprovalModel = copy(soApprovalModel);
+    instantApproval = copy(instantApproval);
+  }
+
+  private static <T> Set<T> copy(Set<T> values) {
+    return values == null ? null : Set.copyOf(values);
+  }
+
+  private static List<Set<String>> copy(List<Set<String>> filters) {
+    return filters == null ? List.of() : filters.stream().<Set<String>>map(Set::copyOf).toList();
   }
 
   /** A range with one or two inclusive bounds. A null bound is open. */
@@ -182,7 +195,7 @@ public record DatasetFilters(
       throw DatasetFilterException.wrongValueType(key);
     }
 
-    // PostgreSQL's numeric refuses an exponent past 1000, so such a bound must be a 400, not a 500.
+    // A chosen cap of 1000 digits on each side of the point: a far larger bound overflows numeric.
     private static boolean readable(BigDecimal bound) {
       return bound == null
           || ((long) bound.precision() - bound.scale() <= MAX_BOUND_DIGITS
