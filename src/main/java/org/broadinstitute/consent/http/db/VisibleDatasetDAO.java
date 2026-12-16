@@ -15,32 +15,6 @@ import org.jdbi.v3.sqlobject.statement.SqlQuery;
 public interface VisibleDatasetDAO {
 
   /**
-   * The study owner test: the caller created the study or is one of its data custodians. It binds
-   * {@code :userId} and {@code :email}, and reads the study as {@code s}. Wrap it in parentheses
-   * where it joins other terms.
-   */
-  String STUDY_OWNER =
-      """
-      s.create_user_id = :userId
-      OR EXISTS (
-          SELECT 1
-          FROM study_property sp
-          CROSS JOIN LATERAL (
-              SELECT CASE WHEN pg_input_is_valid(sp.value, 'jsonb')
-                          THEN sp.value::jsonb END AS v
-          ) parsed
-          CROSS JOIN LATERAL jsonb_array_elements_text(
-              CASE WHEN jsonb_typeof(parsed.v) = 'array'
-                   THEN parsed.v ELSE '[]'::jsonb END
-          ) AS custodian(email)
-          WHERE sp.study_id = s.study_id
-            AND sp.key = 'dataCustodianEmail'
-            AND regexp_replace(custodian.email, '^[\\x01-\\x20]+|[\\x01-\\x20]+$', '', 'g')
-                = :email
-      )
-      """;
-
-  /**
    * The published datasets that pass each rule switched on, in id order. Values are trimmed as
    * Java's {@code String.trim} does.
    */
@@ -68,10 +42,23 @@ public interface VisibleDatasetDAO {
               d.create_user_id = :userId AS dataset_creator,
               CASE WHEN :ownedByCaller
                         OR (:publicRule AND NOT :privileged AND s.public_visibility IS NOT TRUE)
-                   THEN
-      """
-          + STUDY_OWNER
-          + """
+                   THEN s.create_user_id = :userId
+                        OR EXISTS (
+                            SELECT 1
+                            FROM study_property sp
+                            CROSS JOIN LATERAL (
+                                SELECT CASE WHEN pg_input_is_valid(sp.value, 'jsonb')
+                                            THEN sp.value::jsonb END AS v
+                            ) parsed
+                            CROSS JOIN LATERAL jsonb_array_elements_text(
+                                CASE WHEN jsonb_typeof(parsed.v) = 'array'
+                                     THEN parsed.v ELSE '[]'::jsonb END
+                            ) AS custodian(email)
+                            WHERE sp.study_id = s.study_id
+                              AND sp.key = 'dataCustodianEmail'
+                              AND regexp_replace(custodian.email, '^[\\x01-\\x20]+|[\\x01-\\x20]+$', '', 'g')
+                                  = :email
+                        )
               END AS study_owner
       ) caller
       WHERE (
@@ -158,10 +145,23 @@ public interface VisibleDatasetDAO {
           WHERE s.study_id = :studyId
             AND (s.public_visibility IS TRUE
                  OR :privileged
-                 OR ("""
-          + STUDY_OWNER
-          + """
-      )
+                 OR (s.create_user_id = :userId
+                     OR EXISTS (
+                         SELECT 1
+                         FROM study_property sp
+                         CROSS JOIN LATERAL (
+                             SELECT CASE WHEN pg_input_is_valid(sp.value, 'jsonb')
+                                         THEN sp.value::jsonb END AS v
+                         ) parsed
+                         CROSS JOIN LATERAL jsonb_array_elements_text(
+                             CASE WHEN jsonb_typeof(parsed.v) = 'array'
+                                  THEN parsed.v ELSE '[]'::jsonb END
+                         ) AS custodian(email)
+                         WHERE sp.study_id = s.study_id
+                           AND sp.key = 'dataCustodianEmail'
+                           AND regexp_replace(custodian.email, '^[\\x01-\\x20]+|[\\x01-\\x20]+$', '', 'g')
+                               = :email
+                     ))
                  OR EXISTS (
                      SELECT 1 FROM dataset d
                      WHERE d.study_id = s.study_id
