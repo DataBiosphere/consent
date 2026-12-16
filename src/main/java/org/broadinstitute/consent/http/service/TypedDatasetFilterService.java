@@ -36,8 +36,8 @@ public class TypedDatasetFilterService {
    * One page of the matching datasets, in id order.
    *
    * @param datasetIds The visible datasets, from {@link VisibleDatasetService}
-   * @param rowClasses The class of each visible row that a grant limits. A row that is not in the
-   *     map is a full row.
+   * @param rowClasses The class of each visible row, {@code FULL} included. A missing class is an
+   *     error, so that a limited row is never read as a full one.
    * @param projection The projection of the request, which decides whether a limited row is read
    */
   public List<Integer> findMatchingDatasetIds(
@@ -72,8 +72,7 @@ public class TypedDatasetFilterService {
     // Filters combine with AND, so a row that one of them cannot read matches none.
     return new TypedDatasetFilterQuery(
         datasetIds.stream()
-            .filter(
-                id -> reads(rowClasses.getOrDefault(id, DatasetRowClass.FULL), projection, keys))
+            .filter(id -> reads(rowClass(rowClasses, id), projection, keys))
             .toList(),
         filters.accessManagement() != null,
         listOf(filters.accessManagement()),
@@ -87,6 +86,14 @@ public class TypedDatasetFilterService {
         listOf(filters.soApprovalModel()),
         filters.instantApproval() != null,
         listOf(filters.instantApproval()));
+  }
+
+  private static DatasetRowClass rowClass(Map<Integer, DatasetRowClass> rowClasses, Integer id) {
+    DatasetRowClass rowClass = rowClasses.get(id);
+    if (rowClass == null) {
+      throw new IllegalArgumentException("No row class for dataset " + id);
+    }
+    return rowClass;
   }
 
   private static boolean reads(

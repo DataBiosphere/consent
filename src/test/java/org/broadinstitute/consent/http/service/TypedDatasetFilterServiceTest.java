@@ -140,6 +140,17 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
   }
 
   @Test
+  void testAVisibleRowWithoutAClassIsRefused() {
+    List<Integer> ids = List.of(datasetId);
+    Map<Integer, DatasetRowClass> none = Map.of();
+    DatasetProjection library = DatasetProjection.LIBRARY;
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> service.countMatchingDatasets(ids, none, library, DatasetFilters.NONE));
+  }
+
+  @Test
   void testANegativeOffsetOrLimitIsRefusedBeforeTheQuery() {
     List<Integer> ids = List.of(datasetId);
     Map<Integer, DatasetRowClass> none = Map.of();

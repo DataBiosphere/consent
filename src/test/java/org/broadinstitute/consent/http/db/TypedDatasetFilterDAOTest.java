@@ -8,10 +8,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
 import org.broadinstitute.consent.http.service.search.DatasetFilters;
 import org.broadinstitute.consent.http.service.search.DatasetProjection;
+import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.junit.jupiter.api.BeforeEach;
@@ -96,9 +98,14 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
 
   private List<Integer> matching(List<Integer> datasetIds, DatasetFilters filters) {
     return dao.findMatchingDatasetIds(
-        TypedDatasetFilterService.query(datasetIds, Map.of(), DatasetProjection.LIBRARY, filters),
+        TypedDatasetFilterService.query(
+            datasetIds, full(datasetIds), DatasetProjection.LIBRARY, filters),
         0,
         10_000);
+  }
+
+  private static Map<Integer, DatasetRowClass> full(List<Integer> datasetIds) {
+    return datasetIds.stream().collect(Collectors.toMap(id -> id, id -> DatasetRowClass.FULL));
   }
 
   private static DatasetFilters.Builder filters() {
@@ -397,7 +404,7 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
 
     for (DatasetFilters request : requests) {
       TypedDatasetFilterQuery query =
-          TypedDatasetFilterService.query(rows, Map.of(), DatasetProjection.LIBRARY, request);
+          TypedDatasetFilterService.query(rows, full(rows), DatasetProjection.LIBRARY, request);
       List<Integer> all = dao.findMatchingDatasetIds(query, 0, 10_000);
       List<Integer> paged = new ArrayList<>();
       for (int offset = 0; offset < all.size() + 2; offset += 2) {
@@ -413,7 +420,7 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
   void anOffsetPastTheRangeOfAnIntGivesAnEmptyPage() {
     TypedDatasetFilterQuery query =
         TypedDatasetFilterService.query(
-            rows, Map.of(), DatasetProjection.LIBRARY, DatasetFilters.NONE);
+            rows, full(rows), DatasetProjection.LIBRARY, DatasetFilters.NONE);
 
     assertEquals(List.of(), dao.findMatchingDatasetIds(query, Long.MAX_VALUE, 10));
   }
