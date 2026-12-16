@@ -93,6 +93,7 @@ import org.broadinstitute.consent.http.service.StudyAssetService;
 import org.broadinstitute.consent.http.service.StudyCommentService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
+import org.broadinstitute.consent.http.service.TypedSearchService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
@@ -717,6 +718,12 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private SearchRowServiceDAO providesSearchRowServiceDAO(Jdbi jdbi) {
     return new SearchRowServiceDAO(jdbi);
+  }
+
+  @Provides
+  @Singleton
+  private TypedSearchService providesTypedSearchService() {
+    return new TypedSearchService(config.getTypedSearchConfiguration());
   }
 
   @Provides

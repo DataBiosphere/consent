@@ -33,10 +33,12 @@ import liquibase.exception.LiquibaseException;
 import org.broadinstitute.consent.http.configurations.ConsentConfiguration;
 import org.broadinstitute.consent.http.configurations.LiquibaseConfiguration;
 import org.broadinstitute.consent.http.configurations.ShowcaseConfiguration;
+import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.filters.TemplateSizeLimitFilter;
 import org.broadinstitute.consent.http.filters.UploadSizeLimitFeature;
 import org.broadinstitute.consent.http.mappers.RequestTooLargeExceptionMapper;
 import org.broadinstitute.consent.http.resources.PublicShowcaseCatalogResource;
+import org.broadinstitute.consent.http.resources.TypedSearchResource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -216,6 +218,32 @@ class ConsentApplicationTest {
     when(injector.getInstance(PublicShowcaseCatalogResource.class)).thenReturn(resource);
 
     ConsentApplication.registerPublicShowcaseLookup(configuration, jersey, injector);
+
+    verify(jersey).register(resource);
+  }
+
+  @Test
+  void registerTypedSearchSkipsTheRouteByDefault() {
+    when(configuration.getTypedSearchConfiguration()).thenReturn(new TypedSearchConfiguration());
+    JerseyEnvironment jersey = mock(JerseyEnvironment.class);
+    Injector injector = mock(Injector.class);
+
+    ConsentApplication.registerTypedSearch(configuration, jersey, injector);
+
+    verifyNoInteractions(jersey, injector);
+  }
+
+  @Test
+  void registerTypedSearchAddsTheRouteWhenEnabled() {
+    TypedSearchConfiguration typedSearch = new TypedSearchConfiguration();
+    typedSearch.setEnabled(true);
+    when(configuration.getTypedSearchConfiguration()).thenReturn(typedSearch);
+    JerseyEnvironment jersey = mock(JerseyEnvironment.class);
+    Injector injector = mock(Injector.class);
+    TypedSearchResource resource = mock(TypedSearchResource.class);
+    when(injector.getInstance(TypedSearchResource.class)).thenReturn(resource);
+
+    ConsentApplication.registerTypedSearch(configuration, jersey, injector);
 
     verify(jersey).register(resource);
   }

@@ -86,6 +86,7 @@ import org.broadinstitute.consent.http.service.OntologyService;
 import org.broadinstitute.consent.http.service.PostgresDashboardSearchService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
+import org.broadinstitute.consent.http.service.TypedSearchService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
 import org.broadinstitute.consent.http.service.VoteService;
@@ -158,6 +159,15 @@ class ConsentModuleTest extends AbstractTestHelper {
     assertInstanceOf(
         PostgresDashboardSearchService.class,
         postgresInjector.getInstance(DashboardSearchService.class));
+  }
+
+  @Test
+  void testProvidesTheTypedSearchServiceWithTheConfiguredLimits() {
+    TypedSearchService service = injector.getInstance(TypedSearchService.class);
+
+    assertEquals(
+        config.getTypedSearchConfiguration().limits().maxBodyBytes(), service.maxBodyBytes());
+    assertSame(service, injector.getInstance(TypedSearchService.class));
   }
 
   @Test
