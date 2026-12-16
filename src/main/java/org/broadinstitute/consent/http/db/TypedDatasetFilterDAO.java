@@ -81,7 +81,7 @@ public interface TypedDatasetFilterDAO {
       """)
   List<Integer> findMatchingDatasetIds(
       @BindMethods TypedDatasetFilterQuery query,
-      @Bind("offset") int offset,
+      @Bind("offset") long offset,
       @Bind("limit") int limit);
 
   /** The number of matching datasets, without a page. */

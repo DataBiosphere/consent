@@ -378,4 +378,11 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
       assertEquals(all, paged);
     }
   }
+
+  @Test
+  void anOffsetPastTheRangeOfAnIntGivesAnEmptyPage() {
+    TypedDatasetFilterQuery query = TypedDatasetFilterService.query(rows, DatasetFilters.NONE);
+
+    assertEquals(List.of(), dao.findMatchingDatasetIds(query, Long.MAX_VALUE, 10));
+  }
 }

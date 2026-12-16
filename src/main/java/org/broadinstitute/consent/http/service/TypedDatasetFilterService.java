@@ -29,7 +29,7 @@ public class TypedDatasetFilterService {
    * @param datasetIds The visible datasets, from {@link VisibleDatasetService}
    */
   public List<Integer> findMatchingDatasetIds(
-      Collection<Integer> datasetIds, DatasetFilters filters, int offset, int limit) {
+      Collection<Integer> datasetIds, DatasetFilters filters, long offset, int limit) {
     return typedDatasetFilterDAO.findMatchingDatasetIds(query(datasetIds, filters), offset, limit);
   }
 
