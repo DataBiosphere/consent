@@ -58,6 +58,7 @@ class TypedCountsServiceTest extends DAOTestHelper {
   private User submitterB;
   private User researcher;
   private Integer openA;
+  private Integer creatorOnly;
 
   /**
    * A public study A with an open and an approved controlled dataset, a public study B whose only
@@ -78,7 +79,7 @@ class TypedCountsServiceTest extends DAOTestHelper {
     executeSql("UPDATE dataset SET dac_approval = true WHERE dataset_id = " + controlledA);
     published(study(true, submitterB), submitterB, "controlled", STUDY_B_ASSETS);
     Integer studyC = study(false, submitterA);
-    published(studyC, researcher, "open", HIDDEN_ASSETS);
+    creatorOnly = published(studyC, researcher, "open", HIDDEN_ASSETS);
     published(studyC, submitterA, "open", HIDDEN_ASSETS);
   }
 
@@ -151,11 +152,13 @@ class TypedCountsServiceTest extends DAOTestHelper {
                     withStudy.contains(id)
                         ? DatasetRowClass.FULL
                         : DatasetRowClass.DATASET_CREATOR_ONLY));
-    return service
-        .countTotals(
-            studyViewIds, datasetViewIds, rowClasses, datasetFilters, List.of(assetFilters))
-        .entrySet()
-        .stream()
+    return byName(
+        service.countTotals(
+            studyViewIds, datasetViewIds, rowClasses, datasetFilters, List.of(assetFilters)));
+  }
+
+  private static Map<String, Long> byName(Map<CountsTotal, Long> totals) {
+    return totals.entrySet().stream()
         .collect(Collectors.toMap(e -> e.getKey().totalName(), Map.Entry::getValue));
   }
 
@@ -192,6 +195,19 @@ class TypedCountsServiceTest extends DAOTestHelper {
   @Test
   void aDatasetThatOnlyItsCreatorSeesCountsOnDatasetsAndShowsNoAsset() {
     assertEquals(expected(2, 3, 3, 2, 2), library(researcher, DatasetFilters.NONE));
+  }
+
+  @Test
+  void aStudyViewDatasetThatOnlyItsCreatorSeesGivesNoStudyAndNoAsset() {
+    assertEquals(
+        expected(0, 0, 0, 0, 0),
+        byName(
+            service.countTotals(
+                List.of(creatorOnly),
+                List.of(),
+                Map.of(creatorOnly, DatasetRowClass.DATASET_CREATOR_ONLY),
+                DatasetFilters.NONE,
+                List.of())));
   }
 
   @Test
