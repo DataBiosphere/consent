@@ -10,16 +10,18 @@
       LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
       RETURN regexp_replace(normalize(value, NFC), '[^[:alnum:]]+', ' ', 'g');
     </sql>
-    <!-- The text of one field value to match: at most the first 16383 words and the first 200000
+    <!-- The text of one field value to match: at most the first 16383 words, all in the first 200000
          characters. A phrase match can use only 16383 positions, and a tsvector of more than 1 MB
-         fails the query. Two PostgreSQL limits remain. It keeps only the first 256 positions of
-         each word. It also skips a word of more than 2047 bytes, so the words on each side of it
-         match as a phrase. -->
+         fails the query. The inner cut comes first, because normalize() fails on a value of many
+         millions of characters. The outer cut is for text that grows when it is normalized.
+         Three PostgreSQL limits remain. It keeps only the first 255 positions of each word. It
+         skips a word of more than 2047 bytes, so the words on each side of it match as a phrase. It
+         also splits a word such as 1e3cell into 1e3 and cell, so that word matches the two words. -->
     <sql splitStatements="false">
       CREATE FUNCTION dataset_phrase_search_vector(value text) RETURNS tsvector
       LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-      RETURN to_tsvector('pg_catalog.simple', array_to_string(
-        (string_to_array(left(dataset_phrase_search_text(value), 200000), ' '))[1:16383], ' '));
+      RETURN to_tsvector('pg_catalog.simple', array_to_string((string_to_array(
+        ltrim(left(dataset_phrase_search_text(left(value, 200000)), 200000)), ' '))[1:16383], ' '));
     </sql>
     <!-- Only the serialized tsquery built by PostgreSQL receives an operator suffix. PostgreSQL
          ignores a word of more than 2047 bytes, which would make the word before it the prefix. No

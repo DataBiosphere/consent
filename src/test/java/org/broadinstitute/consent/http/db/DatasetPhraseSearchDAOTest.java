@@ -154,14 +154,28 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
   }
 
   @Test
+  void cutsALongFieldValueBeforeItIsNormalized() throws SQLException {
+    // Normalizing the whole of a huge value fails, so the cut counts the characters as stored.
+    insert(4, "{\"datasetName\":\"%srenal\"}".formatted(" ".repeat(199_995)));
+    // 200,081 characters as stored, and about half of that after they are normalized.
+    insert(
+        5, "{\"datasetName\":\"%srenal\"}".formatted(("e\u0301".repeat(50) + " ").repeat(1_981)));
+    assertEquals(
+        List.of(4), dao.findMatchingDatasetIds(new PhraseSearch(List.of(4, 5), FULL, "renal")));
+  }
+
+  @Test
   void matchesAPhraseAtTheLastSearchedPosition() throws SQLException {
-    // The phrase is words 16,382 and 16,383.
-    insert(4, "{\"datasetName\":\"%sy z\"}".formatted("x ".repeat(16_381)));
+    // The phrase is words 16,382 and 16,383. The punctuation before them is not a word.
+    insert(4, "{\"datasetName\":\"(%sy z\"}".formatted("x ".repeat(16_381)));
     assertEquals(List.of(4), dao.findMatchingDatasetIds(new PhraseSearch(List.of(4), FULL, "y z")));
     // Ordinary text of about 98,000 characters is searched to the same position.
     insert(5, "{\"datasetName\":\"%srenal carcinoma\"}".formatted("study ".repeat(16_381)));
     assertEquals(
         List.of(5), dao.findMatchingDatasetIds(new PhraseSearch(List.of(5), FULL, "renal car")));
+    // Word 16,384 is not searched.
+    insert(6, "{\"datasetName\":\"%sy z last\"}".formatted("x ".repeat(16_381)));
+    assertEquals(List.of(), dao.findMatchingDatasetIds(new PhraseSearch(List.of(6), FULL, "last")));
   }
 
   @Test
