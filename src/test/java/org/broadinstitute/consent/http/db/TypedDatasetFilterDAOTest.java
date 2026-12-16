@@ -5,11 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
 import org.broadinstitute.consent.http.service.search.DatasetFilters;
+import org.broadinstitute.consent.http.service.search.DatasetProjection;
+import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
+import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -92,7 +98,14 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
 
   private List<Integer> matching(List<Integer> datasetIds, DatasetFilters filters) {
     return dao.findMatchingDatasetIds(
-        TypedDatasetFilterService.query(datasetIds, filters), 0, 10_000);
+        TypedDatasetFilterService.query(
+            datasetIds, full(datasetIds), DatasetProjection.LIBRARY, filters),
+        0,
+        10_000);
+  }
+
+  private static Map<Integer, DatasetRowClass> full(List<Integer> datasetIds) {
+    return datasetIds.stream().collect(Collectors.toMap(id -> id, id -> DatasetRowClass.FULL));
   }
 
   private static DatasetFilters.Builder filters() {
@@ -277,6 +290,29 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void testDacDoesNotMatchADeletedDac() {
+    String name = "Deleted DAC " + UUID.randomUUID();
+    Integer dacId = dac(name);
+    Integer datasetId = row().publish();
+    setDac(datasetId, dacId);
+    executeSql("UPDATE dac SET deleted = true WHERE dac_id = %d".formatted(dacId));
+
+    assertEquals(List.of(), matching(filters().values(DatasetSearchKey.DAC, List.of(name))));
+  }
+
+  @Test
+  void testDacFoldsTheCaseOfANonAsciiNameAsPostgresDoes() {
+    String name = "Étude ΟΔΟΣ DAC " + UUID.randomUUID();
+    Integer dacId = dac(name);
+    Integer datasetId = row().publish();
+    setDac(datasetId, dacId);
+
+    assertEquals(
+        List.of(datasetId),
+        matching(filters().values(DatasetSearchKey.DAC, List.of(name.toUpperCase(Locale.ROOT)))));
+  }
+
+  @Test
   void testDacMatchesTheCurrentNameOfTheDatasetDacWithoutRegardToCase() {
     String name = "Filter DAC " + UUID.randomUUID();
     Integer dacId = dac(name);
@@ -290,7 +326,7 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
 
     assertEquals(
         List.of(datasetId),
-        matching(filters().values(DatasetSearchKey.DAC, List.of(name.toUpperCase()))));
+        matching(filters().values(DatasetSearchKey.DAC, List.of(name.toUpperCase(Locale.ROOT)))));
 
     String renamed = "Renamed DAC " + UUID.randomUUID();
     executeSql("UPDATE dac SET name = '%s' WHERE dac_id = %d".formatted(renamed, dacId));
@@ -367,7 +403,8 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
             filters().values(DatasetSearchKey.SO_APPROVAL_MODEL, List.of("PER_REQUEST")).build());
 
     for (DatasetFilters request : requests) {
-      TypedDatasetFilterQuery query = TypedDatasetFilterService.query(rows, request);
+      TypedDatasetFilterQuery query =
+          TypedDatasetFilterService.query(rows, full(rows), DatasetProjection.LIBRARY, request);
       List<Integer> all = dao.findMatchingDatasetIds(query, 0, 10_000);
       List<Integer> paged = new ArrayList<>();
       for (int offset = 0; offset < all.size() + 2; offset += 2) {
@@ -381,8 +418,33 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
 
   @Test
   void anOffsetPastTheRangeOfAnIntGivesAnEmptyPage() {
-    TypedDatasetFilterQuery query = TypedDatasetFilterService.query(rows, DatasetFilters.NONE);
+    TypedDatasetFilterQuery query =
+        TypedDatasetFilterService.query(
+            rows, full(rows), DatasetProjection.LIBRARY, DatasetFilters.NONE);
 
     assertEquals(List.of(), dao.findMatchingDatasetIds(query, Long.MAX_VALUE, 10));
+  }
+
+  @Test
+  void testPageAndTotalReadTheSameRowsWithTheSameConditions() throws NoSuchMethodException {
+    String page =
+        sqlOf("findMatchingDatasetIds", TypedDatasetFilterQuery.class, long.class, int.class);
+    String total = sqlOf("countMatchingDatasets", TypedDatasetFilterQuery.class);
+
+    assertEquals(fromAndWhere(page), fromAndWhere(total));
+  }
+
+  private static String sqlOf(String method, Class<?>... parameterTypes)
+      throws NoSuchMethodException {
+    return TypedDatasetFilterDAO.class
+        .getMethod(method, parameterTypes)
+        .getAnnotation(SqlQuery.class)
+        .value();
+  }
+
+  /** The text from FROM to ORDER BY, or to the end when there is no order. */
+  private static String fromAndWhere(String sql) {
+    int orderBy = sql.indexOf("ORDER BY");
+    return sql.substring(sql.indexOf("FROM"), orderBy < 0 ? sql.length() : orderBy).strip();
   }
 }
