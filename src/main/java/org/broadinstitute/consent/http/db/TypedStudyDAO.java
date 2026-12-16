@@ -254,17 +254,12 @@ public interface TypedStudyDAO {
                  LIMIT 10
              ) AS data_use_codes,
              ARRAY(
-                 SELECT access.value
+                 SELECT m.access_management
                  FROM dataset_search_document m
-                 CROSS JOIN LATERAL (SELECT m.document -> 'accessManagement' AS field OFFSET 0) am
-                 CROSS JOIN LATERAL (
-                     SELECT CASE WHEN jsonb_typeof(am.field) = 'string'
-                                 THEN NULLIF(am.field #>> '{}', '') END AS value
-                 ) access
                  WHERE m.dataset_id = ANY(p.matching_ids)
-                   AND access.value IS NOT NULL
-                 GROUP BY access.value
-                 ORDER BY count(*) DESC, access.value COLLATE "C"
+                   AND m.access_management <> ''
+                 GROUP BY m.access_management
+                 ORDER BY count(*) DESC, m.access_management COLLATE "C"
                  LIMIT 10
              ) AS access_types,
              p.dataset_count,
