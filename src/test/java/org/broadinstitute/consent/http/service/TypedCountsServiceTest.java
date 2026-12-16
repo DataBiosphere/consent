@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
@@ -25,6 +26,9 @@ import org.broadinstitute.consent.http.service.search.CountsTotal;
 import org.broadinstitute.consent.http.service.search.DatasetFilters;
 import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
+import org.broadinstitute.consent.http.service.search.SearchAssetType;
+import org.broadinstitute.consent.http.service.search.TypedSearchRequest.Facet;
+import org.broadinstitute.consent.http.service.search.TypedSearchResponse.FacetBucket;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -128,13 +132,39 @@ class TypedCountsServiceTest extends DAOTestHelper {
     return totals(user, LIBRARY, APPROVED_LIBRARY, datasetFilters, assetFilters);
   }
 
+  private record Visible(List<Integer> datasetIds, Map<Integer, DatasetRowClass> rowClasses) {}
+
+  /**
+   * The visible datasets of the user, and the class of each, as the library and owned scopes give.
+   */
+  private Visible visible(User user, VisibleDatasetRules rules) {
+    SearchCaller caller = caller(user);
+    List<Integer> datasetIds = visibleDatasetService.findVisibleDatasetIds(caller, rules);
+    Set<Integer> withStudy =
+        Set.copyOf(visibleDatasetService.findDatasetIdsWithVisibleStudy(caller, rules));
+    return new Visible(
+        datasetIds,
+        datasetIds.stream()
+            .collect(
+                Collectors.toMap(
+                    Function.identity(),
+                    id ->
+                        withStudy.contains(id)
+                            ? DatasetRowClass.FULL
+                            : DatasetRowClass.DATASET_CREATOR_ONLY)));
+  }
+
+  private SearchCaller caller(User user) {
+    return SearchCaller.of(userDAO.findUserById(user.getUserId()));
+  }
+
   private Map<String, Long> totals(
       User user,
       VisibleDatasetRules rules,
       VisibleDatasetRules datasetViewRules,
       DatasetFilters datasetFilters,
       AssetFilter... assetFilters) {
-    SearchCaller caller = SearchCaller.of(userDAO.findUserById(user.getUserId()));
+    SearchCaller caller = caller(user);
     // As the search gives them: the studies view drops datasets whose study the caller cannot see.
     List<Integer> studyViewIds =
         visibleDatasetService.findDatasetIdsWithVisibleStudy(caller, rules);
@@ -160,6 +190,19 @@ class TypedCountsServiceTest extends DAOTestHelper {
   private static Map<String, Long> byName(Map<CountsTotal, Long> totals) {
     return totals.entrySet().stream()
         .collect(Collectors.toMap(e -> e.getKey().totalName(), Map.Entry::getValue));
+  }
+
+  private List<FacetBucket> licenses(User user, DatasetFilters datasetFilters) {
+    Visible visible = visible(user, LIBRARY);
+    return service
+        .countAssetFacets(
+            visible.datasetIds(),
+            visible.rowClasses(),
+            datasetFilters,
+            SearchAssetType.MODELS,
+            List.of(),
+            List.of(new Facet(MODEL_LICENSE, 10_000)))
+        .get("modelLicense");
   }
 
   private static Map<String, Long> expected(
@@ -249,5 +292,27 @@ class TypedCountsServiceTest extends DAOTestHelper {
             service
                 .countTotals(List.of(), List.of(), Map.of(), DatasetFilters.NONE, List.of())
                 .keySet()));
+  }
+
+  @Test
+  void theOptionsOfATabComeFromTheStudiesThatShowTheirAssets() {
+    assertEquals(
+        List.of(new FacetBucket("Apache-2.0", 2), new FacetBucket("MIT", 1)),
+        licenses(researcher, DatasetFilters.NONE));
+    assertEquals(
+        List.of(new FacetBucket("Apache-2.0", 2), new FacetBucket("MIT", 2)),
+        licenses(createUserWithRole(UserRoles.ADMIN.getRoleId()), DatasetFilters.NONE));
+  }
+
+  @Test
+  void aDatasetFilterNarrowsTheStudiesOfTheOptions() {
+    executeSql(
+        "UPDATE dataset_search_document SET data_types = ARRAY['wgs'] WHERE dataset_id = " + openA);
+    DatasetFilters wgs =
+        DatasetFilters.builder().values(DatasetSearchKey.DATA_TYPE, List.of("wgs")).build();
+
+    assertEquals(
+        List.of(new FacetBucket("Apache-2.0", 1), new FacetBucket("MIT", 1)),
+        licenses(researcher, wgs));
   }
 }
