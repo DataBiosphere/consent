@@ -1,6 +1,8 @@
 package org.broadinstitute.consent.http.service;
 
 import com.google.inject.Inject;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.SearchCaller;
@@ -13,7 +15,8 @@ import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
 /**
  * Checks that the caller may search the targets of a typed search request. A target that the caller
  * cannot see gives the same 404 as a target that does not exist, and one such target refuses the
- * whole request.
+ * whole request. The two dataset scopes pass only when each dataset is visible under the rules of
+ * the request.
  */
 public class TypedSearchAuthorizationService {
 
@@ -44,11 +47,34 @@ public class TypedSearchAuthorizationService {
           throw TypedSearchException.notFound(scope.scopeName());
         }
       }
-      // The dataset targets are not checked yet, so they stay closed.
-      case SearchScope.Datasets ignored -> throw TypedSearchException.notFound(scope.scopeName());
-      case SearchScope.DatasetIdentifiers ignored ->
+      case SearchScope.Datasets datasets -> {
+        return authorizeDatasets(request, caller, Set.copyOf(datasets.datasetIds()));
+      }
+      case SearchScope.DatasetIdentifiers identifiers -> {
+        Map<String, Integer> idsByIdentifier =
+            visibleDatasetService.findDatasetIdsByIdentifier(identifiers.identifiers());
+        // The visibility query runs for a missing identifier too: a faster 404 would show that a
+        // hidden dataset exists.
+        AuthorizedSearch search =
+            authorizeDatasets(request, caller, Set.copyOf(idsByIdentifier.values()));
+        if (!idsByIdentifier.keySet().containsAll(identifiers.identifiers())) {
           throw TypedSearchException.notFound(scope.scopeName());
+        }
+        return search;
+      }
     }
     return new AuthorizedSearch(request, caller, Set.of());
+  }
+
+  /** Every dataset must be visible to the caller under the rules of the request. */
+  private AuthorizedSearch authorizeDatasets(
+      TypedSearchRequest request, SearchCaller caller, Set<Integer> datasetIds) {
+    AuthorizedSearch search = new AuthorizedSearch(request, caller, datasetIds);
+    List<Integer> visible =
+        visibleDatasetService.findVisibleDatasetIds(search, SearchView.DATASETS);
+    if (!Set.copyOf(visible).containsAll(datasetIds)) {
+      throw TypedSearchException.notFound(request.scope().scopeName());
+    }
+    return search;
   }
 }
