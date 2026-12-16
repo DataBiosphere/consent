@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.service.search;
 import static org.broadinstitute.consent.http.service.search.TypedSearchException.badRequest;
 import static org.broadinstitute.consent.http.service.search.TypedSearchException.echoed;
 import static org.broadinstitute.consent.http.service.search.TypedSearchJson.checked;
+import static org.broadinstitute.consent.http.service.search.TypedSearchJson.hasNul;
 import static org.broadinstitute.consent.http.service.search.TypedSearchJson.isBoolean;
 import static org.broadinstitute.consent.http.service.search.TypedSearchJson.isString;
 import static org.broadinstitute.consent.http.service.search.TypedSearchJson.wholeNumber;
@@ -149,6 +150,7 @@ final class TypedSearchScopes {
     String identifier = value.getAsString();
     return identifier.isBlank()
             || identifier.codePointCount(0, identifier.length()) > limits.maxTextLength()
+            || hasNul(identifier)
         ? null
         : identifier;
   }

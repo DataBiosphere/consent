@@ -127,6 +127,15 @@ class TypedSearchScopesTest {
         "Scope value not valid: datasetIdentifiers");
   }
 
+  @Test
+  void anIdentifierWithANulIsRefused() {
+    assertRefused(
+        new TypedSearchScopes(SMALL),
+        "{\"datasetIdentifiers\":[\"DUOS-\\u0000\"]}",
+        SearchView.DATASETS,
+        "Scope value not valid: datasetIdentifiers");
+  }
+
   @ParameterizedTest
   @CsvSource({
     "ownedByMe, DATASUBMITTER",
