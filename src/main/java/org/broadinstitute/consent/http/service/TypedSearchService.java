@@ -24,8 +24,8 @@ public class TypedSearchService implements ConsentLogger {
   private final TypedSearchAuthorizationService authorizationService;
 
   public TypedSearchService(
-      TypedSearchConfiguration configuration,
-      TypedSearchAuthorizationService authorizationService) {
+      TypedSearchAuthorizationService authorizationService,
+      TypedSearchConfiguration configuration) {
     this.authorizationService = authorizationService;
     this.limits = configuration.limits();
     this.parser = new TypedSearchRequestParser(limits);

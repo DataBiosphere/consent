@@ -130,8 +130,8 @@ datasets, and its assets are visible to a user who:
   canceled DAR gives no grant. A researcher cannot give themselves this grant: a DAR can name only
   datasets that the researcher can see in the Data Library when it is submitted, and
   `DataAccessRequestService.validateDar` answers 404 for any other dataset, as for one that does not
-  exist (#3362, which must merge before the endpoint ships). The grant keeps the DAR pages working
-  when a dataset is hidden after the DAR was submitted.
+  exist (#3362). The grant keeps the DAR pages working when a dataset is hidden after the DAR was
+  submitted.
 
 The server decides the grants of the study scope from the live datasets of the study, published or
 not. A Member whose DAC has only an unpublished dataset in a study that is not public gets 200 with

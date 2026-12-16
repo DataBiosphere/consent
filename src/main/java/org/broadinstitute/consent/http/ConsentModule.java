@@ -732,7 +732,7 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private TypedSearchService providesTypedSearchService(
       TypedSearchAuthorizationService authorizationService) {
-    return new TypedSearchService(config.getTypedSearchConfiguration(), authorizationService);
+    return new TypedSearchService(authorizationService, config.getTypedSearchConfiguration());
   }
 
   @Provides

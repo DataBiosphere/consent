@@ -45,7 +45,7 @@ class TypedSearchServiceTest {
     UserRoles role = UserRoles.DATASUBMITTER;
     user.setRoles(List.of(new UserRole(null, 3, role.getRoleId(), role.getRoleName(), null)));
     authorizationService = mock(TypedSearchAuthorizationService.class);
-    service = new TypedSearchService(new TypedSearchConfiguration(), authorizationService);
+    service = new TypedSearchService(authorizationService, new TypedSearchConfiguration());
   }
 
   @ParameterizedTest
@@ -141,7 +141,7 @@ class TypedSearchServiceTest {
     configuration.setMaxBodyBytes(2048);
 
     assertEquals(1_048_576, service.maxBodyBytes());
-    assertEquals(2048, new TypedSearchService(configuration, authorizationService).maxBodyBytes());
+    assertEquals(2048, new TypedSearchService(authorizationService, configuration).maxBodyBytes());
   }
 
   private void authorizeEachRequest() {

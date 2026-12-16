@@ -54,7 +54,7 @@ class TypedSearchResourceTest {
     user.setEmail("researcher@example.com");
     resource =
         new TypedSearchResource(
-            new TypedSearchService(new TypedSearchConfiguration(), authorizationService));
+            new TypedSearchService(authorizationService, new TypedSearchConfiguration()));
   }
 
   @Test
@@ -134,7 +134,7 @@ class TypedSearchResourceTest {
     TypedSearchConfiguration configuration = new TypedSearchConfiguration();
     configuration.setMaxBodyBytes(10);
     TypedSearchResource small =
-        new TypedSearchResource(new TypedSearchService(configuration, authorizationService));
+        new TypedSearchResource(new TypedSearchService(authorizationService, configuration));
 
     try (Response response = small.search(duosUser, null, stream("{\"view\":\"datasets\"}"))) {
       assertError(response, 413, "Request body is larger than 10 bytes");
@@ -193,7 +193,7 @@ class TypedSearchResourceTest {
     TypedSearchConfiguration configuration = new TypedSearchConfiguration();
     configuration.setMaxBodyBytes(body.getBytes(StandardCharsets.UTF_8).length);
     TypedSearchResource exact =
-        new TypedSearchResource(new TypedSearchService(configuration, authorizationService));
+        new TypedSearchResource(new TypedSearchService(authorizationService, configuration));
 
     try (Response response =
         exact.search(

@@ -330,7 +330,7 @@ void aBrandedLibraryWithoutRulesFailsClosed() {
 **Interfaces:**
 - Consumes: `authorize` of Tasks 3 and 4
 - Produces:
-  - `public TypedSearchService(TypedSearchConfiguration configuration, TypedSearchAuthorizationService authorizationService)`
+  - `public TypedSearchService(TypedSearchAuthorizationService authorizationService, TypedSearchConfiguration configuration)`
   - `TypedSearchResponse dispatch(AuthorizedSearch search)`, in place of `dispatch(TypedSearchRequest)`
 
 - [ ] **Step 1: Write the failing tests.** In `TypedSearchServiceTest`, mock `TypedSearchAuthorizationService`. Change the `any(TypedSearchRequest.class)` matchers to `any(AuthorizedSearch.class)`. Add:
