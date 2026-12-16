@@ -540,6 +540,30 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void testEachFacetStopsAtItsOwnSize() {
+    for (int i = 0; i < 5; i++) {
+      Row row = row();
+      row.accessManagement = "access " + i;
+      row.dataUse = List.of("DU" + i);
+      row.modifiers = List.of("M" + i);
+      row.dataTypes = List.of("type " + i);
+      setDac(row.publish(), dac("DAC " + i + " " + UUID.randomUUID()));
+    }
+
+    List<FacetBucket> buckets =
+        dao.countFacets(
+            TypedDatasetFilterService.query(
+                rows, full(rows), DatasetProjection.LIBRARY, DatasetFilters.NONE),
+            new TypedDatasetFacetQuery(rows, 1, rows, 2, rows, 3, rows, 4, rows, 5));
+
+    assertEquals(1, bucketsOf(buckets, "accessManagement").size());
+    assertEquals(2, bucketsOf(buckets, "dataUse").size());
+    assertEquals(3, bucketsOf(buckets, "dataUseModifiers").size());
+    assertEquals(4, bucketsOf(buckets, "dataType").size());
+    assertEquals(5, bucketsOf(buckets, "dac").size());
+  }
+
+  @Test
   void testDacFacetCountsTheCurrentNameOfALiveDac() {
     Integer dacId = dac("DAC " + UUID.randomUUID());
     Integer deletedDacId = dac("Deleted DAC " + UUID.randomUUID());
