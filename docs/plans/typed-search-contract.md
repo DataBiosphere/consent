@@ -167,7 +167,7 @@ the user") is thus not a request scope.
 - `values` is a list of 1 or more values. A row matches if its value is one of the list ("any of"). For a field that
   holds a list, a row matches if one element of the list is one of the values (design section 4.2).
 - A range has `gte`, `lte`, or both. A range with one end only is permitted. `gte` greater than
-  `lte` gets a 400. An empty `values` list gets a 400.
+  `lte` gets a 400. An empty `values` list, or a value that is blank or holds a NUL, gets a 400.
 - A range on a text key, or `values` on a key that permits only a range, gets a 400.
 - Filters combine with AND. Values in one filter combine with OR.
 - In the `datasets` and `studies` views, two filters on asset fields can match two different
