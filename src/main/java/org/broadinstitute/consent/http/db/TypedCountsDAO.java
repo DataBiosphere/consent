@@ -78,18 +78,17 @@ public interface TypedCountsDAO {
                  f.value ->> 'lte' AS lte
           FROM jsonb_array_elements(CAST(:filters AS jsonb)) WITH ORDINALITY AS f(value, ordinality)
       ),
-      study_source AS MATERIALIZED (
-          SELECT sd.dataset_id, sd.document -> 'study' AS study
+      -- Each use of sd.document decompresses it whole, so each CTE uses it once and keeps a small part.
+      study_id_value AS MATERIALIZED (
+          SELECT sd.dataset_id, sd.document #> '{study,studyId}' AS value
           FROM dataset_search_document sd
           WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
       ),
-      study_document AS (
-          SELECT DISTINCT ON (study.study_id) study.study_id, s.study
-          FROM study_source s
+      study_dataset AS MATERIALIZED (
+          SELECT study.study_id, min(s.dataset_id) AS dataset_id
+          FROM study_id_value s
           CROSS JOIN LATERAL (
-              SELECT CASE WHEN jsonb_typeof(s.study -> 'studyId') = 'number'
-                          THEN (s.study -> 'studyId')::numeric
-                     END AS number
+              SELECT CASE WHEN jsonb_typeof(s.value) = 'number' THEN (s.value)::numeric END AS number
           ) study_number
           CROSS JOIN LATERAL (
               SELECT CASE WHEN study_number.number = trunc(study_number.number)
@@ -98,14 +97,19 @@ public interface TypedCountsDAO {
                      END AS study_id
           ) study
           WHERE study.study_id IS NOT NULL
-          ORDER BY study.study_id, s.dataset_id
+          GROUP BY study.study_id
+      ),
+      study_document AS MATERIALIZED (
+          SELECT s.study_id, sd.document #> '{study,assets}' AS assets
+          FROM study_dataset s
+          JOIN dataset_search_document sd ON sd.dataset_id = s.dataset_id
       ),
       asset_row AS MATERIALIZED (
           SELECT s.study_id, list.name AS list, asset.ordinality - 1 AS position, asset.entry
           FROM study_document s
           CROSS JOIN unnest(CAST(:assetLists AS text[])) AS list(name)
           CROSS JOIN LATERAL (
-              SELECT s.study #> ARRAY['assets', list.name] AS entries
+              SELECT s.assets -> list.name AS entries
           ) source
           CROSS JOIN LATERAL jsonb_array_elements(
               CASE WHEN jsonb_typeof(source.entries) = 'array' THEN source.entries ELSE '[]'::jsonb END
