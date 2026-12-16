@@ -128,6 +128,30 @@ class TypedStudyDAOTest extends DAOTestHelper {
     return dao.findStudyRows(query(filters), 0, 10_000);
   }
 
+  private static JsonArray array(Object... values) {
+    JsonArray array = new JsonArray();
+    for (Object value : values) {
+      if (value instanceof Number number) {
+        array.add(number);
+      } else if (value instanceof JsonObject object) {
+        array.add(object);
+      } else {
+        array.add((String) value);
+      }
+    }
+    return array;
+  }
+
+  private static JsonObject asset(String idField, Object id) {
+    JsonObject asset = new JsonObject();
+    if (id instanceof Number number) {
+      asset.addProperty(idField, number);
+    } else {
+      asset.addProperty(idField, (String) id);
+    }
+    return asset;
+  }
+
   @Test
   void testGroupsTheMatchingDatasetsOfEachStudyInStudyIdOrder() {
     Integer first = study();
@@ -178,6 +202,76 @@ class TypedStudyDAOTest extends DAOTestHelper {
     assertEquals(40, result.getFirst().totalParticipants());
     assertEquals(List.of(wgsId), result.getFirst().datasetIds());
     assertEquals(1, dao.countStudies(query(filters)));
+  }
+
+  @Test
+  void testTheStudyFieldsComeFromTheFirstMatchingDocumentAndSkipEmptyValues() {
+    Integer studyId = study();
+    JsonObject term = term(studyId, "Heart Study");
+    term.addProperty("description", "A cohort study.");
+    term.addProperty("piName", "");
+    term.addProperty("species", "Human");
+    term.addProperty("phenotype", 7);
+    term.add("dataTypes", array("WGS", "", "RNA-seq", 3));
+    term.add("dataCustodianEmail", array("b@example.org", "a@example.org"));
+    JsonObject assets = new JsonObject();
+    assets.add(
+        "models",
+        array(
+            asset("modelId", 1),
+            asset("modelId", 2),
+            asset("modelId", 0),
+            asset("modelId", 1.5),
+            asset("modelId", "3"),
+            asset("name", "no id")));
+    assets.add("workspaces", array(asset("workspaceId", 2_147_483_647), "not an object"));
+    term.add("assets", assets);
+    new Row(studyId, term).publish();
+    new Row(studyId, term(studyId, "A later name")).publish();
+
+    StudyRow row = studyRows(DatasetFilters.NONE).getFirst();
+
+    assertEquals(
+        new StudyRow(
+            studyId,
+            "Heart Study",
+            "A cohort study.",
+            null,
+            "Human",
+            null,
+            List.of("WGS", "RNA-seq"),
+            List.of("b@example.org", "a@example.org"),
+            List.of(),
+            List.of(),
+            2,
+            0,
+            List.copyOf(rows),
+            2,
+            1),
+        row);
+  }
+
+  @Test
+  void testTermsSummariesOrderByDatasetCountThenValueAndKeepTen() {
+    Integer studyId = study();
+    Row first = new Row(studyId, term(studyId, "name"));
+    first.dataUse = List.of("HMB", "HMB", "GRU");
+    first.accessManagement = "open";
+    first.publish();
+    Row second = new Row(studyId, term(studyId, "name"));
+    second.dataUse = List.of("GRU", "NPU");
+    second.accessManagement = "controlled";
+    second.publish();
+    Row third = new Row(studyId, term(studyId, "name"));
+    third.dataUse = List.of("HMB", "DS", "a", "b", "c", "d", "e", "f", "g", "h");
+    third.accessManagement = "controlled";
+    third.publish();
+
+    StudyRow row = studyRows(DatasetFilters.NONE).getFirst();
+
+    assertEquals(
+        List.of("GRU", "HMB", "DS", "NPU", "a", "b", "c", "d", "e", "f"), row.dataUseCodes());
+    assertEquals(List.of("controlled", "open"), row.accessTypes());
   }
 
   @Test

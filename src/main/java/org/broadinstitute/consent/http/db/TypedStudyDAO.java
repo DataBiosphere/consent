@@ -12,24 +12,45 @@ import org.jdbi.v3.sqlobject.statement.SqlQuery;
  * matching dataset is not a row, and a dataset without a study is in no row. The page and the total
  * repeat one {@code matching} CTE, so a total counts the rows that the pages return.
  *
- * <p>The study is that of the live dataset, which the visibility rules read.
+ * <p>The study is that of the live dataset, which the visibility rules read. The fields of the
+ * study come from the search document of the study's first matching dataset, and the dataset fields
+ * from the document of each matching dataset.
  */
 public interface TypedStudyDAO {
 
   /**
-   * One study row. The counts and the ids cover the matching datasets only.
+   * One study row. The counts and lists cover the matching datasets only.
    *
+   * @param dataUseCodes The distinct primary data use codes, by dataset count, then by code: 10 at
+   *     most
+   * @param accessTypes The distinct access management values, as the codes: 10 at most
    * @param datasetIds The matching datasets, in id order: 10,000 at most
+   * @param modelCount The models of the study with a record id, whatever the asset filters
+   * @param workspaceCount The workspaces of the study with a record id, as the models
    */
   record StudyRow(
-      int studyId, int datasetCount, long totalParticipants, List<Integer> datasetIds) {}
+      int studyId,
+      String studyName,
+      String studyDescription,
+      String piName,
+      String species,
+      String phenotype,
+      List<String> dataTypes,
+      List<String> dataCustodianEmail,
+      List<String> dataUseCodes,
+      List<String> accessTypes,
+      int datasetCount,
+      long totalParticipants,
+      List<Integer> datasetIds,
+      int modelCount,
+      int workspaceCount) {}
 
   /** One page of the study rows, in study id order. */
   @RegisterConstructorMapper(StudyRow.class)
   @SqlQuery(
       """
       WITH matching AS (
-          SELECT sd.dataset_id, d.study_id, sd.participant_count
+          SELECT sd.dataset_id, d.study_id, sd.participant_count, sd.document
           FROM dataset_search_document sd
           JOIN dataset d ON d.dataset_id = sd.dataset_id
           LEFT JOIN dac ON dac.dac_id = d.dac_id AND dac.deleted IS NOT TRUE
@@ -92,22 +113,111 @@ public interface TypedStudyDAO {
           SELECT m.study_id,
                  count(*) AS dataset_count,
                  COALESCE(sum(m.participant_count), 0) AS total_participants,
+                 min(m.dataset_id) AS first_dataset_id,
                  array_agg(m.dataset_id ORDER BY m.dataset_id) AS matching_ids
           FROM matching m
           GROUP BY m.study_id
       ),
       page AS (
-          SELECT r.study_id, r.dataset_count, r.total_participants, r.matching_ids
+          SELECT r.study_id, r.dataset_count, r.total_participants, r.matching_ids, r.first_dataset_id
           FROM study_row r
           ORDER BY r.study_id
           OFFSET :offset
           LIMIT :limit
       )
       SELECT p.study_id,
+             CASE WHEN jsonb_typeof(s.study -> 'studyName') = 'string'
+                  THEN NULLIF(s.study ->> 'studyName', '') END AS study_name,
+             CASE WHEN jsonb_typeof(s.study -> 'description') = 'string'
+                  THEN NULLIF(s.study ->> 'description', '') END AS study_description,
+             CASE WHEN jsonb_typeof(s.study -> 'piName') = 'string'
+                  THEN NULLIF(s.study ->> 'piName', '') END AS pi_name,
+             CASE WHEN jsonb_typeof(s.study -> 'species') = 'string'
+                  THEN NULLIF(s.study ->> 'species', '') END AS species,
+             CASE WHEN jsonb_typeof(s.study -> 'phenotype') = 'string'
+                  THEN NULLIF(s.study ->> 'phenotype', '') END AS phenotype,
+             ARRAY(
+                 SELECT element.value #>> '{}'
+                 FROM jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(s.study -> 'dataTypes') = 'array'
+                          THEN s.study -> 'dataTypes' ELSE '[]'::jsonb END
+                 ) WITH ORDINALITY AS element(value, ordinality)
+                 WHERE jsonb_typeof(element.value) = 'string' AND element.value #>> '{}' <> ''
+                 ORDER BY element.ordinality
+             ) AS data_types,
+             ARRAY(
+                 SELECT element.value #>> '{}'
+                 FROM jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(s.study -> 'dataCustodianEmail') = 'array'
+                          THEN s.study -> 'dataCustodianEmail' ELSE '[]'::jsonb END
+                 ) WITH ORDINALITY AS element(value, ordinality)
+                 WHERE jsonb_typeof(element.value) = 'string' AND element.value #>> '{}' <> ''
+                 ORDER BY element.ordinality
+             ) AS data_custodian_email,
+             ARRAY(
+                 SELECT code.value
+                 FROM dataset_search_document m
+                 CROSS JOIN LATERAL (SELECT m.document #> '{dataUse,primary}' AS terms OFFSET 0) du
+                 CROSS JOIN LATERAL (
+                     SELECT DISTINCT term.value ->> 'code' AS value
+                     FROM jsonb_array_elements(
+                         CASE WHEN jsonb_typeof(du.terms) = 'array' THEN du.terms ELSE '[]'::jsonb END
+                     ) AS term(value)
+                     WHERE jsonb_typeof(term.value -> 'code') = 'string'
+                       AND term.value ->> 'code' <> ''
+                 ) code
+                 WHERE m.dataset_id = ANY(p.matching_ids)
+                 GROUP BY code.value
+                 ORDER BY count(*) DESC, code.value COLLATE "C"
+                 LIMIT 10
+             ) AS data_use_codes,
+             ARRAY(
+                 SELECT access.value
+                 FROM dataset_search_document m
+                 CROSS JOIN LATERAL (SELECT m.document -> 'accessManagement' AS field OFFSET 0) am
+                 CROSS JOIN LATERAL (
+                     SELECT CASE WHEN jsonb_typeof(am.field) = 'string'
+                                 THEN NULLIF(am.field #>> '{}', '') END AS value
+                 ) access
+                 WHERE m.dataset_id = ANY(p.matching_ids)
+                   AND access.value IS NOT NULL
+                 GROUP BY access.value
+                 ORDER BY count(*) DESC, access.value COLLATE "C"
+                 LIMIT 10
+             ) AS access_types,
              p.dataset_count,
              p.total_participants,
-             p.matching_ids[1 : 10000] AS dataset_ids
+             p.matching_ids[1 : 10000] AS dataset_ids,
+             (
+                 SELECT count(*)
+                 FROM jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(s.study #> '{assets,models}') = 'array'
+                          THEN s.study #> '{assets,models}' ELSE '[]'::jsonb END
+                 ) AS asset(entry)
+                 CROSS JOIN LATERAL (
+                     SELECT CASE WHEN jsonb_typeof(asset.entry) = 'object'
+                                      AND jsonb_typeof(asset.entry -> 'modelId') = 'number'
+                                 THEN (asset.entry -> 'modelId')::numeric END AS number
+                 ) id
+                 WHERE id.number = trunc(id.number) AND id.number BETWEEN 1 AND 2147483647
+             ) AS model_count,
+             (
+                 SELECT count(*)
+                 FROM jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(s.study #> '{assets,workspaces}') = 'array'
+                          THEN s.study #> '{assets,workspaces}' ELSE '[]'::jsonb END
+                 ) AS asset(entry)
+                 CROSS JOIN LATERAL (
+                     SELECT CASE WHEN jsonb_typeof(asset.entry) = 'object'
+                                      AND jsonb_typeof(asset.entry -> 'workspaceId') = 'number'
+                                 THEN (asset.entry -> 'workspaceId')::numeric END AS number
+                 ) id
+                 WHERE id.number = trunc(id.number) AND id.number BETWEEN 1 AND 2147483647
+             ) AS workspace_count
       FROM page p
+      JOIN dataset_search_document fd ON fd.dataset_id = p.first_dataset_id
+      -- OFFSET 0 keeps each document read once per row, not once per field
+      CROSS JOIN LATERAL (SELECT fd.document -> 'study' AS study OFFSET 0) s
       ORDER BY p.study_id
       """)
   List<StudyRow> findStudyRows(
@@ -119,7 +229,7 @@ public interface TypedStudyDAO {
   @SqlQuery(
       """
       WITH matching AS (
-          SELECT sd.dataset_id, d.study_id, sd.participant_count
+          SELECT sd.dataset_id, d.study_id, sd.participant_count, sd.document
           FROM dataset_search_document sd
           JOIN dataset d ON d.dataset_id = sd.dataset_id
           LEFT JOIN dac ON dac.dac_id = d.dac_id AND dac.deleted IS NOT TRUE
