@@ -3,7 +3,8 @@ post:
   operationId: apiSearchPost
   description: |
     The typed search of `docs/plans/typed-search-contract.md`. Registered only when
-    `typedSearch.enabled` is true; otherwise the route answers 404.
+    `typedSearch.enabled` is true. When it is off, a POST to the path is a 405, because the GET-only
+    Swagger UI route (`SwaggerResource`, path `{path:.*}`) still matches it.
 
     The server checks the request before it reads any data: the view and the scope (400), the
     roles that can use the scope (403), then the rest of the request (400). No view has a reader
@@ -55,7 +56,7 @@ post:
             message: 'Not permitted: ownedByMe'
             code: 403
     413:
-      description: The request body is larger than 1048576 bytes
+      description: The request body is larger than the configured limit (1048576 bytes by default)
       content:
         application/json:
           schema:
