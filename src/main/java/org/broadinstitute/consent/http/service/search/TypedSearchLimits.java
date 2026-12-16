@@ -8,7 +8,8 @@ package org.broadinstitute.consent.http.service.search;
  * @param maxScopeIds The ids or identifiers of a scope list
  * @param maxFilters The filters of one request
  * @param maxFilterValues The values of all the filters together
- * @param maxTextLength The characters of the search text and of each filter value
+ * @param maxTextLength The characters of the search text, of each filter value, and of each dataset
+ *     identifier of a scope
  * @param maxFacetSize The buckets of one facet
  */
 public record TypedSearchLimits(

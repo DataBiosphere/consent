@@ -250,7 +250,7 @@ server configuration value with the default below, except the length of a number
 | Ids or identifiers in a scope list | 10,000 | 400 | The 10,000 rows that the v1 callers request today |
 | Filters in one request | 1,024 | 400 | ES boolean clause limit (`indices.query.bool.max_clause_count`, 1,024 in older ES) |
 | Filter values in one request, all filters together | 1,024 | 400 | As above. ES 9 does not count the values of one `terms` query as clauses, so this limit is stricter than ES; no current caller sends more. |
-| `search` length, and the length of each filter value | 1,000 characters | 400 | |
+| `search` length, and the length of each filter value and each dataset identifier in a scope | 1,000 characters | 400 | |
 | `facets` entries | One for each facet key of the view, each key once | 400 | |
 | `facets[].size` | 10 by default, 10,000 at most | 400 | ES `terms` aggregation default size. ES 9 permits up to 65,536 buckets (`search.max_buckets`); 10,000 is the decision for this contract. |
 | A number in the body, as written | 1,023 characters, fixed | 400, with the message `Request body must be one JSON object` | The JSON reader (Gson) holds a number in a buffer of 1,024 characters, so this is not a configuration value. The reader stops at the number and cannot name its field. No caller sends a number this long. |
