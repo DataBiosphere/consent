@@ -28,6 +28,11 @@ public class TypedSearchException extends RuntimeException {
     return new TypedSearchException(403, "Not permitted: " + scopeName);
   }
 
+  /** A target that the caller cannot see, or that does not exist: both give the same message. */
+  public static TypedSearchException notFound(String scopeName) {
+    return new TypedSearchException(404, "Not found: " + scopeName);
+  }
+
   /** A view whose reader is not built yet: the request gets no rows. */
   public static TypedSearchException viewNotAvailable(String view) {
     return new TypedSearchException(501, "View not available: " + view);

@@ -9,10 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
-import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
-import org.broadinstitute.consent.http.models.DataAccessRequestData;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
@@ -34,7 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-class VisibleDatasetServiceTest extends DAOTestHelper {
+class VisibleDatasetServiceTest extends VisibleDatasetTestHelper {
 
   private static final VisibleDatasetRules NO_RULES =
       new VisibleDatasetRules(false, false, false, false, new FullLibrary());
@@ -49,12 +46,10 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
   }
 
   private VisibleDatasetService service;
-  private User owner;
 
   @BeforeEach
   void setUpService() {
     service = new VisibleDatasetService(jdbi);
-    owner = createUser();
   }
 
   private List<Integer> visible(User user, VisibleDatasetRules rules) {
@@ -65,44 +60,6 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
   private List<Integer> withVisibleStudy(User user, VisibleDatasetRules rules) {
     return service.findDatasetIdsWithVisibleStudy(
         SearchCaller.of(userDAO.findUserById(user.getUserId())), rules);
-  }
-
-  private Integer study(boolean publicVisibility) {
-    return studyDAO.insertStudy(
-        "study " + UUID.randomUUID(),
-        "description",
-        "pi",
-        null,
-        List.of(),
-        publicVisibility,
-        owner.getUserId(),
-        UUID.randomUUID());
-  }
-
-  private Integer dataset(Integer studyId, User creator) {
-    Integer datasetId =
-        datasetDAO.insertDataset(
-            "dataset " + UUID.randomUUID(), creator.getUserId(), null, null, null);
-    if (studyId != null) {
-      datasetDAO.updateStudyId(datasetId, studyId);
-    }
-    return datasetId;
-  }
-
-  private Integer published(Integer studyId) {
-    Integer datasetId = dataset(studyId, owner);
-    publish(datasetId);
-    return datasetId;
-  }
-
-  private void publish(Integer datasetId) {
-    executeSql(
-        "INSERT INTO dataset_search_document (dataset_id, document) VALUES (%d, '{}')"
-            .formatted(datasetId));
-  }
-
-  private void studyProperty(Integer studyId, String key, String json) {
-    studyDAO.insertStudyProperty(studyId, key, "Json", json);
   }
 
   private List<Integer> forRowView(User user, SearchView rowView) {
@@ -152,32 +109,6 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
   private Integer institution(String name) {
     return institutionDAO.insertInstitution(
         name, null, null, null, null, null, null, null, null, owner.getUserId());
-  }
-
-  private Integer dac() {
-    return dacDAO.createDac("dac " + UUID.randomUUID(), "description", owner.getUserId());
-  }
-
-  private Integer publishedInDac(Integer studyId, Integer dacId) {
-    Integer datasetId = published(studyId);
-    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dacId, datasetId));
-    return datasetId;
-  }
-
-  private void dar(User researcher, Integer datasetId, boolean submitted, String status) {
-    Integer collectionId =
-        darCollectionDAO.insertDarCollection(uniqueDarCode(), researcher.getUserId());
-    String referenceId = UUID.randomUUID().toString();
-    DataAccessRequestData data = new DataAccessRequestData();
-    data.setStatus(status);
-    dataAccessRequestDAO.insertDataAccessRequest(
-        collectionId, referenceId, researcher.getUserId(), data, null);
-    dataAccessRequestDAO.insertDARDatasetRelation(referenceId, datasetId);
-    if (!submitted) {
-      executeSql(
-          "UPDATE data_access_request SET submission_date = NULL WHERE reference_id = '%s'"
-              .formatted(referenceId));
-    }
   }
 
   @Test
