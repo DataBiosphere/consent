@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.service.search;
 import static org.broadinstitute.consent.http.service.search.TypedSearchException.badRequest;
 import static org.broadinstitute.consent.http.service.search.TypedSearchException.echoed;
 import static org.broadinstitute.consent.http.service.search.TypedSearchJson.checked;
+import static org.broadinstitute.consent.http.service.search.TypedSearchJson.hasNul;
 import static org.broadinstitute.consent.http.service.search.TypedSearchJson.string;
 import static org.broadinstitute.consent.http.service.search.TypedSearchJson.wrapped;
 import static org.broadinstitute.consent.http.service.search.TypedSearchRequest.viewName;
@@ -123,6 +124,9 @@ public final class TypedSearchRequestParser {
     if (text.codePointCount(0, text.length()) > limits.maxTextLength()) {
       throw badRequest(
           "Field %s is longer than %d characters".formatted(name, limits.maxTextLength()));
+    }
+    if (hasNul(text)) {
+      throw badRequest("Field %s has a NUL character".formatted(name));
     }
     return text.isEmpty() ? null : text;
   }

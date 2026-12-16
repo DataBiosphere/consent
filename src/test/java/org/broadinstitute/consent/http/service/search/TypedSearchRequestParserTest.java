@@ -174,6 +174,16 @@ class TypedSearchRequestParserTest {
             "{" + LIBRARY + ",\"search\":\"abcde\"}", "Field search is longer than 4 characters"));
   }
 
+  @Test
+  void searchTextWithANulIsRefused() {
+    assertRefused(
+        new TypedSearchRequestParser(TypedSearchLimits.DEFAULT),
+        400,
+        "Field search has a NUL character",
+        "{" + LIBRARY + ",\"search\":\"a\\u0000b\"}",
+        UserRoles.ADMIN);
+  }
+
   @ParameterizedTest(name = "{1}")
   @MethodSource("limits")
   void eachLimitComesFromTheConfiguration(String body, String message) {
