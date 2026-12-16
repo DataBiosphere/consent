@@ -46,7 +46,18 @@ class TypedSearchJsonBodyTest {
 
   @Test
   void malformedUtf8IsRefused() {
-    assertRefused("Request body must be one JSON object", new byte[] {'{', '"', (byte) 0xC3, '"'});
+    assertRefused(
+        "Request body must be one JSON object",
+        new byte[] {'{', '"', 'a', '"', ':', '"', (byte) 0xC3, '"', '}'});
+  }
+
+  @Test
+  void aNumberOfAThousandAndTwentyFourCharactersIsRefused() {
+    String longest = "9".repeat(1023);
+
+    assertEquals(
+        longest, TypedSearchJsonBody.read(bytes("{\"a\":" + longest + "}")).get("a").getAsString());
+    assertRefused("Request body must be one JSON object", bytes("{\"a\":" + longest + "9}"));
   }
 
   @Test

@@ -253,6 +253,7 @@ server configuration value with the default below.
 | `search` length, and the length of each filter value | 1,000 characters | 400 | |
 | `facets` entries | One for each facet key of the view, each key once | 400 | |
 | `facets[].size` | 10 by default, 10,000 at most | 400 | ES `terms` aggregation default size. ES 9 permits up to 65,536 buckets (`search.max_buckets`); 10,000 is the decision for this contract. |
+| A number in the body, as written | 1,023 characters | 400 | The JSON reader (Gson) holds a number in a buffer of 1,024 characters. No caller sends a number this long. |
 | Request body | 1,048,576 bytes (1 MiB) | 413 | A size limit on this endpoint, with the existing `RequestTooLargeExceptionMapper`. Consent has no general body limit, but DT-4495 added a bounded request stream (`BoundedEntityStream`) and the upload size limit; DT-3849 can reuse them for this endpoint. |
 | Request time | 30 seconds for all the queries of one request | 504 | Section 8 |
 
