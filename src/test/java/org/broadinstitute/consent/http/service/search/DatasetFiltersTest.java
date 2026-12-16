@@ -64,7 +64,7 @@ class DatasetFiltersTest {
     assertEquals(List.of(Set.of("gru", "hmb")), filters.dataUse());
     assertEquals(List.of(Set.of("npu")), filters.dataUseModifiers());
     assertEquals(List.of(Set.of("wgs")), filters.dataType());
-    assertEquals(Set.of("Broad DAC"), filters.dac());
+    assertEquals(List.of(Set.of("Broad DAC")), filters.dac());
   }
 
   @Test
@@ -82,14 +82,16 @@ class DatasetFiltersTest {
   }
 
   @Test
-  void testTwoDacFiltersKeepTheNamesCommonToBothWithoutRegardToCase() {
+  void testTwoDacFiltersAreKeptApartForSqlToFoldTheirCase() {
+    // Java takes Σ and ς as one letter without regard to case; PostgreSQL's lower() keeps them
+    // apart.
     DatasetFilters filters =
         DatasetFilters.builder()
-            .values(DatasetSearchKey.DAC, List.of("Broad DAC", "Other DAC"))
-            .values(DatasetSearchKey.DAC, List.of("BROAD DAC"))
+            .values(DatasetSearchKey.DAC, List.of("Σ DAC", "Other DAC"))
+            .values(DatasetSearchKey.DAC, List.of("ς DAC"))
             .build();
 
-    assertEquals(Set.of("Broad DAC"), filters.dac());
+    assertEquals(List.of(Set.of("Σ DAC", "Other DAC"), Set.of("ς DAC")), filters.dac());
   }
 
   @Test

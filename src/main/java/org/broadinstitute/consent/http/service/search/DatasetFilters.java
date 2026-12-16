@@ -18,14 +18,15 @@ import java.util.stream.Collectors;
  *
  * <p>Two filters on one key both apply. For a key with one value the builder keeps the values
  * common to both, and for a range the tighter bounds. A key that holds a list keeps each filter, as
- * a row must have an element of each.
+ * a row must have an element of each. So does {@code dac}, whose case SQL folds, as Java folds some
+ * letters otherwise.
  */
 public record DatasetFilters(
     Set<String> accessManagement,
     List<Set<String>> dataUse,
     List<Set<String>> dataUseModifiers,
     List<Set<String>> dataType,
-    Set<String> dac,
+    List<Set<String>> dac,
     Range participantCount,
     Set<String> soApprovalModel,
     Set<Boolean> instantApproval) {
@@ -36,6 +37,7 @@ public record DatasetFilters(
     dataUse = dataUse == null ? List.of() : List.copyOf(dataUse);
     dataUseModifiers = dataUseModifiers == null ? List.of() : List.copyOf(dataUseModifiers);
     dataType = dataType == null ? List.of() : List.copyOf(dataType);
+    dac = dac == null ? List.of() : List.copyOf(dac);
   }
 
   /** A range with one or two inclusive bounds. A null bound is open. */
@@ -52,7 +54,7 @@ public record DatasetFilters(
     addIf(keys, DatasetSearchKey.DATA_USE, !dataUse.isEmpty());
     addIf(keys, DatasetSearchKey.DATA_USE_MODIFIERS, !dataUseModifiers.isEmpty());
     addIf(keys, DatasetSearchKey.DATA_TYPE, !dataType.isEmpty());
-    addIf(keys, DatasetSearchKey.DAC, dac != null);
+    addIf(keys, DatasetSearchKey.DAC, !dac.isEmpty());
     addIf(keys, DatasetSearchKey.PARTICIPANT_COUNT, participantCount != null);
     addIf(keys, DatasetSearchKey.SO_APPROVAL_MODEL, soApprovalModel != null);
     addIf(keys, DatasetSearchKey.INSTANT_APPROVAL, instantApproval != null);
@@ -98,14 +100,14 @@ public record DatasetFilters(
       for (Object value : filterValues) {
         checked.add(checked(key, match, value));
       }
-      if (key.list()) {
+      if (key.list() || key == DatasetSearchKey.DAC) {
         lists.computeIfAbsent(key, k -> new ArrayList<>()).add(checked);
       } else {
         values.merge(
             key,
             checked,
             (previous, next) -> {
-              previous.removeIf(kept -> next.stream().noneMatch(value -> same(key, kept, value)));
+              previous.retainAll(next);
               return previous;
             });
       }
@@ -148,7 +150,7 @@ public record DatasetFilters(
           textLists(DatasetSearchKey.DATA_USE),
           textLists(DatasetSearchKey.DATA_USE_MODIFIERS),
           textLists(DatasetSearchKey.DATA_TYPE),
-          text(DatasetSearchKey.DAC),
+          textLists(DatasetSearchKey.DAC),
           ranges.get(DatasetSearchKey.PARTICIPANT_COUNT),
           text(DatasetSearchKey.SO_APPROVAL_MODEL),
           values.containsKey(DatasetSearchKey.INSTANT_APPROVAL)
@@ -185,12 +187,6 @@ public record DatasetFilters(
       return bound == null
           || ((long) bound.precision() - bound.scale() <= MAX_BOUND_DIGITS
               && bound.scale() <= MAX_BOUND_DIGITS);
-    }
-
-    private static boolean same(DatasetSearchKey key, Object kept, Object value) {
-      return key == DatasetSearchKey.DAC
-          ? ((String) kept).equalsIgnoreCase((String) value)
-          : kept.equals(value);
     }
 
     private static BigDecimal bound(BigDecimal previous, BigDecimal next, boolean lower) {
