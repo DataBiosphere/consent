@@ -19,6 +19,8 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
+import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
+import org.broadinstitute.consent.http.service.search.SearchView;
 import org.jdbi.v3.core.Jdbi;
 
 /** The published datasets that a search may return to a caller, under the rules of one result. */
@@ -33,6 +35,23 @@ public class VisibleDatasetService {
 
   public List<Integer> findVisibleDatasetIds(SearchCaller caller, VisibleDatasetRules rules) {
     return find(caller, rules, true);
+  }
+
+  /**
+   * The datasets that a search may return rows for in one view. Readers use this method so that
+   * they get the right finder: the dataset creator grant shows a dataset, but not its study or the
+   * assets of the study. The result can have datasets without a study; a reader whose scope needs a
+   * study removes them.
+   *
+   * @throws IllegalArgumentException for the {@code counts} view, which has no rows
+   */
+  public List<Integer> findVisibleDatasetIds(AuthorizedSearch search, SearchView rowView) {
+    VisibleDatasetRules rules = search.rulesFor(rowView);
+    return switch (rowView) {
+      case DATASETS -> findVisibleDatasetIds(search.caller(), rules);
+      case STUDIES, ASSETS -> findDatasetIdsWithVisibleStudy(search.caller(), rules);
+      case COUNTS -> throw new IllegalArgumentException("The counts view has no rows");
+    };
   }
 
   /**
