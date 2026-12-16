@@ -1,7 +1,12 @@
 package org.broadinstitute.consent.http.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,11 +15,13 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
+import org.broadinstitute.consent.http.db.TypedDatasetFilterDAO.FacetBucket;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
 import org.broadinstitute.consent.http.service.search.DatasetFilters;
 import org.broadinstitute.consent.http.service.search.DatasetProjection;
 import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
+import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,7 +61,7 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
                       List.of(
                           new SearchRow(
                               datasetId,
-                              "{}",
+                              document(),
                               accessManagement,
                               dataUse,
                               modifiers,
@@ -65,6 +72,32 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
                               instantApproval))));
       rows.add(datasetId);
       return datasetId;
+    }
+
+    /** The values to show, in the case they were given; the typed columns get lower case. */
+    private String document() {
+      JsonObject codes = new JsonObject();
+      codes.add("primary", codes(dataUse));
+      codes.add("secondary", codes(modifiers));
+      JsonObject study = new JsonObject();
+      study.add("dataTypes", GsonUtil.getInstance().toJsonTree(dataTypes));
+      JsonObject document = new JsonObject();
+      document.add("dataUse", codes);
+      document.add("study", study);
+      return document.toString();
+    }
+
+    private static JsonElement codes(List<String> values) {
+      if (values == null) {
+        return JsonNull.INSTANCE;
+      }
+      JsonArray terms = new JsonArray();
+      for (String value : values) {
+        JsonObject term = new JsonObject();
+        term.addProperty("code", value);
+        terms.add(term);
+      }
+      return terms;
     }
   }
 
@@ -432,6 +465,204 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
     String total = sqlOf("countMatchingDatasets", TypedDatasetFilterQuery.class);
 
     assertEquals(fromAndWhere(page), fromAndWhere(total));
+  }
+
+  private static TypedDatasetFacetQuery facets(List<Integer> datasetIds, int size) {
+    return new TypedDatasetFacetQuery(
+        datasetIds, size, datasetIds, size, datasetIds, size, datasetIds, size, datasetIds, size);
+  }
+
+  private List<FacetBucket> facetsOf(List<Integer> visible, DatasetFilters filters, int size) {
+    return dao.countFacets(
+        TypedDatasetFilterService.query(visible, full(visible), DatasetProjection.LIBRARY, filters),
+        facets(visible, size));
+  }
+
+  private List<FacetBucket> facetsOf(DatasetFilters filters) {
+    return facetsOf(rows, filters, 10);
+  }
+
+  private static List<FacetBucket> bucketsOf(List<FacetBucket> buckets, String key) {
+    return buckets.stream().filter(bucket -> bucket.facetKey().equals(key)).toList();
+  }
+
+  private static FacetBucket bucket(String key, String value, long count) {
+    return new FacetBucket(key, value, count);
+  }
+
+  @Test
+  void testFacetCountsADatasetOnceInEachBucketOfItsList() {
+    dataTypes(List.of("WGS", "RNA-seq", "WGS"));
+    dataTypes(List.of("WGS", ""));
+    dataTypes(null);
+    dataTypes(List.of());
+
+    assertEquals(
+        List.of(bucket("dataType", "WGS", 2), bucket("dataType", "RNA-seq", 1)),
+        bucketsOf(facetsOf(DatasetFilters.NONE), "dataType"));
+  }
+
+  @Test
+  void testFacetValuesKeepTheirCaseAndEachListKeyReadsItsOwnValues() {
+    Row row = row();
+    row.dataUse = List.of("GRU", "GRU");
+    row.modifiers = List.of("NPU", "Pub");
+    row.dataTypes = List.of("Whole Genome");
+    row.publish();
+
+    assertEquals(
+        List.of(
+            bucket("dataType", "Whole Genome", 1),
+            bucket("dataUse", "GRU", 1),
+            bucket("dataUseModifiers", "NPU", 1),
+            bucket("dataUseModifiers", "Pub", 1)),
+        facetsOf(DatasetFilters.NONE));
+  }
+
+  @Test
+  void testFacetOrdersByCountThenValueInByteOrderAndStopsAtTheSize() {
+    for (String value : List.of("open", "controlled", "open", "controlled", "apple", "Zebra")) {
+      Row row = row();
+      row.accessManagement = value;
+      row.publish();
+    }
+    row().publish();
+
+    List<FacetBucket> all =
+        List.of(
+            bucket("accessManagement", "controlled", 2),
+            bucket("accessManagement", "open", 2),
+            bucket("accessManagement", "Zebra", 1),
+            bucket("accessManagement", "apple", 1));
+    assertEquals(all, facetsOf(DatasetFilters.NONE));
+    assertEquals(all.subList(0, 3), facetsOf(rows, DatasetFilters.NONE, 3));
+    assertEquals(all.subList(0, 1), facetsOf(rows, DatasetFilters.NONE, 1));
+  }
+
+  @Test
+  void testDacFacetCountsTheCurrentNameOfALiveDac() {
+    Integer dacId = dac("DAC " + UUID.randomUUID());
+    Integer deletedDacId = dac("Deleted DAC " + UUID.randomUUID());
+    setDac(row().publish(), dacId);
+    setDac(row().publish(), dacId);
+    setDac(row().publish(), deletedDacId);
+    row().publish();
+    String renamed = "Renamed DAC " + UUID.randomUUID();
+    executeSql("UPDATE dac SET name = '%s' WHERE dac_id = %d".formatted(renamed, dacId));
+    executeSql("UPDATE dac SET deleted = true WHERE dac_id = %d".formatted(deletedDacId));
+
+    assertEquals(List.of(bucket("dac", renamed, 2)), facetsOf(DatasetFilters.NONE));
+  }
+
+  @Test
+  void testFacetWithoutValuesOrNotRequestedHasNoBuckets() {
+    row().publish();
+    Row typed = row();
+    typed.dataTypes = List.of("WGS");
+    typed.accessManagement = "open";
+    typed.publish();
+    TypedDatasetFilterQuery query =
+        TypedDatasetFilterService.query(
+            rows, full(rows), DatasetProjection.LIBRARY, DatasetFilters.NONE);
+
+    assertEquals(
+        List.of(bucket("accessManagement", "open", 1), bucket("dataType", "WGS", 1)),
+        facetsOf(DatasetFilters.NONE));
+    assertEquals(List.of(), dao.countFacets(query, facets(rows, 0)));
+    assertEquals(List.of(), dao.countFacets(query, facets(List.of(), 10)));
+  }
+
+  @Test
+  void testFacetCountsOnlyTheVisibleDatasetsThatItReads() {
+    Row first = row();
+    first.accessManagement = "open";
+    first.dataTypes = List.of("WGS");
+    Integer readable = first.publish();
+    Row second = row();
+    second.accessManagement = "open";
+    second.dataTypes = List.of("WGS");
+    Integer unreadable = second.publish();
+    Row hidden = row();
+    hidden.accessManagement = "open";
+    hidden.dataTypes = List.of("WGS");
+    Integer notVisible = hidden.publish();
+    List<Integer> visible = List.of(readable, unreadable);
+    List<Integer> all = List.of(readable, unreadable, notVisible);
+
+    List<FacetBucket> buckets =
+        dao.countFacets(
+            TypedDatasetFilterService.query(
+                visible, full(visible), DatasetProjection.LIBRARY, DatasetFilters.NONE),
+            new TypedDatasetFacetQuery(
+                all, 10, all, 10, all, 10, List.of(readable, notVisible), 10, all, 10));
+
+    assertEquals(
+        List.of(bucket("accessManagement", "open", 2), bucket("dataType", "WGS", 1)), buckets);
+  }
+
+  @Test
+  void testFacetsCountTheRowsThatTheFiltersMatch() {
+    List<Integer> wgs = new ArrayList<>();
+    for (int i = 0; i < 7; i++) {
+      Row row = row();
+      row.participantCount = i * 10;
+      row.dataTypes = i % 2 == 0 ? List.of("WGS", "RNA") : List.of("RNA");
+      row.accessManagement = i % 3 == 0 ? "open" : "controlled";
+      Integer datasetId = row.publish();
+      if (i % 2 == 0) {
+        wgs.add(datasetId);
+      }
+    }
+    List<DatasetFilters> requests =
+        List.of(
+            DatasetFilters.NONE,
+            filters().values(DatasetSearchKey.DATA_TYPE, List.of("WGS")).build(),
+            filters()
+                .range(DatasetSearchKey.PARTICIPANT_COUNT, BigDecimal.valueOf(20), null)
+                .build(),
+            filters()
+                .values(DatasetSearchKey.ACCESS_MANAGEMENT, List.of("controlled"))
+                .values(DatasetSearchKey.DATA_TYPE, List.of("RNA"))
+                .build(),
+            filters().values(DatasetSearchKey.SO_APPROVAL_MODEL, List.of("PER_REQUEST")).build());
+
+    for (DatasetFilters request : requests) {
+      TypedDatasetFilterQuery query =
+          TypedDatasetFilterService.query(rows, full(rows), DatasetProjection.LIBRARY, request);
+      List<Integer> matched = dao.findMatchingDatasetIds(query, 0, 10_000);
+      List<FacetBucket> buckets = dao.countFacets(query, facets(rows, 10));
+
+      assertEquals(
+          dao.countMatchingDatasets(query),
+          bucketsOf(buckets, "accessManagement").stream().mapToLong(FacetBucket::count).sum());
+      assertEquals(
+          matched.size(),
+          bucketsOf(buckets, "dataType").stream()
+              .filter(bucket -> bucket.value().equals("RNA"))
+              .mapToLong(FacetBucket::count)
+              .sum());
+      assertEquals(
+          matched.stream().filter(wgs::contains).count(),
+          bucketsOf(buckets, "dataType").stream()
+              .filter(bucket -> bucket.value().equals("WGS"))
+              .mapToLong(FacetBucket::count)
+              .sum());
+    }
+  }
+
+  @Test
+  void testFacetsReadTheRowsWithTheConditionsOfTheTotal() throws NoSuchMethodException {
+    String total = sqlOf("countMatchingDatasets", TypedDatasetFilterQuery.class);
+    String facets =
+        sqlOf("countFacets", TypedDatasetFilterQuery.class, TypedDatasetFacetQuery.class);
+
+    assertTrue(
+        singleSpaced(facets).contains(singleSpaced(fromAndWhere(total)) + " ),"),
+        "The facets must match the rows with the FROM and WHERE of the total");
+  }
+
+  private static String singleSpaced(String sql) {
+    return sql.strip().replaceAll("\\s+", " ");
   }
 
   private static String sqlOf(String method, Class<?>... parameterTypes)
