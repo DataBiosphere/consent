@@ -123,8 +123,11 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
 
   @Test
   void matchesNothingWhenAQueryWordIsTooLongToIndex() {
-    assertEquals(List.of(), match(FULL, "renal " + "a".repeat(2048)));
-    assertEquals(List.of(), match(FULL, "a".repeat(2048) + " renal"));
+    // PostgreSQL 18.6 ignores a word of 2,047 bytes. Other versions keep it.
+    assertEquals(List.of(), match(FULL, "renal " + "a".repeat(2047)));
+    assertEquals(List.of(), match(FULL, "a".repeat(2047) + " renal"));
+    // 1,365 bytes that grow to 2,047 in lowercase, which is an error on 18.6.
+    assertEquals(List.of(), match(FULL, "renal " + "\u023A".repeat(682) + "a"));
     // 1,000 characters in all, within the request limit. The long words are 2,982 bytes, and 1,988
     // bytes that grow to 2,982 in lowercase.
     assertEquals(List.of(), match(FULL, "renal " + "\u6771".repeat(994)));
@@ -132,8 +135,8 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
   }
 
   @Test
-  void matchesAQueryWordOfTheLongestIndexedLength() throws SQLException {
-    String word = "a".repeat(2047);
+  void matchesAQueryWordOfTheLongestAllowedLength() throws SQLException {
+    String word = "a".repeat(2046);
     insert(4, "{\"datasetName\":\"renal %s\"}".formatted(word));
     assertEquals(
         List.of(4),
