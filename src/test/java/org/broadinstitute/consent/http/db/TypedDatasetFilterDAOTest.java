@@ -301,6 +301,31 @@ class TypedDatasetFilterDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void testEachDacFilterMustNameTheDatasetDac() {
+    String name = "Filter DAC " + UUID.randomUUID();
+    Integer dacId = dac(name);
+    String otherName = "Other DAC " + UUID.randomUUID();
+    dac(otherName);
+    Integer datasetId = row().publish();
+    setDac(datasetId, dacId);
+    // A dataset without a DAC matches no DAC filter.
+    row().publish();
+
+    assertEquals(
+        List.of(datasetId),
+        matching(
+            filters()
+                .values(DatasetSearchKey.DAC, List.of(name, otherName))
+                .values(DatasetSearchKey.DAC, List.of(name.toUpperCase()))));
+    assertEquals(
+        List.of(),
+        matching(
+            filters()
+                .values(DatasetSearchKey.DAC, List.of(name))
+                .values(DatasetSearchKey.DAC, List.of(otherName))));
+  }
+
+  @Test
   void testFiltersOnDifferentKeysAllApply() {
     Row both = row();
     both.accessManagement = "open";

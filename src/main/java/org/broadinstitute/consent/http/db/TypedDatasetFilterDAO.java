@@ -51,7 +51,14 @@ public interface TypedDatasetFilterDAO {
                     && ARRAY(SELECT jsonb_array_elements_text(requested.types)),
                 false)
         )
-        AND (:dacFilter = false OR lower(dac.name) = ANY(ARRAY(SELECT lower(v) FROM unnest(CAST(:dac AS text[])) AS v)))
+        AND NOT EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(CAST(:dac AS jsonb)) AS requested(names)
+            WHERE NOT COALESCE(
+                lower(dac.name)
+                    = ANY(ARRAY(SELECT lower(jsonb_array_elements_text(requested.names)))),
+                false)
+        )
         AND (
             CAST(:participantCountGte AS numeric) IS NULL
             OR sd.participant_count >= CAST(:participantCountGte AS numeric)
@@ -113,7 +120,14 @@ public interface TypedDatasetFilterDAO {
                     && ARRAY(SELECT jsonb_array_elements_text(requested.types)),
                 false)
         )
-        AND (:dacFilter = false OR lower(dac.name) = ANY(ARRAY(SELECT lower(v) FROM unnest(CAST(:dac AS text[])) AS v)))
+        AND NOT EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(CAST(:dac AS jsonb)) AS requested(names)
+            WHERE NOT COALESCE(
+                lower(dac.name)
+                    = ANY(ARRAY(SELECT lower(jsonb_array_elements_text(requested.names)))),
+                false)
+        )
         AND (
             CAST(:participantCountGte AS numeric) IS NULL
             OR sd.participant_count >= CAST(:participantCountGte AS numeric)
