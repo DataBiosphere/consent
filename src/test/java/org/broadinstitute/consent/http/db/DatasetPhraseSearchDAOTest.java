@@ -11,6 +11,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.broadinstitute.consent.http.db.DatasetPhraseSearchDAO.PhraseSearch;
 import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.jdbi.v3.core.Jdbi;
@@ -120,9 +122,53 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
   }
 
   @Test
+  void matchesNothingWhenAQueryWordIsTooLongToIndex() {
+    assertEquals(List.of(), match(FULL, "renal " + "a".repeat(2048)));
+    assertEquals(List.of(), match(FULL, "a".repeat(2048) + " renal"));
+    // 1,000 characters in all, within the request limit. The long words are 2,982 bytes, and 1,988
+    // bytes that grow to 2,982 in lowercase.
+    assertEquals(List.of(), match(FULL, "renal " + "\u6771".repeat(994)));
+    assertEquals(List.of(), match(FULL, "renal " + "\u023A".repeat(994)));
+  }
+
+  @Test
+  void matchesAQueryWordOfTheLongestIndexedLength() throws SQLException {
+    String word = "a".repeat(2047);
+    insert(4, "{\"datasetName\":\"renal %s\"}".formatted(word));
+    assertEquals(
+        List.of(4),
+        dao.findMatchingDatasetIds(new PhraseSearch(List.of(1, 4), FULL, "renal " + word)));
+  }
+
+  @Test
+  void searchesOnlyTheStartOfAVeryLongFieldValue() throws SQLException {
+    // More than 1 MB of different words: the whole value is too long for a tsvector.
+    String words =
+        IntStream.range(0, 120_000).mapToObj(i -> "word" + i).collect(Collectors.joining(" "));
+    insert(4, "{\"datasetName\":\"renal carcinoma %s last phrase\"}".formatted(words));
+    assertEquals(
+        List.of(1, 3, 4),
+        dao.findMatchingDatasetIds(new PhraseSearch(List.of(1, 3, 4), FULL, "renal car")));
+    assertEquals(
+        List.of(), dao.findMatchingDatasetIds(new PhraseSearch(List.of(4), FULL, "last phrase")));
+  }
+
+  @Test
+  void matchesAPhraseAtTheLastSearchedPosition() throws SQLException {
+    // The phrase is words 16,382 and 16,383.
+    insert(4, "{\"datasetName\":\"%sy z\"}".formatted("x ".repeat(16_381)));
+    assertEquals(List.of(4), dao.findMatchingDatasetIds(new PhraseSearch(List.of(4), FULL, "y z")));
+    // Ordinary text of about 98,000 characters is searched to the same position.
+    insert(5, "{\"datasetName\":\"%srenal carcinoma\"}".formatted("study ".repeat(16_381)));
+    assertEquals(
+        List.of(5), dao.findMatchingDatasetIds(new PhraseSearch(List.of(5), FULL, "renal car")));
+  }
+
+  @Test
   void rollsBackThePhraseFunctions() throws Exception {
     rollback();
     assertNull(queryObject("SELECT to_regprocedure('dataset_phrase_prefix_query(text)')"));
+    assertNull(queryObject("SELECT to_regprocedure('dataset_phrase_search_vector(text)')"));
     assertNull(queryObject("SELECT to_regprocedure('dataset_phrase_search_text(text)')"));
   }
 

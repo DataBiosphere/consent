@@ -10,17 +10,37 @@
       LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
       RETURN regexp_replace(normalize(value, NFC), '[^[:alnum:]]+', ' ', 'g');
     </sql>
-    <!-- Only the serialized tsquery built by PostgreSQL receives an operator suffix. -->
+    <!-- The text of one field value to match: at most the first 16383 words and the first 200000
+         characters. A phrase match can use only 16383 positions, and a tsvector of more than 1 MB
+         fails the query. Two PostgreSQL limits remain. It keeps only the first 256 positions of
+         each word. It also skips a word of more than 2047 bytes, so the words on each side of it
+         match as a phrase. -->
+    <sql splitStatements="false">
+      CREATE FUNCTION dataset_phrase_search_vector(value text) RETURNS tsvector
+      LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+      RETURN to_tsvector('pg_catalog.simple', array_to_string(
+        (string_to_array(left(dataset_phrase_search_text(value), 200000), ' '))[1:16383], ' '));
+    </sql>
+    <!-- Only the serialized tsquery built by PostgreSQL receives an operator suffix. PostgreSQL
+         ignores a word of more than 2047 bytes, which would make the word before it the prefix. No
+         field value can match such a word, so the query is null. Lowercase can need more bytes. -->
     <sql splitStatements="false">
       CREATE FUNCTION dataset_phrase_prefix_query(value text) RETURNS tsquery
       LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
       RETURN (
         SELECT CASE WHEN numnode(phrase) &gt; 0 THEN (phrase::text || ':*')::tsquery END
-        FROM (SELECT phraseto_tsquery('pg_catalog.simple', dataset_phrase_search_text(value)) AS phrase) parsed
+        FROM (
+          SELECT CASE WHEN NOT EXISTS (
+            SELECT 1 FROM unnest(string_to_array(words, ' ')) AS word
+            WHERE greatest(octet_length(word), octet_length(lower(word))) &gt; 2047
+          ) THEN phraseto_tsquery('pg_catalog.simple', words) END AS phrase
+          FROM (SELECT dataset_phrase_search_text(value) AS words) normalized
+        ) parsed
       );
     </sql>
     <rollback>
       <sql>DROP FUNCTION dataset_phrase_prefix_query(text)</sql>
+      <sql>DROP FUNCTION dataset_phrase_search_vector(text)</sql>
       <sql>DROP FUNCTION dataset_phrase_search_text(text)</sql>
     </rollback>
   </changeSet>

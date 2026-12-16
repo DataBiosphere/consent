@@ -28,7 +28,9 @@ public interface DatasetPhraseSearchDAO {
 
   /**
    * The matching IDs from this visibility and row-class group, in ID order. A phrase cannot cross
-   * fields, array values, or asset entries. A query without searchable text matches no IDs.
+   * fields, array values, or asset entries. A query without searchable text, or with a word too
+   * long for PostgreSQL to index, matches no IDs. Only the start of a very long field value is
+   * searched.
    */
   @SqlQuery(
       """
@@ -47,8 +49,7 @@ public interface DatasetPhraseSearchDAO {
               sd.document, CAST('$.' || paths.field_path || '[*]' AS jsonpath)
           ) AS field(value)
           WHERE jsonb_typeof(field.value) IN ('string', 'number')
-            AND to_tsvector('pg_catalog.simple',
-                dataset_phrase_search_text(field.value #>> '{}')) @@ query.phrase
+            AND dataset_phrase_search_vector(field.value #>> '{}') @@ query.phrase
         )
       ORDER BY sd.dataset_id
       """)
