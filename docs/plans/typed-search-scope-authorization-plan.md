@@ -74,7 +74,7 @@ Each line has a test in the task that the parentheses name.
 
 Java paths start at `src/main/java/org/broadinstitute/consent/http/`. Test paths start at `src/test/java/org/broadinstitute/consent/http/`.
 
-**Pull requests:** five stacked PRs, one for each task. The title form is `[DT-4515][1/5][risk=low] ...`. The check is not connected until Task 5, so each earlier PR changes no response.
+**Pull requests:** six stacked PRs: this plan, then one for each task. The title form is `[DT-4515][risk=low] ... (2/6)`. The check is not connected until Task 5, so each earlier PR changes no response.
 
 **Before Task 2:** agree on `AuthorizedSearch` with the assignee of DT-4533, DT-4534 and DT-4539. Those tickets are in progress and need the same input for `dispatch`.
 
@@ -170,7 +170,7 @@ The test database is new, so `"DUOS-" + alias` has fewer than six digits and is 
   - `boolean isStudyVisible(@Bind("studyId") int studyId, @Bind("userId") Integer userId, @Bind("email") String email, @Bind("privileged") boolean privileged, @Bind("dacIds") List<Integer> dacIds, @Bind("datasetCreatorGrant") boolean datasetCreatorGrant)`
   - `@KeyColumn("alias") @ValueColumn("dataset_id") Map<Integer, Integer> findDatasetIdsByAlias(@Bind("aliases") List<Integer> aliases)`
 
-  Move the study owner test of `findVisibleDatasetIds` (creator or custodian) to a `String` constant of the interface, and use it in both queries. The SQL of the existing query must not change. The study query is:
+  Repeat the study owner test of `findVisibleDatasetIds` (creator or custodian) in the study query, in one text block: `docs/ai/CLAUDE.md` does not allow SQL from shared `String` constants. The existing query must not change. The study query is:
 
 ```sql
 SELECT EXISTS (
