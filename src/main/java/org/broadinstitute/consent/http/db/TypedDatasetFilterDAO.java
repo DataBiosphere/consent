@@ -154,6 +154,8 @@ public interface TypedDatasetFilterDAO {
    * order. A dataset counts once in each bucket of its values. A value keeps the case it was
    * written with, not the lower case that the filters compare; a {@code dac} value is the current
    * DAC name. An empty value is missing and gives no bucket.
+   *
+   * <p>{@code IS TRUE} keeps each reader check a hashed subplan, not a semi-join or an array scan.
    */
   @RegisterConstructorMapper(FacetBucket.class)
   @SqlQuery(
@@ -220,29 +222,29 @@ public interface TypedDatasetFilterDAO {
       facet_values AS (
           SELECT 'accessManagement' AS facet_key, m.dataset_id, m.access_management AS value
           FROM matched m
-          WHERE m.dataset_id = ANY(CAST(:accessManagementDatasetIds AS int[]))
+          WHERE (m.dataset_id IN (SELECT unnest(CAST(:accessManagementDatasetIds AS int[])))) IS TRUE
           UNION ALL
           SELECT 'dataUse', m.dataset_id, code.value #>> '{}'
           FROM matched m
           CROSS JOIN LATERAL jsonb_path_query(m.document, '$.dataUse.primary[*].code') AS code(value)
-          WHERE m.dataset_id = ANY(CAST(:dataUseDatasetIds AS int[]))
+          WHERE (m.dataset_id IN (SELECT unnest(CAST(:dataUseDatasetIds AS int[])))) IS TRUE
             AND jsonb_typeof(code.value) = 'string'
           UNION ALL
           SELECT 'dataUseModifiers', m.dataset_id, code.value #>> '{}'
           FROM matched m
           CROSS JOIN LATERAL jsonb_path_query(m.document, '$.dataUse.secondary[*].code') AS code(value)
-          WHERE m.dataset_id = ANY(CAST(:dataUseModifiersDatasetIds AS int[]))
+          WHERE (m.dataset_id IN (SELECT unnest(CAST(:dataUseModifiersDatasetIds AS int[])))) IS TRUE
             AND jsonb_typeof(code.value) = 'string'
           UNION ALL
           SELECT 'dataType', m.dataset_id, data_type.value #>> '{}'
           FROM matched m
           CROSS JOIN LATERAL jsonb_path_query(m.document, '$.study.dataTypes[*]') AS data_type(value)
-          WHERE m.dataset_id = ANY(CAST(:dataTypeDatasetIds AS int[]))
+          WHERE (m.dataset_id IN (SELECT unnest(CAST(:dataTypeDatasetIds AS int[])))) IS TRUE
             AND jsonb_typeof(data_type.value) = 'string'
           UNION ALL
           SELECT 'dac', m.dataset_id, m.dac_name
           FROM matched m
-          WHERE m.dataset_id = ANY(CAST(:dacDatasetIds AS int[]))
+          WHERE (m.dataset_id IN (SELECT unnest(CAST(:dacDatasetIds AS int[])))) IS TRUE
       ),
       buckets AS (
           SELECT facet_key, value, COUNT(DISTINCT dataset_id) AS count
