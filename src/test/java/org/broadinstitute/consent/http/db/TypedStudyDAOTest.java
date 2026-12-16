@@ -3,7 +3,9 @@ package org.broadinstitute.consent.http.db;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -12,9 +14,12 @@ import org.broadinstitute.consent.http.db.TypedStudyDAO.StudyRow;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
 import org.broadinstitute.consent.http.service.search.DatasetFilters;
 import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
+import org.broadinstitute.consent.http.service.search.StudySortKey;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Synthetic multi-dataset studies for the study rows of docs/plans/typed-search-studies.md. */
 class TypedStudyDAOTest extends DAOTestHelper {
@@ -125,7 +130,7 @@ class TypedStudyDAOTest extends DAOTestHelper {
   }
 
   private List<StudyRow> studyRows(DatasetFilters filters) {
-    return dao.findStudyRows(query(filters), 0, 10_000);
+    return dao.findStudyRows(query(filters), null, false, 0, 10_000);
   }
 
   private static JsonArray array(Object... values) {
@@ -299,10 +304,10 @@ class TypedStudyDAOTest extends DAOTestHelper {
             DatasetFilters.builder().values(DatasetSearchKey.DATA_TYPE, List.of("rna")).build());
 
     for (DatasetFilters request : requests) {
-      List<StudyRow> all = dao.findStudyRows(query(request), 0, 10_000);
+      List<StudyRow> all = dao.findStudyRows(query(request), null, false, 0, 10_000);
       List<StudyRow> paged = new ArrayList<>();
       for (int offset = 0; offset < all.size() + 2; offset += 2) {
-        paged.addAll(dao.findStudyRows(query(request), offset, 2));
+        paged.addAll(dao.findStudyRows(query(request), null, false, offset, 2));
       }
 
       assertEquals(all.size(), dao.countStudies(query(request)));
@@ -314,12 +319,126 @@ class TypedStudyDAOTest extends DAOTestHelper {
   void testAnOffsetPastTheRangeOfAnIntGivesAnEmptyPage() {
     dataset(study(), 1);
 
-    assertEquals(List.of(), dao.findStudyRows(query(DatasetFilters.NONE), Long.MAX_VALUE, 10));
+    assertEquals(
+        List.of(), dao.findStudyRows(query(DatasetFilters.NONE), null, false, Long.MAX_VALUE, 10));
+  }
+
+  private List<Integer> order(StudySortKey key, boolean descending) {
+    List<StudyRow> all = dao.findStudyRows(query(DatasetFilters.NONE), key, descending, 0, 10_000);
+    List<StudyRow> paged = new ArrayList<>();
+    for (int offset = 0; offset < all.size(); offset += 2) {
+      paged.addAll(dao.findStudyRows(query(DatasetFilters.NONE), key, descending, offset, 2));
+    }
+    assertEquals(all, paged, key + (descending ? " desc" : " asc"));
+    return all.stream().map(StudyRow::studyId).toList();
+  }
+
+  private Integer studyWith(String field, JsonElement value) {
+    Integer studyId = study();
+    JsonObject term = term(studyId, null);
+    if (value != null) {
+      term.add(field, value);
+    }
+    new Row(studyId, term).publish();
+    return studyId;
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "STUDY_NAME, studyName",
+    "PHENOTYPE, phenotype",
+    "SPECIES, species",
+    "PI_NAME, piName"
+  })
+  void testATextKeySortsByBytesWithTiesByStudyIdAndNoValueLast(StudySortKey key, String field) {
+    Integer missing = studyWith(field, null);
+    Integer banana = studyWith(field, new JsonPrimitive("banana"));
+    Integer zebra = studyWith(field, new JsonPrimitive("Zebra"));
+    Integer empty = studyWith(field, new JsonPrimitive(""));
+    Integer apple = studyWith(field, new JsonPrimitive("apple"));
+    Integer otherBanana = studyWith(field, new JsonPrimitive("banana"));
+
+    assertEquals(List.of(zebra, apple, banana, otherBanana, missing, empty), order(key, false));
+    assertEquals(List.of(banana, otherBanana, apple, zebra, missing, empty), order(key, true));
+  }
+
+  @Test
+  void testCustodianEmailsSortByTheLowestAscendingAndTheHighestDescending() {
+    String field = "dataCustodianEmail";
+    Integer none = studyWith(field, new JsonArray());
+    Integer bz = studyWith(field, array("b@example.org", "z@example.org"));
+    Integer ay = studyWith(field, array("y@example.org", "a@example.org"));
+    Integer upper = studyWith(field, array("C@example.org"));
+
+    assertEquals(List.of(upper, ay, bz, none), order(StudySortKey.DATA_CUSTODIAN_EMAIL, false));
+    assertEquals(List.of(bz, ay, upper, none), order(StudySortKey.DATA_CUSTODIAN_EMAIL, true));
+  }
+
+  @Test
+  void testMetricKeysSortByTheMatchingDatasetsWithTiesByStudyId() {
+    Integer three = study();
+    dataset(three, 10);
+    dataset(three, 10);
+    dataset(three, 10);
+    Integer hidden = dataset(three, 1_000);
+    rows.remove(hidden);
+    Integer one = study();
+    dataset(one, 100);
+    Integer two = study();
+    dataset(two, 30);
+    dataset(two, null);
+    Integer twoWithoutCounts = study();
+    dataset(twoWithoutCounts, null);
+    dataset(twoWithoutCounts, null);
+
+    assertEquals(
+        List.of(twoWithoutCounts, three, two, one), order(StudySortKey.TOTAL_PARTICIPANTS, false));
+    assertEquals(
+        List.of(one, three, two, twoWithoutCounts), order(StudySortKey.TOTAL_PARTICIPANTS, true));
+    assertEquals(
+        List.of(one, two, twoWithoutCounts, three), order(StudySortKey.DATASET_COUNT, false));
+    assertEquals(
+        List.of(three, two, twoWithoutCounts, one), order(StudySortKey.DATASET_COUNT, true));
+    assertEquals(List.of(three, one, two, twoWithoutCounts), order(null, false));
+  }
+
+  @Test
+  void testAMetricSortCountsOnlyTheDatasetsThatMatchTheFilters() {
+    Integer many = study();
+    for (int i = 0; i < 3; i++) {
+      Row rna = new Row(many, term(many, "many"));
+      rna.dataTypes = List.of("RNA");
+      rna.publish();
+    }
+    Row wgs = new Row(many, term(many, "many"));
+    wgs.dataTypes = List.of("WGS");
+    wgs.publish();
+    Integer few = study();
+    for (int i = 0; i < 2; i++) {
+      Row row = new Row(few, term(few, "few"));
+      row.dataTypes = List.of("WGS");
+      row.publish();
+    }
+    DatasetFilters filters =
+        DatasetFilters.builder().values(DatasetSearchKey.DATA_TYPE, List.of("wgs")).build();
+
+    assertEquals(
+        List.of(few, many),
+        dao.findStudyRows(query(filters), StudySortKey.DATASET_COUNT, true, 0, 10).stream()
+            .map(StudyRow::studyId)
+            .toList());
   }
 
   @Test
   void testPageAndTotalReadTheSameMatchingDatasets() throws NoSuchMethodException {
-    String page = sqlOf("findStudyRows", TypedDatasetFilterQuery.class, long.class, int.class);
+    String page =
+        sqlOf(
+            "findStudyRows",
+            TypedDatasetFilterQuery.class,
+            StudySortKey.class,
+            boolean.class,
+            long.class,
+            int.class);
     String total = sqlOf("countStudies", TypedDatasetFilterQuery.class);
 
     assertEquals(matchingCte(page), matchingCte(total));

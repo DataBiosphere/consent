@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.db;
 
 import java.util.List;
+import org.broadinstitute.consent.http.service.search.StudySortKey;
 import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.customizer.BindMethods;
@@ -45,7 +46,14 @@ public interface TypedStudyDAO {
       int modelCount,
       int workspaceCount) {}
 
-  /** One page of the study rows, in study id order. */
+  /**
+   * One page of the study rows, in the order of the sort key and then by study id. A row without a
+   * value for the key comes last in both orders, and text compares by its bytes.
+   *
+   * @param sortKey The sort key, or null for study id order
+   * @param descending Whether the key sorts in descending order. A list key sorts by its lowest
+   *     value in ascending order and by its highest in descending order.
+   */
   @RegisterConstructorMapper(StudyRow.class)
   @SqlQuery(
       """
@@ -118,10 +126,50 @@ public interface TypedStudyDAO {
           FROM matching m
           GROUP BY m.study_id
       ),
-      page AS (
-          SELECT r.study_id, r.dataset_count, r.total_participants, r.matching_ids, r.first_dataset_id
+      sort_value AS (
+          SELECT r.study_id, r.dataset_count, r.total_participants, r.matching_ids, r.first_dataset_id,
+                 CASE CAST(:sortKey AS text)
+                     WHEN 'STUDY_NAME' THEN
+                         CASE WHEN jsonb_typeof(m.document #> '{study,studyName}') = 'string'
+                              THEN NULLIF(m.document #>> '{study,studyName}', '') END
+                     WHEN 'PHENOTYPE' THEN
+                         CASE WHEN jsonb_typeof(m.document #> '{study,phenotype}') = 'string'
+                              THEN NULLIF(m.document #>> '{study,phenotype}', '') END
+                     WHEN 'SPECIES' THEN
+                         CASE WHEN jsonb_typeof(m.document #> '{study,species}') = 'string'
+                              THEN NULLIF(m.document #>> '{study,species}', '') END
+                     WHEN 'PI_NAME' THEN
+                         CASE WHEN jsonb_typeof(m.document #> '{study,piName}') = 'string'
+                              THEN NULLIF(m.document #>> '{study,piName}', '') END
+                     WHEN 'DATA_CUSTODIAN_EMAIL' THEN (
+                         SELECT CASE WHEN :descending
+                                     THEN max(element.value #>> '{}' COLLATE "C")
+                                     ELSE min(element.value #>> '{}' COLLATE "C") END
+                         FROM jsonb_array_elements(
+                             CASE WHEN jsonb_typeof(m.document #> '{study,dataCustodianEmail}') = 'array'
+                                  THEN m.document #> '{study,dataCustodianEmail}' ELSE '[]'::jsonb END
+                         ) AS element(value)
+                         WHERE jsonb_typeof(element.value) = 'string' AND element.value #>> '{}' <> ''
+                     )
+                 END AS sort_text,
+                 CASE CAST(:sortKey AS text)
+                     WHEN 'TOTAL_PARTICIPANTS' THEN r.total_participants
+                     WHEN 'DATASET_COUNT' THEN r.dataset_count
+                 END AS sort_number
           FROM study_row r
-          ORDER BY r.study_id
+          JOIN dataset_search_document m ON m.dataset_id = r.first_dataset_id
+      ),
+      page AS (
+          SELECT v.study_id, v.dataset_count, v.total_participants, v.matching_ids, v.first_dataset_id,
+                 row_number() OVER (
+                     ORDER BY (CASE WHEN NOT :descending THEN v.sort_text END) COLLATE "C" ASC NULLS LAST,
+                              (CASE WHEN :descending THEN v.sort_text END) COLLATE "C" DESC NULLS LAST,
+                              CASE WHEN NOT :descending THEN v.sort_number END ASC NULLS LAST,
+                              CASE WHEN :descending THEN v.sort_number END DESC NULLS LAST,
+                              v.study_id
+                 ) AS position
+          FROM sort_value v
+          ORDER BY position
           OFFSET :offset
           LIMIT :limit
       )
@@ -218,10 +266,12 @@ public interface TypedStudyDAO {
       JOIN dataset_search_document fd ON fd.dataset_id = p.first_dataset_id
       -- OFFSET 0 keeps each document read once per row, not once per field
       CROSS JOIN LATERAL (SELECT fd.document -> 'study' AS study OFFSET 0) s
-      ORDER BY p.study_id
+      ORDER BY p.position
       """)
   List<StudyRow> findStudyRows(
       @BindMethods TypedDatasetFilterQuery query,
+      @Bind("sortKey") StudySortKey sortKey,
+      @Bind("descending") boolean descending,
       @Bind("offset") long offset,
       @Bind("limit") int limit);
 
