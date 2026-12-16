@@ -5,9 +5,10 @@ import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
 
 /**
- * A typed search request whose targets the caller may search, with the caller. In production code,
- * only {@code TypedSearchAuthorizationService} makes this object, so a reader of a view can rely on
- * the check having run.
+ * A typed search request whose targets the caller may search, with the caller. By convention, only
+ * {@code TypedSearchAuthorizationService} makes this object in production code, so a reader of a
+ * view can rely on the check having run. The public constructor of a record cannot enforce that: do
+ * not call it elsewhere.
  *
  * @param request The request that passed the parser
  * @param caller Who is searching
