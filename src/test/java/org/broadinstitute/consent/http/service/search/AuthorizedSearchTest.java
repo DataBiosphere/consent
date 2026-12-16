@@ -15,6 +15,7 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class AuthorizedSearchTest {
@@ -183,6 +184,47 @@ class AuthorizedSearchTest {
     assertTrue(search.rulesFor(SearchView.DATASETS).approvedRule());
     assertFalse(search.rulesFor(SearchView.STUDIES).approvedRule());
     assertThrows(IllegalArgumentException.class, () -> search.rulesFor(SearchView.COUNTS));
+  }
+
+  /** The parser refuses these requests today; the rules must not widen if it ever accepts one. */
+  @ParameterizedTest
+  @EnumSource(
+      value = SearchView.class,
+      names = {"STUDIES", "ASSETS"})
+  void aStudyOrAssetRowGetsNoSubmittedDarGrant(SearchView rowView) {
+    Set<Integer> ids = Set.of(101);
+    VisibleDatasetRules datasetRules =
+        new VisibleDatasetRules(true, true, false, false, new VisibleDatasetRules.Datasets(ids));
+
+    assertEquals(
+        new VisibleDatasetRules(
+            false, false, false, false, new VisibleDatasetRules.Dacs(Set.of(3))),
+        search(rowView, new SearchScope.Dacs(List.of(3)), DATA_USE, null, Set.of())
+            .rulesFor(rowView));
+    assertEquals(
+        datasetRules,
+        search(rowView, new SearchScope.Datasets(List.of(101)), DATA_USE, null, ids)
+            .rulesFor(rowView));
+    assertEquals(
+        datasetRules,
+        search(
+                rowView,
+                new SearchScope.DatasetIdentifiers(List.of("DUOS-000101")),
+                DATA_USE,
+                null,
+                ids)
+            .rulesFor(rowView));
+  }
+
+  @Test
+  void aCountsRequestForDatasetIdsGetsNoSubmittedDarGrant() {
+    AuthorizedSearch search =
+        search(SearchView.COUNTS, new SearchScope.Datasets(List.of(101)), null, null, Set.of(101));
+
+    assertEquals(
+        new VisibleDatasetRules(
+            true, true, false, false, new VisibleDatasetRules.Datasets(Set.of(101))),
+        search.rulesFor(SearchView.DATASETS));
   }
 
   @Test

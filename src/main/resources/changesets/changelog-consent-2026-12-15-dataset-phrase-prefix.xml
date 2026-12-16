@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+  <changeSet id="changelog-consent-2026-12-15-dataset-phrase-prefix" author="otchet">
+    <!-- Use the same word boundaries for documents and queries, including URLs and identifiers.
+         PostgreSQL's default parser can produce overlapping URL and path lexemes. -->
+    <sql splitStatements="false">
+      CREATE FUNCTION dataset_phrase_search_text(value text) RETURNS text
+      LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+      RETURN regexp_replace(normalize(value, NFC), '[^[:alnum:]]+', ' ', 'g');
+    </sql>
+    <!-- The text of one field value to match: at most the first 16383 words, all in the first 200000
+         characters. A phrase match can use only 16383 positions, and a tsvector of more than 1 MB
+         fails the query. The inner cut comes first, because normalize() fails on a value of many
+         millions of characters. The outer cut is for text that grows when it is normalized.
+         Three PostgreSQL limits remain. It keeps only the first 255 positions of each word. It
+         skips a word of more than 2047 bytes (2046 on 18.6), so the words on each side of it can
+         match as a phrase. It also splits a word such as 1e3cell into 1e3 and cell, so that word matches
+         the two words. Near the end of a very long value, these extra words can pass position 16383.
+         They all get that position, so words that are not together can match as a phrase. -->
+    <sql splitStatements="false">
+      CREATE FUNCTION dataset_phrase_search_vector(value text) RETURNS tsvector
+      LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+      RETURN to_tsvector('pg_catalog.simple', array_to_string((string_to_array(
+        ltrim(left(dataset_phrase_search_text(left(value, 200000)), 200000)), ' '))[1:16383], ' '));
+    </sql>
+    <!-- Only the serialized tsquery built by PostgreSQL receives an operator suffix. PostgreSQL
+         ignores a word that is too long, which can make the word before it the prefix, so the
+         query is null. The longest word is 2046 bytes on 18.6, and 2047 on 16.16 and 18.7. Use the
+         lower limit for all. Lowercase can need more bytes. The CASE is inside phraseto_tsquery(),
+         because the planner can run that function on a constant before it checks an outer CASE. -->
+    <sql splitStatements="false">
+      CREATE FUNCTION dataset_phrase_prefix_query(value text) RETURNS tsquery
+      LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+      RETURN (
+        SELECT CASE WHEN numnode(phrase) &gt; 0 THEN (phrase::text || ':*')::tsquery END
+        FROM (
+          SELECT phraseto_tsquery('pg_catalog.simple', CASE WHEN NOT EXISTS (
+            SELECT 1 FROM unnest(string_to_array(words, ' ')) AS word
+            WHERE greatest(octet_length(word), octet_length(lower(word))) &gt;= 2047
+          ) THEN words END) AS phrase
+          FROM (SELECT dataset_phrase_search_text(value) AS words) normalized
+        ) parsed
+      );
+    </sql>
+    <rollback>
+      <sql>DROP FUNCTION dataset_phrase_prefix_query(text)</sql>
+      <sql>DROP FUNCTION dataset_phrase_search_vector(text)</sql>
+      <sql>DROP FUNCTION dataset_phrase_search_text(text)</sql>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>
