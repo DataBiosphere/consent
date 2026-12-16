@@ -201,8 +201,8 @@ SELECT EXISTS (
 
 **Files:**
 - Create: `service/search/AuthorizedSearch.java`
-- Modify: `service/search/TypedSearchException.java`
-- Test: `service/search/AuthorizedSearchTest.java`
+- Modify: `service/search/TypedSearchException.java`, `service/VisibleDatasetService.java`
+- Test: `service/search/AuthorizedSearchTest.java`, `service/VisibleDatasetServiceTest.java`
 
 **Interfaces:**
 - Consumes: `TypedSearchRequest`, `SearchCaller`, `VisibleDatasetRules`
@@ -210,6 +210,7 @@ SELECT EXISTS (
   - `public record AuthorizedSearch(TypedSearchRequest request, SearchCaller caller, Set<Integer> datasetIds)`. `datasetIds` holds the distinct targets of the two dataset scopes, and is empty for each other scope.
   - `public VisibleDatasetRules rulesFor(SearchView rowView)`. A `counts` reader calls it once with `DATASETS`, once with `STUDIES` and once with `ASSETS`. `COUNTS` throws `IllegalArgumentException`.
   - `TypedSearchException.libraryNotAvailable(String key)`: 501, `Library not available: <key>`
+  - In `VisibleDatasetService`, a new overload: `public List<Integer> findVisibleDatasetIds(AuthorizedSearch search, SearchView rowView)`. It takes the rules from `search.rulesFor(rowView)`. For `DATASETS` it calls the existing `findVisibleDatasetIds(SearchCaller, VisibleDatasetRules)`. For `STUDIES` and `ASSETS` it calls `findDatasetIdsWithVisibleStudy`, because the dataset creator grant shows a dataset, but not its study or the assets of the study.
 
 - [ ] **Step 1: Write the failing tests.** Use one parameterized test, `eachScopeGetsItsRules`, with one case for each row. The columns are the arguments of `new VisibleDatasetRules(...)`.
 
@@ -314,7 +315,7 @@ void aBrandedLibraryWithoutRulesFailsClosed() {
   The first test is the case that the DT-4515 comment asks for. It matches the fixtures `q6-dataset-ids-member.json` and `q6-dataset-ids-other-member.json`.
 
 - [ ] **Step 2: Run the tests.** Run `./mvnw test -Dtest=TypedSearchAuthorizationServiceTest`. Expected: each "Pass" case fails with 404.
-- [ ] **Step 3: Implement the two branches.** Get the distinct ids. An identifier that is absent from the lookup gives 404. Build the `AuthorizedSearch`, then call `findVisibleDatasetIds(caller, search.rulesFor(SearchView.DATASETS))`. If the result does not contain each id, the answer is 404.
+- [ ] **Step 3: Implement the two branches.** Get the distinct ids. Build the `AuthorizedSearch`, then call `findVisibleDatasetIds(search, SearchView.DATASETS)` of Task 2. If the result does not contain each id, the answer is 404. An identifier that is absent from the lookup also gives 404, after the same queries.
 - [ ] **Step 4: Run the tests again.** Expected: PASS.
 - [ ] **Step 5: Commit.** Message: `[DT-4515] Check the dataset targets of a typed search`
 
@@ -369,5 +370,5 @@ void aFailureOfTheTargetCheckIsAServerErrorWithAFixedMessage() {
 ## After the last task
 
 1. Run the full test suite with `./mvnw test`.
-2. Comment on DT-4530, DT-4533, DT-4534 and DT-4539: a reader takes `AuthorizedSearch` and calls `VisibleDatasetService.findVisibleDatasetIds(search, rowView)`.
+2. Comment on DT-4530, DT-4533, DT-4534 and DT-4539: a reader takes `AuthorizedSearch` and calls `VisibleDatasetService.findVisibleDatasetIds(search, rowView)`, the overload that Task 2 adds. A reader does not pass `rulesFor` to `findVisibleDatasetIds(SearchCaller, VisibleDatasetRules)`: for a study or asset row, that would show a private study to a user who created only one of its datasets.
 3. Comment on DT-4729: the Member grant is on, and a dataset that is not published still gives 404 for the whole request.
