@@ -76,7 +76,7 @@ future requirements such as fine-grained access control.
 | Data size | About 6,000 datasets in dev and in production. The team expects more than 10,000 in the next two quarters. The count will only increase. Forecast of 2026-12-16: about 10 times more datasets. The forecast gives no base and no date. This plan uses 10 times the 10,000 expected soon: a design size of 100,000 datasets (section 4.1). |
 | Approval | Product must approve server-owned visibility rules (section 7.4). |
 | Database host | The databases are Cloud SQL instances. Cloud SQL permits only the extensions on its supported list. |
-| Database version | The move from PostgreSQL 16 to 18 is in progress (`postgres-18-upgrade-plan.md`). The tests stay on PostgreSQL 16 until the production upgrade. Thus SQL that needs version 17 or later fails in the tests and cannot go to production before that upgrade. |
+| Database version | Production moved from PostgreSQL 16 to 18.6 on 2026-11-23 (`postgres-18-upgrade-plan.md`). The tests use 18.7. Thus SQL that needs version 17 or later is possible now. The tests cannot find a problem that only 18.6 has. |
 | Connections | The production database has a fixed connection limit. All search load moves to this database. |
 | Two repositories | The browser builds the ES queries. Thus most options change duos-ui too. |
 | Existing contract | `es-access-contract.md` is neutral between the two ES mechanisms, Epic D and Epic E. It does not name PostgreSQL. Its dimension matrix and its field classification do not depend on ES, so this plan applies them to a PostgreSQL search too. |
@@ -351,6 +351,14 @@ measure for 100,000 rows.
   12 and 13) can also grow. Measure them for the largest DAC of production, and for a generated DAC
   of 20,000 datasets. That size is an assumption: the largest DAC has 20% of the datasets in the
   large presets of the test data (`SearchCorpusBulk`).
+  - Row 12, the conversion to external, took about 12 seconds for 2,000 published datasets in a
+    local test. If the time grows in proportion, 20,000 datasets take about 2 minutes. This is one
+    transaction, and it locks each of those datasets.
+  - Row 13, the rule toggle, took 0.1 to 0.7 seconds for 2,000 datasets in a local test. In
+    proportion, 20,000 datasets take about 1 to 7 seconds.
+  - **Proposed limit: 30 seconds** for each of the two writes, with 20,000 datasets. The team must
+    agree on it. Row 12 probably does not meet it without a change. One option is to convert in
+    batches, but then a failure can leave a DAC with only some of its datasets converted.
 - **The storage decision stays.** The larger size does not change the choice of storage B. Storage A
   has no stored search text to index. The writes of storage B also grow, so measure them (above).
   With 100,000 rows, the joins of storage C1 and a full refresh of storage C2 can be slow. Measure
@@ -652,6 +660,8 @@ Notes for the map:
 - **Row 12** builds each document that it converts: about 12 seconds for 2000 published datasets
   in a local test with small documents. A measurement for the largest DAC of production is
   still necessary.
+- **Row 15, as built:** `POST /api/dataset/index/search-rows` builds the PostgreSQL rows, page by
+  page. `POST /api/dataset/index` sends documents to Elasticsearch and builds no PostgreSQL row.
 - **Row 15** publishes nothing. It builds a row only for a dataset with `indexed_date`. The first
   fill and a change to the document shape use this operation (sections 4.1 and 4.1a). A failure
   for one dataset rolls back only that dataset. The operation reports the failure and continues.
@@ -1346,8 +1356,8 @@ date.
 | --- | --- | --- |
 | Agreement on the request, and product approval of the visibility rules | Phases 3 to 5 need them | Not known. The plan asks for both in the sprint that ends 9 December. |
 | Phase 3, then phase 4 | Phase 4 extends the service of phase 3 | About 2 to 3 weeks with two people |
-| Phase 6 | The replay needs the complete service of phases 3 and 4. The generated data and the list of query pairs do not, so that part can start earlier. | About 1 to 2 weeks after phase 4 |
-| The stored search text and its index ([DT-4731](https://broadworkbench.atlassian.net/browse/DT-4731)) | Step 4 of the switch needs it (section 4.1). The work itself can run in parallel with phases 3 to 5. | Not known. The ticket is size M, and it is not started (2026-12-16). |
+| Text search, in this sequence: the stored search text and its index ([DT-4731](https://broadworkbench.atlassian.net/browse/DT-4731)), its use in the views ([DT-4732](https://broadworkbench.atlassian.net/browse/DT-4732)), and the load test ([DT-4541](https://broadworkbench.atlassian.net/browse/DT-4541)) | Each one needs the one before it. DT-4732 and the load test also need the views of phases 3 and 4. Only step 4 of the switch and the steps after it must wait for this work. | About 5 to 7 days: 2 to 3 days, 2 to 3 days, and about 1 day (sizes M, M, and S in section 6) |
+| Phase 6 | The replay starts at step 4 of the switch, so it needs phases 3 and 4 and the text search work. The generated data and the list of query pairs do not, so that part can start earlier. | About 1 to 2 weeks. The replay part comes after the text search work. |
 | Step 6 of the switch: observe one release | A fixed wait | One release cycle. The team must give its length. |
 | Step 8 of the switch: measure zero ES traffic | A fixed wait | The agreed period. The team must give its length. |
 | The callers that are not duos-ui: the TDR UI, two Python sources, and one external script | The date of each change is not in the control of the team | Not known (section 9.5) |
@@ -1364,9 +1374,9 @@ A sequence that puts no completion in the holiday sprint, if each item starts on
 | Sprint end | Work that must be complete |
 | --- | --- |
 | 9 December | Request agreed. Product approval. Phases 1 and 2. Steps 1 to 3 of the switch, which need only phase 1. Phase 3 started. |
-| 23 December | Phases 3 and 4. Phase 5 in progress. Generated data and the list of query pairs of phase 6. |
+| 23 December | Phases 3 and 4. The stored search text and its index (DT-4731). Phase 5 in progress. Generated data and the list of query pairs of phase 6. |
 | 6 January | Nothing. The work days that remain are spare time for phase 5 and for late items. |
-| 20 January | Phase 5. The stored search text and its index (DT-4731), before step 4. Phase 6, with the replay. Steps 4 and 5 of the switch. |
+| 20 January | Phase 5. Before step 4: text search in the views (DT-4732), then the load test with generated data (DT-4541). Phase 6, with the replay. Steps 4 and 5 of the switch, with the load test of the environment between them. |
 | 3 February | Step 6 (observe one release), step 7, and step 8 (zero traffic). |
 
 Conclusions:
@@ -1376,8 +1386,11 @@ Conclusions:
   renewal date that this plan uses.
 - The last sprint must hold two waits: one release cycle and the zero-traffic period. If the sum
   of the two is more than two weeks, the milestone moves again.
-- The stored search text and its index (DT-4731) must be ready before step 4. If they are late,
-  step 4 and each later step move too.
+- **The date of 3 February is at risk.** The sprint that ends 20 January must hold DT-4732, the load
+  test with generated data, step 4, the replay, the load test of the environment, and step 5. It
+  must also hold the end of phase 5. If DT-4731 or
+  the views of phases 3 and 4 are late, or if the load test finds a problem, step 4 and each later
+  step move.
 - The holiday sprint is the only spare time. A late approval, or transaction work in phase 1 that
   is larger than its size (section 9.1), uses it.
 - The exact renewal date is now important (question 1 in section 11). If the renewal is late in
@@ -1405,10 +1418,21 @@ These numbers are estimates. The team has not checked the sizes or the two waits
    dataset, with the lock of a live write, so it cannot undo a removal that occurs during the fill
    (section 4.1). Then compare the table with the published set (second gate in section 9.4). Do
    not continue with a difference.
-4. Release the new endpoint. The stored search text and its index (DT-4731) must be in place before
-   this step. The old endpoints stay. Set the dashboard switch to PostgreSQL in
-   this step, one environment at a time. Start the replay of the query pairs (section 9.4).
-5. Change duos-ui to the new endpoint behind a feature flag.
+4. Release the new endpoint. The old endpoints stay. Set the dashboard switch to PostgreSQL in
+   this step, one environment at a time. Start the replay of the query pairs (section 9.4). These
+   conditions must be true before this step:
+   - The table has the stored search text and its index (DT-4731), and the views use them (DT-4732).
+   - The rows from before DT-4731 have their search text. Step 3 filled those rows before the column
+     existed. If PostgreSQL generates the column, the migration fills it. If the write path sets the
+     column, first wait until each instance runs the code that writes it. Then build the rows again
+     with `POST /api/dataset/index/search-rows`, page by page, and correct each row in `failed`. If
+     you build the rows earlier, an old instance can change a document and leave its old search text.
+   - The check of the search text finds no row without it (second gate in section 9.4).
+   - The load test with generated data meets its limits (DT-4541). The part of that test that
+     measures an environment needs the new endpoint, so it comes before step 5.
+5. Change duos-ui to the new endpoint behind a feature flag. Before you set the flag on in an
+   environment, do the part of the load test that measures that environment, and correct each
+   problem (DT-4541).
 6. Observe one release. Compare results and database load. In this period:
    - Change `AssetLookupDAO` to the PostgreSQL publication state. Test a publication and a removal.
    - Measure the HTTP traffic on the two old search endpoints, by caller. ES traffic is not a
@@ -1509,7 +1533,7 @@ have that column set. The comparison shows this.
 The fill uses the agreed set only after the three sets agree, or after each difference has a
 decision.
 
-**Search table check (second gate, for steps 3 and 6 of the switch)**
+**Search table check (second gate, for steps 3, 4, and 6 of the switch)**
 
 The first gate compares three sets that exist before the fill. It cannot find a row that the fill
 or a live write omitted or added. Thus a second comparison is necessary:
@@ -1518,6 +1542,10 @@ or a live write omitted or added. Thus a second comparison is necessary:
   (`indexed_date`, after the first gate corrected it).
 - A missing row and an extra row are each a defect. Correct the cause, not only the row.
 - Do the comparison after the fill, and again before PostgreSQL reads start for users.
+- Before step 4, also check that each row has its search text. The comparison of ids cannot find a
+  row without it, and a text search does not find that dataset. Do this check after the build
+  that step 4 requires. It finds search text that is absent, not search text that is old. An empty search text is
+  correct only for a document with no words to search.
 - Keep the comparison as an admin check that can run at any time after the switch.
 - The comparison of ids cannot find a row that exists but has old content. An example is a row
   with a wrong `soApprovalModel` after a failed write for a DAC rule toggle, because that field
@@ -1633,9 +1661,9 @@ A caller that is not duos-ui gets the server-owned visibility rules too, and its
 
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
-| The date | A late finish causes a renewal for one more year. The sequence in section 9.1a ends about 3 February, after the target. | Start phases 1 and 2 now. Get the exact renewal date. Ask if a short renewal is possible. |
+| The date | A late finish causes a renewal for one more year. The sequence in section 9.1a ends about 3 February, after the target, and the text search work puts that date at risk. | Start phases 1 and 2 now. Get the exact renewal date. Ask if a short renewal is possible. |
 | Search box parity | Users find different results | The team accepts small differences that are documented. The parity test finds them. `pg_trgm` for identifiers. |
-| Database load | Tab counts run on each filter change. The database connection limit is fixed. | The forecast is about 10 times more datasets (section 4.1), so queries that scan the table will take longer. Measure in the deployed environment, and with generated data of 100,000 datasets (DT-4541). Add the stored search text and its index before step 4 of the switch (section 9.2, DT-4731). Get all the tab counts in one `counts` request. |
+| Database load | Tab counts run on each filter change. The database connection limit is fixed. | The forecast is about 10 times more datasets (section 4.1), so queries that scan the table will take longer. Measure in the deployed environment, and with generated data of 100,000 datasets (DT-4541). Before step 4 of the switch, add the stored search text and its index (DT-4731), and do the load test with generated data (section 9.2). Get all the tab counts in one `counts` request. |
 | Stale documents | Same as today under storage B | Accept for now. Move fields to live joins or to a standard view later (section 4.1). |
 | Result order | Order without a sort changes | Define a default sort. |
 | A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | **Accepted (DT-4504): the change fails** (section 4.1b). The builder reads only the database and makes no remote call, so the causes are a database error or a defect in the builder. The team must monitor these errors after the writes start in step 2 of the switch. The other behavior, a log entry and a repair later, was not selected: it needs a savepoint around the row write or a row write after the commit, it brings back a stale row, and it needs a content check. |
