@@ -1,10 +1,16 @@
 package org.broadinstitute.consent.http.service;
 
 import com.google.inject.Inject;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import org.broadinstitute.consent.http.db.VisibleDatasetDAO;
 import org.broadinstitute.consent.http.db.VisibleDatasetQuery;
+import org.broadinstitute.consent.http.enumeration.AssetType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.AssetIdentifier;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.DacLibrary;
@@ -38,12 +44,61 @@ public class VisibleDatasetService {
     return find(caller, rules, false);
   }
 
+  /**
+   * Whether the caller may see a study, by the study alone. A study without datasets can be
+   * visible, and a missing study never is.
+   */
+  public boolean isStudyVisible(SearchCaller caller, int studyId, boolean datasetCreatorGrant) {
+    boolean privileged = hasUnrestrictedVisibility(caller);
+    return visibleDatasetDAO.isStudyVisible(
+        studyId,
+        caller.userId(),
+        caller.email(),
+        privileged,
+        List.copyOf(caller.dacIds()),
+        datasetCreatorGrant);
+  }
+
+  /**
+   * The dataset ids of the identifiers, keyed as sent. An identifier that is not a canonical
+   * dataset identifier, in any case, or that has no dataset is absent.
+   */
+  public Map<String, Integer> findDatasetIdsByIdentifier(Collection<String> identifiers) {
+    Map<String, Integer> aliasByIdentifier = new HashMap<>();
+    for (String identifier : identifiers) {
+      try {
+        AssetIdentifier parsed = AssetIdentifier.parse(identifier.toUpperCase(Locale.ROOT));
+        if (parsed.type() == AssetType.DATASET) {
+          aliasByIdentifier.put(identifier, parsed.number());
+        }
+      } catch (IllegalArgumentException e) {
+        // Not an identifier, so there is no dataset for it.
+      }
+    }
+    if (aliasByIdentifier.isEmpty()) {
+      return Map.of();
+    }
+    Map<Integer, Integer> datasetIdByAlias =
+        visibleDatasetDAO.findDatasetIdsByAlias(List.copyOf(aliasByIdentifier.values()));
+    Map<String, Integer> result = new HashMap<>();
+    aliasByIdentifier.forEach(
+        (identifier, alias) -> {
+          Integer datasetId = datasetIdByAlias.get(alias);
+          if (datasetId != null) {
+            result.put(identifier, datasetId);
+          }
+        });
+    return result;
+  }
+
+  private static boolean hasUnrestrictedVisibility(SearchCaller caller) {
+    return UserRoles.UNRESTRICTED_VISIBILITY_ROLES.stream().anyMatch(caller.roles()::contains);
+  }
+
   private List<Integer> find(
       SearchCaller caller, VisibleDatasetRules rules, boolean datasetCreatorGrant) {
     DacLibrary dacLibrary = rules.scope() instanceof DacLibrary d ? d : null;
-    boolean privileged =
-        dacLibrary == null
-            && UserRoles.UNRESTRICTED_VISIBILITY_ROLES.stream().anyMatch(caller.roles()::contains);
+    boolean privileged = dacLibrary == null && hasUnrestrictedVisibility(caller);
     Library library = rules.scope() instanceof Library l ? l : null;
     return visibleDatasetDAO.findVisibleDatasetIds(
         new VisibleDatasetQuery(
