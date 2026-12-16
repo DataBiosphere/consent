@@ -5,7 +5,8 @@ import java.util.Locale;
 
 /**
  * A typed search request that passed every check that needs no data (typed search contract,
- * sections 2 to 6). The target ids of the scope are not checked yet.
+ * sections 2 to 6). The target ids of the scope are not checked here; {@code
+ * TypedSearchAuthorizationService} checks them.
  *
  * @param assetType The asset type of an {@code assets} request, null for each other view
  * @param search The search text, or null for no text match

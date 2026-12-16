@@ -20,7 +20,8 @@ import org.broadinstitute.consent.http.models.SearchCaller;
 /**
  * Reads a typed search body and checks it before any data access, in the order of the typed search
  * contract, section 9: the view and the scope (400), the roles that can use the scope (403), then
- * the rest of the request (400). The target ids of the scope are not checked here.
+ * the rest of the request (400). {@code TypedSearchAuthorizationService} checks the target ids of
+ * the scope.
  */
 public final class TypedSearchRequestParser {
 

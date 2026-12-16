@@ -35,7 +35,7 @@ to a user who:
 | Is a Member of the DAC of a dataset of the study, for the datasets of that DAC | The study scope and the two dataset scopes (the study page, DAR review); not the library |
 | Created the study, or is one of its data custodians (the email equals a custodian email after trimming, with regard to case) | Each scope |
 | Created the dataset | Each scope, for that dataset only; the study row, the study page header, and the asset rows stay hidden |
-| Is the researcher of a submitted DAR that has the dataset (not a draft or a canceled DAR: the draft endpoint accepts any dataset id) | The two dataset scopes with the `dataUse` projection only (the DAR pages, the DUC addendum of a submitted DAR); `detail` gets 404, and `search` matches only the `dataUse` fields of such a row |
+| Is the researcher of a submitted DAR that has the dataset (not a draft or a canceled DAR) | The two dataset scopes with the `dataUse` projection only (the DAR pages, the DUC addendum of a submitted DAR); `detail` gets 404, and `search` matches only the `dataUse` fields of such a row |
 
 The submitted-DAR grant cannot be self-issued. A DAR can name only datasets that its researcher can
 see in the Data Library when it is submitted: `DataAccessRequestService.validateDar` answers 404,
@@ -47,8 +47,9 @@ check of their own.
 The rule applies to the library, the study scope, the two dataset scopes, the `assets` view, and
 the `counts` view. The DAC scope keeps its own rule (the DACs of the user), and the owned-by-the-user
 scope is exempt, as today. The dashboards keep their own endpoints and rules (contract section 3).
-An Admin sees everything. A dataset without a study stays visible to each user. For any other user,
-a target that the user cannot see gets 404 (section 3 of this document).
+An Admin sees everything, except that a dataset that is not published gives 404 in the two
+dataset scopes, for an Admin also. A dataset without a study stays visible to each user. For any
+other user, a target that the user cannot see gets 404 (section 3 of this document).
 
 **What changes from today.**
 
@@ -178,7 +179,8 @@ the same status and the same body, so a caller cannot learn which ids exist.
 | Rana sends `"studyId": 42` (section 1.2) | 404, `Not found: studyId` |
 | Rana sends `"studyId": 999`, which does not exist | The same 404 and body |
 
-An Admin sees each target: for an Admin, a DAC id that does not exist adds no rows. The message
+An Admin sees each target: for an Admin, a DAC id that does not exist adds no rows. A dataset that
+is not published gives 404 in the two dataset scopes, for an Admin also. The message
 names the scope field, not the id. A user who cannot use a scope at all still gets 403
 (contract section 9): a Researcher who sends `{ "ownedByMe": true }`, or a user with no DAC role
 who sends `dacIds`.

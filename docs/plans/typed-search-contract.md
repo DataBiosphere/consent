@@ -127,21 +127,30 @@ datasets, and its assets are visible to a user who:
 - in the two dataset scopes with the `dataUse` projection only, is the researcher of a submitted
   DAR that has the dataset (the DAR pages and the DUC addendum of a submitted DAR, which read
   `dataUse`). A user whose only grant is a submitted DAR gets 404 for `detail`. A draft or a
-  canceled DAR gives no grant: the draft endpoint accepts any dataset id. A researcher cannot give
-  themselves this grant: a DAR can name only datasets that the researcher can see in the Data
-  Library when it is submitted, and `DataAccessRequestService.validateDar` answers 404 for any
-  other dataset, as for one that does not exist (#3362, which must merge before the endpoint
-  ships). The grant keeps the DAR pages working when a dataset is hidden after the DAR was
-  submitted.
+  canceled DAR gives no grant. A researcher cannot give themselves this grant: a DAR can name only
+  datasets that the researcher can see in the Data Library when it is submitted, and
+  `DataAccessRequestService.validateDar` answers 404 for any other dataset, as for one that does not
+  exist (#3362, which must merge before the endpoint ships). The grant keeps the DAR pages working
+  when a dataset is hidden after the DAR was submitted.
+
+The server decides the grants of the study scope from the live datasets of the study, published or
+not. A Member whose DAC has only an unpublished dataset in a study that is not public gets 200 with
+no rows, not 404. The same holds in the `datasets` view for a user who created only an unpublished
+dataset. No request returns an unpublished dataset.
+
+In the two dataset scopes, only a published dataset is visible: one with a row in
+`dataset_search_document`. A dataset that is not published gives 404, for an Admin also. DT-4729
+tracks the effect on DAR review (https://broadworkbench.atlassian.net/browse/DT-4729).
 
 A dataset without a study stays visible to each user, as `DatasetService.readBasis` has it today.
 The rule applies to the library, the study scope, the two dataset scopes, the `assets` view, and
 the `counts` view. The DAC scope keeps its own rule, and the owned-by-the-user scope is exempt, as
-today. An Admin sees everything: a DAC id that does not exist adds no rows for an Admin, and a
-study or dataset id that does not exist still gets 404. For any other user, a target that the user
-cannot see gets 404, the same status and body as a target that does not exist (Q13), so a hidden
-study cannot be told from a missing one. duos-ui shows a 404 on the dataset page as an error today; DT-4512 maps it to
-"not found". The decisions are in DT-3848 (comment of 2026-11-25) and
+today. An Admin sees every study and every published dataset: a DAC id that does not exist adds no
+rows for an Admin, and a study id or dataset id that does not exist still gets 404. For any other
+user, a target that the user cannot see gets 404, the same status and body as a target that does
+not exist (Q13), so a hidden study cannot be told from a missing one. duos-ui shows a 404 on the
+dataset page as an error today; DT-4512 maps it to "not found". The decisions are in DT-3848
+(comment of 2026-11-25) and
 [`typed-search-examples-open-questions.md`](typed-search-examples-open-questions.md).
 
 The `assets` view accepts the library scope and the owned-by-the-user scope. Another scope with
@@ -338,9 +347,9 @@ The errors that the endpoint returns use the existing consent error body:
 | 401 | The caller is not signed in. The consent authentication filter answers before the endpoint, with a plain text body, not the JSON body. |
 | 403 | The user cannot use the requested scope (design section 7.4a). The server returns 403, not an empty result. |
 | 429 | The consent rate limit for `/api/` (`RateLimitFilter`). The response has a `Retry-After` header and no body. |
-| 404 | A target id of the scope (a DAC, a study, a dataset) that the user cannot read or that does not exist, with the same body for both (Q13). An Admin can read each target, so an Admin gets 404 only for a study or dataset that does not exist; a DAC id that does not exist adds no rows for an Admin. |
+| 404 | A target id of the scope (a DAC, a study, a dataset) that the user cannot read or that does not exist, with the same body for both (Q13). An Admin can read each study, so an Admin gets 404 for a study that does not exist, and for a dataset that does not exist or is not published (section 3). A DAC id that does not exist adds no rows for an Admin. |
 | 413 | The body is larger than 1,048,576 bytes. |
-| 501 | The view has no reader yet. Temporary: each view answers 501 until its reader is built, and the message names the view (`View not available: datasets`). |
+| 501 | The view has no reader yet. Temporary: each view answers 501 until its reader is built, and the message names the view (`View not available: datasets`). A branded library other than `myinstitution` also gives 501, with the message `Library not available: <key>`, when a reader asks for its rules, until DT-4530 adds them. |
 | 504 | The queries of the request took more than 30 seconds. |
 | 500 | Any other server failure. The body has a fixed message, `Search failed`. |
 
