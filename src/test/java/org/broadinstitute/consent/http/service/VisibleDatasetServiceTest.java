@@ -1,14 +1,19 @@
 package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.DataAccessRequestData;
+import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules;
@@ -509,5 +514,84 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
 
     assertEquals(List.of(privateInDacA), visible(createUser(), in(new Dacs(Set.of(dacA)))));
     assertEquals(List.of(), visible(createUser(), in(new Dacs(Set.of()))));
+  }
+
+  private boolean studyVisible(User user, Integer studyId, boolean datasetCreatorGrant) {
+    return service.isStudyVisible(
+        SearchCaller.of(userDAO.findUserById(user.getUserId())), studyId, datasetCreatorGrant);
+  }
+
+  @Test
+  void testAPublicStudyWithoutDatasetsIsVisibleAndAMissingStudyIsNot() {
+    User admin = createUserWithRole(UserRoles.ADMIN.getRoleId());
+    assertTrue(studyVisible(createUser(), study(true), false));
+    assertFalse(studyVisible(admin, Integer.MAX_VALUE, true));
+  }
+
+  @Test
+  void testAPrivateStudyIsVisibleToItsOwnerAndCustodianOnly() {
+    User custodian = createUser();
+    Integer studyId = study(false);
+    studyProperty(studyId, "dataCustodianEmail", "[\" %s \"]".formatted(custodian.getEmail()));
+    assertTrue(studyVisible(owner, studyId, false));
+    assertTrue(studyVisible(custodian, studyId, false));
+    assertFalse(studyVisible(createUser(), studyId, true));
+  }
+
+  @Test
+  void testTheDatasetCreatorGrantShowsAStudyOnlyWhenItIsOn() {
+    User creator = createUser();
+    Integer studyId = study(false);
+    dataset(studyId, creator);
+    assertTrue(studyVisible(creator, studyId, true));
+    assertFalse(studyVisible(creator, studyId, false));
+  }
+
+  @Test
+  void testAMemberSeesAPrivateStudyOnlyThroughADatasetOfTheirDac() {
+    Integer dacId = dac();
+    User member = createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dacId);
+    User otherMember = createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dac());
+    Integer studyId = study(false);
+    Integer datasetId = dataset(studyId, owner); // not published, and no DAC yet
+    assertFalse(studyVisible(member, studyId, false));
+    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dacId, datasetId));
+    assertTrue(studyVisible(member, studyId, false));
+    assertFalse(studyVisible(otherMember, studyId, false));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = UserRoles.class,
+      names = {"CHAIRPERSON", "DATASUBMITTER", "ADMIN", "SIGNINGOFFICIAL"})
+  void testAPrivilegedRoleSeesAPrivateStudyById(UserRoles role) {
+    assertTrue(studyVisible(createUserWithRole(role.getRoleId()), study(false), false));
+  }
+
+  @Test
+  void testIdentifiersMatchTheCanonicalFormWithoutRegardToCase() {
+    Integer datasetId = dataset(null, owner);
+    Dataset dataset = datasetDAO.findDatasetById(datasetId);
+    String identifier = dataset.getDatasetIdentifier();
+    String lowerCase = identifier.toLowerCase(Locale.ROOT);
+
+    assertEquals(
+        Map.of(identifier, datasetId, lowerCase, datasetId),
+        service.findDatasetIdsByIdentifier(
+            List.of(
+                identifier,
+                lowerCase,
+                "DUOS-" + dataset.getAlias(),
+                " " + identifier,
+                identifier.replace("DUOS-", "DUOS-M-"),
+                "DUOS-9999999999",
+                "DUOS-2147483647",
+                "DUOS-2147483648",
+                "DUOS-999999",
+                "DUOS-000000",
+                "DUOS--00001",
+                identifier.replace("DUOS-", "DUOS-0"),
+                "x")));
+    assertEquals(Map.of(), service.findDatasetIdsByIdentifier(List.of("x")));
   }
 }
