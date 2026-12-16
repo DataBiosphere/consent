@@ -33,6 +33,11 @@ public class TypedSearchException extends RuntimeException {
     return new TypedSearchException(501, "View not available: " + view);
   }
 
+  /** A branded library whose visibility rules are not built yet: the request gets no rows. */
+  static TypedSearchException libraryNotAvailable(String key) {
+    return new TypedSearchException(501, "Library not available: " + key);
+  }
+
   /** A failure of the server. The message is fixed, so no exception text reaches the caller. */
   public static TypedSearchException failed() {
     return new TypedSearchException(500, "Search failed");

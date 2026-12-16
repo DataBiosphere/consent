@@ -25,6 +25,10 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Scope;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
+import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
+import org.broadinstitute.consent.http.service.search.SearchScope;
+import org.broadinstitute.consent.http.service.search.SearchView;
+import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -99,6 +103,36 @@ class VisibleDatasetServiceTest extends DAOTestHelper {
 
   private void studyProperty(Integer studyId, String key, String json) {
     studyDAO.insertStudyProperty(studyId, key, "Json", json);
+  }
+
+  private List<Integer> forRowView(User user, SearchView rowView) {
+    SearchCaller caller = SearchCaller.of(userDAO.findUserById(user.getUserId()));
+    TypedSearchRequest request =
+        new TypedSearchRequest(
+            rowView,
+            null,
+            new SearchScope.Library(null),
+            null,
+            List.of(),
+            List.of(),
+            null,
+            null,
+            null);
+    return service.findVisibleDatasetIds(new AuthorizedSearch(request, caller, Set.of()), rowView);
+  }
+
+  @Test
+  void testTheRowViewPicksTheFinderThatMatchesWhatTheViewShows() {
+    User creator = createUser();
+    Integer theirs = dataset(study(false), creator);
+    publish(theirs);
+
+    assertEquals(List.of(theirs), forRowView(creator, SearchView.DATASETS));
+    assertEquals(List.of(), forRowView(creator, SearchView.STUDIES));
+    assertEquals(List.of(), forRowView(creator, SearchView.ASSETS));
+    assertEquals(List.of(theirs), forRowView(owner, SearchView.DATASETS));
+    assertEquals(List.of(theirs), forRowView(owner, SearchView.STUDIES));
+    assertEquals(List.of(theirs), forRowView(owner, SearchView.ASSETS));
   }
 
   private void datasetProperty(Integer datasetId, String schemaProperty, String value) {
