@@ -31,16 +31,22 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
 
   private TypedDatasetFilterService service;
   private String dacName;
+  private Integer userId;
+  private Integer dacId;
   private Integer datasetId;
 
   @BeforeEach
   void setUp() {
     service = new TypedDatasetFilterService(jdbi);
-    Integer userId = createUser().getUserId();
+    userId = createUser().getUserId();
     dacName = "DAC " + UUID.randomUUID();
-    Integer dacId = dacDAO.createDac(dacName, "description", userId);
-    datasetId = datasetDAO.insertDataset("dataset " + UUID.randomUUID(), userId, null, null, null);
-    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dacId, datasetId));
+    dacId = dacDAO.createDac(dacName, "description", userId);
+    datasetId = publish();
+  }
+
+  private Integer publish() {
+    Integer id = datasetDAO.insertDataset("dataset " + UUID.randomUUID(), userId, null, null, null);
+    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dacId, id));
     jdbi.useHandle(
         handle ->
             handle
@@ -48,7 +54,7 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
                 .writeRows(
                     List.of(
                         new SearchRow(
-                            datasetId,
+                            id,
                             """
                             {"dataUse": {"primary": [{"code": "GRU"}], "secondary": [{"code": "NPU"}]},
                              "study": {"dataTypes": ["WGS"]}}
@@ -61,6 +67,7 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
                             100,
                             "PER_REQUEST",
                             true))));
+    return id;
   }
 
   private List<DatasetFilters> filterOnEachKey() {
@@ -176,11 +183,11 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
 
   private static final List<TypedSearchRequest.Facet> EACH_FACET =
       Stream.of(
-              DatasetSearchKey.ACCESS_MANAGEMENT,
-              DatasetSearchKey.DATA_USE,
-              DatasetSearchKey.DATA_USE_MODIFIERS,
+              DatasetSearchKey.DAC,
               DatasetSearchKey.DATA_TYPE,
-              DatasetSearchKey.DAC)
+              DatasetSearchKey.ACCESS_MANAGEMENT,
+              DatasetSearchKey.DATA_USE_MODIFIERS,
+              DatasetSearchKey.DATA_USE)
           .map(key -> new TypedSearchRequest.Facet(key, 10))
           .toList();
 
@@ -212,7 +219,7 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
         facets(rowClass, DatasetProjection.LIBRARY, DatasetFilters.NONE);
 
     assertEquals(
-        List.of("accessManagement", "dataUse", "dataUseModifiers", "dataType", "dac"),
+        List.of("dac", "dataType", "accessManagement", "dataUseModifiers", "dataUse"),
         List.copyOf(facets.keySet()));
     assertEquals(
         Map.of(
@@ -237,6 +244,25 @@ class TypedDatasetFilterServiceTest extends DAOTestHelper {
             DatasetRowClass.SUBMITTED_DAR_ONLY, DatasetProjection.DATA_USE, DatasetFilters.NONE));
     assertEquals(
         List.of(datasetId), matching(DatasetRowClass.SUBMITTED_DAR_ONLY, DatasetFilters.NONE));
+  }
+
+  @Test
+  void testEachRowCountsOnlyInTheFacetsThatItsClassReads() {
+    Integer limited = publish();
+
+    assertEquals(
+        Map.of(
+            "accessManagement", one("open"),
+            "dataUse", List.of(new FacetBucket("GRU", 2)),
+            "dataUseModifiers", List.of(new FacetBucket("NPU", 2)),
+            "dataType", one("WGS"),
+            "dac", List.of(new FacetBucket(dacName, 2))),
+        service.countFacets(
+            List.of(datasetId, limited),
+            Map.of(datasetId, DatasetRowClass.FULL, limited, DatasetRowClass.SUBMITTED_DAR_ONLY),
+            DatasetProjection.DATA_USE,
+            DatasetFilters.NONE,
+            EACH_FACET));
   }
 
   @Test
