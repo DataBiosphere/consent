@@ -2,13 +2,22 @@ package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
+import org.broadinstitute.consent.http.service.search.SearchView;
 import org.broadinstitute.consent.http.service.search.TypedSearchException;
 import org.broadinstitute.consent.http.service.search.TypedSearchLimits;
 import org.broadinstitute.consent.http.service.search.TypedSearchRequestParser;
@@ -45,6 +54,21 @@ class TypedSearchAuthorizationServiceTest extends VisibleDatasetTestHelper {
 
   private static String studyBody(String view, Integer studyId) {
     return "{\"view\":\"%s\",\"scope\":{\"studyId\":%d}}".formatted(view, studyId);
+  }
+
+  private static String datasetIdsBody(String view, String extra, Integer... datasetIds) {
+    return "{\"view\":\"%s\",\"scope\":{\"datasetIds\":%s}%s}"
+        .formatted(view, Arrays.toString(datasetIds), extra);
+  }
+
+  private static String identifiersBody(String... identifiers) {
+    String list =
+        Arrays.stream(identifiers).map("\"%s\""::formatted).collect(Collectors.joining(","));
+    return "{\"view\":\"datasets\",\"scope\":{\"datasetIdentifiers\":[%s]}}".formatted(list);
+  }
+
+  private String identifierOf(Integer datasetId) {
+    return datasetDAO.findDatasetById(datasetId).getDatasetIdentifier();
   }
 
   @Test
@@ -95,5 +119,111 @@ class TypedSearchAuthorizationServiceTest extends VisibleDatasetTestHelper {
 
     authorize(studyBody("datasets", studyId), creator);
     assertNotFound("studyId", studyBody("studies", studyId), creator);
+  }
+
+  @Test
+  void aDatasetCreatorSearchesTheirPublishedDatasetOfAPrivateStudyWithAPublicOne() {
+    User creator = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
+    Integer theirs = dataset(study(false), creator);
+    publish(theirs);
+    Integer publicDataset = published(study(true));
+
+    assertEquals(
+        Set.of(theirs, publicDataset),
+        authorize(datasetIdsBody("datasets", "", theirs, publicDataset), creator).datasetIds());
+  }
+
+  @Test
+  void aMemberLooksUpTheDatasetsOfTheirDacInAPrivateStudy() {
+    Integer dacId = dac();
+    Integer publicDataset = publishedInDac(study(true), dacId);
+    Integer privateDataset = publishedInDac(study(false), dacId);
+    User member = createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dacId);
+    User otherMember = createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dac());
+    String body = datasetIdsBody("datasets", "", publicDataset, privateDataset);
+
+    assertEquals(Set.of(publicDataset, privateDataset), authorize(body, member).datasetIds());
+    assertNotFound("datasetIds", body, otherMember);
+  }
+
+  @Test
+  void aDatasetWithoutADacGivesNoMemberGrant() {
+    User member = createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dac());
+    Integer publicDataset = published(study(true));
+    Integer privateDataset = published(study(false));
+
+    assertEquals(
+        Set.of(publicDataset),
+        authorize(datasetIdsBody("datasets", "", publicDataset), member).datasetIds());
+    assertNotFound("datasetIds", datasetIdsBody("datasets", "", privateDataset), member);
+    assertNotFound(
+        "datasetIds", datasetIdsBody("datasets", "", publicDataset, privateDataset), member);
+  }
+
+  @Test
+  void eachDatasetMustExistAndBePublished() {
+    User admin = createUserWithRole(UserRoles.ADMIN.getRoleId());
+    Integer published = published(study(true));
+    Integer unpublished = dataset(study(true), owner);
+
+    assertEquals(
+        Set.of(published),
+        authorize(datasetIdsBody("datasets", "", published, published), admin).datasetIds());
+    assertNotFound("datasetIds", datasetIdsBody("datasets", "", published, unpublished), admin);
+    assertNotFound("datasetIds", datasetIdsBody("datasets", "", MISSING_ID), admin);
+  }
+
+  @Test
+  void aSubmittedDarGrantsTheDataUseProjectionOnly() {
+    Integer privateDataset = published(study(false));
+    User submitter = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
+    dar(submitter, privateDataset, true, "Submitted");
+    User drafter = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
+    dar(drafter, privateDataset, false, "Draft");
+    User canceler = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
+    dar(canceler, privateDataset, true, "Canceled");
+
+    assertEquals(
+        Set.of(privateDataset),
+        authorize(datasetIdsBody("datasets", "", privateDataset), submitter).datasetIds());
+    assertNotFound(
+        "datasetIds",
+        datasetIdsBody("datasets", ",\"projection\":\"detail\"", privateDataset),
+        submitter);
+    assertNotFound("datasetIds", datasetIdsBody("datasets", "", privateDataset), drafter);
+    assertNotFound("datasetIds", datasetIdsBody("datasets", "", privateDataset), canceler);
+  }
+
+  @Test
+  void aMissingIdentifierStillRunsTheVisibilityQuery() {
+    User researcher = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
+    String hidden = identifierOf(published(study(false)));
+
+    for (String identifier : List.of(hidden, "DUOS-999999", "x")) {
+      VisibleDatasetService lookups = spy(new VisibleDatasetService(jdbi));
+      service = new TypedSearchAuthorizationService(lookups);
+
+      assertNotFound("datasetIdentifiers", identifiersBody(identifier), researcher);
+      verify(lookups).findVisibleDatasetIds(any(AuthorizedSearch.class), eq(SearchView.DATASETS));
+    }
+  }
+
+  @Test
+  void identifiersFollowTheRulesOfDatasetIds() {
+    User researcher = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
+    Integer publicDataset = published(study(true));
+    Integer privateDataset = published(study(false));
+    String publicIdentifier = identifierOf(publicDataset);
+    String lowerCase = publicIdentifier.toLowerCase(Locale.ROOT);
+
+    assertEquals(
+        Set.of(publicDataset), authorize(identifiersBody(lowerCase), researcher).datasetIds());
+    assertEquals(
+        Set.of(publicDataset),
+        authorize(identifiersBody(lowerCase, publicIdentifier), researcher).datasetIds());
+    assertNotFound(
+        "datasetIdentifiers", identifiersBody(publicIdentifier, "DUOS-9999999999"), researcher);
+    assertNotFound("datasetIdentifiers", identifiersBody(identifierOf(privateDataset)), researcher);
+    assertNotFound("datasetIdentifiers", identifiersBody("DUOS-9999999999"), researcher);
   }
 }
