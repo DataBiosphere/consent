@@ -98,6 +98,28 @@ class AssetFilterConditionsTest {
                 values(AssetFilterKey.WORKSPACE_ACCESS, "bogus"))));
   }
 
+  @Test
+  void aRepeatedConditionIsKeptOnceInTheOrderFirstGiven() {
+    assertConditions(
+        """
+        [
+          {"list": "publications", "path": "strict $.\\"journal\\"", "match": "oneOf", "row": false,
+           "values": ["Cell"]},
+          {"list": "clinicalTrials", "path": "strict $.\\"startDate\\"", "match": "date", "row": false,
+           "gte": "2019-01-01"},
+          {"list": "publications", "path": "strict $.\\"journal\\"", "match": "oneOf", "row": false,
+           "values": ["Nature"]}
+        ]
+        """,
+        AssetFilterConditions.studyFilters(
+            List.of(
+                values(AssetFilterKey.PUBLICATION_JOURNAL, "Cell"),
+                range(AssetFilterKey.TRIAL_DATES, "2019-01-01", null),
+                values(AssetFilterKey.PUBLICATION_JOURNAL, "Cell"),
+                values(AssetFilterKey.PUBLICATION_JOURNAL, "Nature"),
+                range(AssetFilterKey.TRIAL_DATES, "2019-01-01", null))));
+  }
+
   @ParameterizedTest
   @EnumSource(AssetFilterKey.class)
   void eachKeyMapsToAConditionOnItsOwnList(AssetFilterKey key) {

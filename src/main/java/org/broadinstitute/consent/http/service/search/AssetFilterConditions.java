@@ -3,6 +3,8 @@ package org.broadinstitute.consent.http.service.search;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -58,7 +60,8 @@ public record AssetFilterConditions(String json) {
   }
 
   private static AssetFilterConditions of(List<AssetFilter> filters, SearchAssetType resultType) {
-    JsonArray conditions = new JsonArray();
+    // A repeated condition reads every row again and cannot change the result.
+    Set<JsonObject> conditions = new LinkedHashSet<>();
     for (AssetFilter filter : filters) {
       AssetFilterKey key = filter.key();
       boolean row = key.rowFilterOf(resultType);
@@ -75,7 +78,9 @@ public record AssetFilterConditions(String json) {
         default -> throw new IllegalArgumentException("No asset match: " + key.key());
       }
     }
-    return new AssetFilterConditions(conditions.toString());
+    JsonArray array = new JsonArray();
+    conditions.forEach(array::add);
+    return new AssetFilterConditions(array.toString());
   }
 
   /** A stored access value that is not one of the three is absent from the row, so none matches. */
@@ -93,7 +98,7 @@ public record AssetFilterConditions(String json) {
   }
 
   private static void addRange(
-      JsonArray conditions, AssetFilterKey key, boolean row, String gte, String lte) {
+      Collection<JsonObject> conditions, AssetFilterKey key, boolean row, String gte, String lte) {
     String match = key.type() == SearchValueType.DATE ? "date" : "number";
     String lower = key.path(SearchRangeBound.GTE);
     String upper = key.path(SearchRangeBound.LTE);
