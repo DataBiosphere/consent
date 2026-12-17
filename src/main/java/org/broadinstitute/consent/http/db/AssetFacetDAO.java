@@ -161,18 +161,32 @@ public interface AssetFacetDAO {
                            AND fv.date <= coalesce(CAST(af.lte AS date), fv.date)
           END
       ),
-      hit_count AS (
+      filter_count AS MATERIALIZED (
+          SELECT count(*) FILTER (WHERE af.row_filter IS NOT TRUE) AS study_filters,
+                 count(*) FILTER (WHERE af.row_filter IS TRUE) AS row_filters
+          FROM asset_filter af
+      ),
+      hit_count AS MATERIALIZED (
           SELECT study_id, position, count(*) AS hits
           FROM filter_hit
           GROUP BY study_id, position
       ),
+      -- Hashed IN subqueries rather than joins: a generic plan estimates one asset row and nests loops over hit_count.
       result_row AS MATERIALIZED (
           SELECT r.study_id, r.position, r.entry
           FROM asset_row r
-          LEFT JOIN hit_count study_hit ON study_hit.study_id = r.study_id AND study_hit.position IS NULL
-          LEFT JOIN hit_count row_hit ON row_hit.study_id = r.study_id AND row_hit.position = r.position
+          CROSS JOIN filter_count fc
           WHERE r.list = :assetList
-            AND coalesce(study_hit.hits, 0) + coalesce(row_hit.hits, 0) = (SELECT count(*) FROM asset_filter)
+            AND (fc.study_filters = 0
+                 OR (r.study_id IN (
+                         SELECT h.study_id FROM hit_count h, filter_count c
+                         WHERE h.position IS NULL AND h.hits = c.study_filters
+                     )) IS TRUE)
+            AND (fc.row_filters = 0
+                 OR ((r.study_id, r.position) IN (
+                         SELECT h.study_id, h.position FROM hit_count h, filter_count c
+                         WHERE h.position IS NOT NULL AND h.hits = c.row_filters
+                     )) IS TRUE)
       ),
       facet_value AS (
           SELECT DISTINCT fa.facet_key, r.study_id, r.position, v.text

@@ -93,6 +93,30 @@ class AssetFacetDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void aStudyThatPassesOneOfTwoStudyFiltersGivesNoBucket() {
+    Integer id =
+        dataset(
+            1,
+            """
+            {"models": [{"modelId": 1, "license": "MIT"}],
+             "publications": [{"journal": "Nature"}]}
+            """);
+    List<Integer> ids = List.of(id);
+
+    assertEquals(
+        List.of(bucket("MIT", 1)),
+        facet(ids, MODELS, facet(MODEL_LICENSE), values(PUBLICATION_JOURNAL, "Nature")));
+    assertEquals(
+        List.of(),
+        facet(
+            ids,
+            MODELS,
+            facet(MODEL_LICENSE),
+            values(PUBLICATION_JOURNAL, "Nature"),
+            values(TRIAL_STATUS, "Recruiting")));
+  }
+
+  @Test
   void ordersBucketsByCountThenValueInByteOrder() {
     Integer datasetId =
         dataset(
@@ -227,6 +251,14 @@ class AssetFacetDAOTest extends DAOTestHelper {
     assertEquals(
         List.of(bucket("Cell", 1), bucket("Science", 1)),
         facet(ids, PUBLICATIONS, facet(PUBLICATION_JOURNAL), values(PUBLICATION_ACCESS, "Open")));
+    assertEquals(
+        List.of(bucket("Cell", 1)),
+        facet(
+            ids,
+            PUBLICATIONS,
+            facet(PUBLICATION_JOURNAL),
+            values(TRIAL_STATUS, "Recruiting"),
+            values(PUBLICATION_ACCESS, "Open")));
   }
 
   @Test
