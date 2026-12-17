@@ -15,7 +15,10 @@ properties:
     type: array
     description: |
       Studies that were indexed (a `study_search` row) but have no search row left, in id order.
-      A failed cleanup leaves them; the cleanup of the next rebuild page deletes them and their
-      text.
+      A failed cleanup leaves them; the next cleanup that succeeds deletes them and their text. A
+      dataset or study delete, the conversion of a dataset to a study, or a user redaction runs the
+      cleanup whether the search row writes are on or off. A library removal or a rebuild page runs
+      it only while the writes are on: with the writes off, a library removal leaves the search rows
+      alone and the rebuild refuses to start.
     items:
       type: integer
