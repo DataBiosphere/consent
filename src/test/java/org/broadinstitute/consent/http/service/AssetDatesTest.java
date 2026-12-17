@@ -9,7 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class PublishedDatesTest {
+class AssetDatesTest {
 
   @ParameterizedTest
   @CsvSource(
@@ -34,6 +34,9 @@ class PublishedDatesTest {
         "2012-06-28T10:15:30|2012-06-28",
         "2012-06-28T10:15:30.|2012-06-28",
         "2012-06-28T10:15:30Z|2012-06-28",
+        "2012-06-28T10:15:30+0000|2012-06-28",
+        "2012-06-28T10:15:30.123-0530|2012-06-28",
+        "2012-06-28 10:15:30+0000|2012-06-28",
         "2012-13-01|2012",
         "May 2012|2012-05",
         "Jun 2012|2012-06",
@@ -48,9 +51,23 @@ class PublishedDatesTest {
         "2012 Jun 0|2012-06",
         "2012 Ma|2012",
         "2012 Mayo|2012",
+        "2012/06/28|2012-06-28",
+        "2012-6-8|2012-06-08",
+        "2012/6|2012-06",
+        "2012-06-28 10:15:30|2012-06-28",
+        "2012/6/28 10:15|2012-06-28",
+        "2012-06-28 24:00|2012",
+        "2012-06-28 approx|2012",
+        "2012/13/01|2012",
+        "2012/02/30|2012",
+        "2012.06.28|2012-06-28",
+        "20120628|2012-06-28",
+        "28 June 2012|2012-06-28",
+        "8 Jun. 2012|2012-06-08",
+        "31 June 2012|2012-06",
       })
   void testIsoDate(String raw, String iso) {
-    assertEquals(Optional.of(iso), PublishedDates.isoDate(raw));
+    assertEquals(Optional.of(iso), AssetDates.isoDate(raw));
   }
 
   @ParameterizedTest
@@ -64,10 +81,12 @@ class PublishedDatesTest {
         "Published 2012",
         "20120",
         "n/a",
-        "12/06/2012"
+        "12/06/2012",
+        "20121301",
+        "28 Spring 2012"
       })
   void testIsoDateOfTextWithNoLeadingYear(String raw) {
-    assertEquals(Optional.empty(), PublishedDates.isoDate(raw));
+    assertEquals(Optional.empty(), AssetDates.isoDate(raw));
   }
 
   @ParameterizedTest
@@ -95,11 +114,26 @@ class PublishedDatesTest {
         """
         {"study":{"assets":{"publications":{}}}}|{"study":{"assets":{"publications":{}}}}""",
         """
-        {"study":{"assets":{"presentations":[{"date":"2012 May"}]}}}\
-        |{"study":{"assets":{"presentations":[{"date":"2012 May"}]}}}""",
+        {"study":{"assets":{"publications":{"publishedDate":"2012 May"}}}}\
+        |{"study":{"assets":{"publications":{"publishedDate":"2012-05"}}}}""",
+        """
+        {"study":{"assets":{"presentations":[{"date":"2012 May"}],\
+        "biospecimens":[{"dateOfCollection":"2012/6/8"}],\
+        "clinicalTrials":[{"startDate":"2012 Jan","endDate":"June 28, 2013"}],\
+        "funding":[{"startDate":"2012","endDate":"Ongoing"}],\
+        "intellectualProperties":[{"filingDate":"2012 Jun 28","date":7}],\
+        "models":[{"date":"2012 May","dataUse":{"publicationMoratorium":"2014 May"}},{"dataUse":7}],\
+        "workspaces":[{"dataUse":{"publicationMoratorium":"Ongoing","general":true}}]}}}\
+        |{"study":{"assets":{"presentations":[{"date":"2012-05"}],\
+        "biospecimens":[{"dateOfCollection":"2012-06-08"}],\
+        "clinicalTrials":[{"startDate":"2012-01","endDate":"2013-06-28"}],\
+        "funding":[{"startDate":"2012"}],\
+        "intellectualProperties":[{"filingDate":"2012-06-28"}],\
+        "models":[{"date":"2012 May","dataUse":{"publicationMoratorium":"2014-05"}},{"dataUse":7}],\
+        "workspaces":[{"dataUse":{"general":true}}]}}}""",
       })
   void testNormalize(String document, String expected) {
-    JsonElement normalized = PublishedDates.normalize(JsonParser.parseString(document));
+    JsonElement normalized = AssetDates.normalize(JsonParser.parseString(document));
     assertEquals(JsonParser.parseString(expected), normalized);
   }
 }
