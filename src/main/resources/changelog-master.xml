@@ -316,4 +316,5 @@
   <include file="changesets/changelog-consent-2026-12-01-workspace-access-management.xml" relativeToChangelogFile="true" />
   <include file="changesets/changelog-consent-2026-12-02-dataset-search-document.xml" relativeToChangelogFile="true" />
   <include file="changesets/changelog-consent-2026-12-15-dataset-phrase-prefix.xml" relativeToChangelogFile="true" />
+  <include file="changesets/changelog-consent-2026-12-17-dataset-phrase-combining-marks.xml" relativeToChangelogFile="true" />
 </databaseChangeLog>
