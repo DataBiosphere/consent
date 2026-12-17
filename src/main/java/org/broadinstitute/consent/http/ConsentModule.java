@@ -93,6 +93,7 @@ import org.broadinstitute.consent.http.service.StudyAssetService;
 import org.broadinstitute.consent.http.service.StudyCommentService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
+import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
 import org.broadinstitute.consent.http.service.TypedSearchService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
@@ -722,8 +723,16 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
-  private TypedSearchService providesTypedSearchService() {
-    return new TypedSearchService(config.getTypedSearchConfiguration());
+  private TypedSearchAuthorizationService providesTypedSearchAuthorizationService(
+      VisibleDatasetService visibleDatasetService) {
+    return new TypedSearchAuthorizationService(visibleDatasetService);
+  }
+
+  @Provides
+  @Singleton
+  private TypedSearchService providesTypedSearchService(
+      TypedSearchAuthorizationService authorizationService) {
+    return new TypedSearchService(authorizationService, config.getTypedSearchConfiguration());
   }
 
   @Provides

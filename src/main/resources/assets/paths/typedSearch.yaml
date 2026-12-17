@@ -6,10 +6,10 @@ post:
     `typedSearch.enabled` is true. When it is off, a POST to the path is a 405, because the GET-only
     Swagger UI route (`SwaggerResource`, path `{path:.*}`) still matches it.
 
-    The server checks the request before it reads any data: the view and the scope (400), the
-    roles that can use the scope (403), then the rest of the request (400). No view has a reader
-    yet, so a valid request gets 501. A message names the field or the limit, never the search
-    text or a filter value.
+    The server checks the request in this order, before it runs the search: the view and the scope
+    (400), the roles that can use the scope (403), the rest of the request (400), then the targets
+    of the scope (404). No view has a reader yet, so a valid request gets 501. A message names the
+    field or the limit, never the search text or a filter value.
   tags:
     - Dataset
   requestBody:
@@ -55,6 +55,17 @@ post:
           example:
             message: 'Not permitted: ownedByMe'
             code: 403
+    404:
+      description: >-
+        A target of the scope that the user cannot see, that does not exist, or that is a dataset
+        which is not published. For an Admin, a DAC that does not exist gives no 404 and adds no rows
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+          example:
+            message: 'Not found: datasetIds'
+            code: 404
     413:
       description: The request body is larger than the configured limit (1048576 bytes by default)
       content:

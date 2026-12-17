@@ -17,13 +17,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.DuosUser;
 import org.broadinstitute.consent.http.models.Error;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.UserRole;
+import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
 import org.broadinstitute.consent.http.service.TypedSearchService;
+import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
+import org.broadinstitute.consent.http.service.search.TypedSearchException;
 import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
 import org.broadinstitute.consent.http.service.search.TypedSearchResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +42,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class TypedSearchResourceTest {
 
   @Mock private DuosUser duosUser;
+  @Mock private TypedSearchAuthorizationService authorizationService;
 
   private User user;
   private TypedSearchResource resource;
@@ -47,7 +52,9 @@ class TypedSearchResourceTest {
     user = new User();
     user.setUserId(7);
     user.setEmail("researcher@example.com");
-    resource = new TypedSearchResource(new TypedSearchService(new TypedSearchConfiguration()));
+    resource =
+        new TypedSearchResource(
+            new TypedSearchService(authorizationService, new TypedSearchConfiguration()));
   }
 
   @Test
@@ -61,6 +68,7 @@ class TypedSearchResourceTest {
   @Test
   void aValidRequestFailsClosedWhileTheViewHasNoReader() {
     signedIn(UserRoles.RESEARCHER);
+    authorizeEachRequest();
 
     try (Response response = post("{\"view\":\"datasets\",\"scope\":{\"library\":null}}")) {
       assertError(response, 501, "View not available: datasets");
@@ -84,6 +92,17 @@ class TypedSearchResourceTest {
 
     try (Response response = post(body)) {
       assertError(response, status, message);
+    }
+  }
+
+  @Test
+  void aTargetThatTheUserCannotSeeIsNotFound() {
+    signedIn(UserRoles.RESEARCHER);
+    when(authorizationService.authorize(any(), any()))
+        .thenThrow(TypedSearchException.notFound("datasetIds"));
+
+    try (Response response = post("{\"view\":\"datasets\",\"scope\":{\"datasetIds\":[101]}}")) {
+      assertError(response, 404, "Not found: datasetIds");
     }
   }
 
@@ -114,7 +133,8 @@ class TypedSearchResourceTest {
   void aBodyPastTheLimitIsRefusedWithoutALength() {
     TypedSearchConfiguration configuration = new TypedSearchConfiguration();
     configuration.setMaxBodyBytes(10);
-    TypedSearchResource small = new TypedSearchResource(new TypedSearchService(configuration));
+    TypedSearchResource small =
+        new TypedSearchResource(new TypedSearchService(authorizationService, configuration));
 
     try (Response response = small.search(duosUser, null, stream("{\"view\":\"datasets\"}"))) {
       assertError(response, 413, "Request body is larger than 10 bytes");
@@ -168,10 +188,12 @@ class TypedSearchResourceTest {
   @Test
   void aBodyOfExactlyTheLimitIsRead() {
     signedIn(UserRoles.RESEARCHER);
+    authorizeEachRequest();
     String body = "{\"view\":\"datasets\",\"scope\":{\"library\":null}}";
     TypedSearchConfiguration configuration = new TypedSearchConfiguration();
     configuration.setMaxBodyBytes(body.getBytes(StandardCharsets.UTF_8).length);
-    TypedSearchResource exact = new TypedSearchResource(new TypedSearchService(configuration));
+    TypedSearchResource exact =
+        new TypedSearchResource(new TypedSearchService(authorizationService, configuration));
 
     try (Response response =
         exact.search(
@@ -195,6 +217,14 @@ class TypedSearchResourceTest {
       assertEquals(200, response.getStatus());
     }
     verify(service).search(user, "{}".getBytes(StandardCharsets.UTF_8));
+  }
+
+  private void authorizeEachRequest() {
+    when(authorizationService.authorize(any(), any()))
+        .thenAnswer(
+            invocation ->
+                new AuthorizedSearch(
+                    invocation.getArgument(0), invocation.getArgument(1), Set.of()));
   }
 
   private void signedIn(UserRoles role) {
