@@ -16,6 +16,7 @@ import static org.broadinstitute.consent.http.service.search.AssetFilterKey.PUBL
 import static org.broadinstitute.consent.http.service.search.AssetFilterKey.TRIAL_DATES;
 import static org.broadinstitute.consent.http.service.search.AssetFilterKey.TRIAL_STATUS;
 import static org.broadinstitute.consent.http.service.search.SearchAssetType.CLINICAL_TRIALS;
+import static org.broadinstitute.consent.http.service.search.SearchAssetType.FUNDING_RESOURCES;
 import static org.broadinstitute.consent.http.service.search.SearchAssetType.MODELS;
 import static org.broadinstitute.consent.http.service.search.SearchAssetType.PUBLICATIONS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -329,6 +330,27 @@ class AssetFilterDAOTest extends DAOTestHelper {
 
     assertEquals(ids, matching(ids, values(MODEL_LICENSE, "mit")));
     assertEquals(List.of(), matching(ids, values(MODEL_LICENSE, "apache-2.0")));
+  }
+
+  @Test
+  void aStudyThatPassesOneOfTwoStudyFiltersGivesNoRow() {
+    Integer id =
+        dataset(
+            1,
+            """
+            {"models": [{"modelId": 1, "license": "MIT"}],
+             "publications": [{"journal": "Nature"}], "funding": [{}]}
+            """);
+    List<Integer> ids = List.of(id);
+
+    assertEquals(1, rows(ids, FUNDING_RESOURCES, values(MODEL_LICENSE, "mit")).size());
+    assertEquals(
+        List.of(),
+        rows(
+            ids,
+            FUNDING_RESOURCES,
+            values(MODEL_LICENSE, "mit"),
+            values(PUBLICATION_JOURNAL, "Cell")));
   }
 
   @Test

@@ -170,25 +170,34 @@ public interface AssetFilterDAO {
                  f.value ->> 'lte' AS lte
           FROM jsonb_array_elements(CAST(:filters AS jsonb)) WITH ORDINALITY AS f(value, ordinality)
       ),
-      study_document AS (
-          SELECT DISTINCT ON (d.study_id) d.study_id, sd.dataset_id, sd.document
+      -- Each use of sd.document decompresses it whole, so each CTE uses it once and keeps a small part.
+      study_id_value AS MATERIALIZED (
+          SELECT sd.dataset_id, sd.document #> '{study,studyId}' AS value
           FROM dataset_search_document sd
-          JOIN dataset d ON d.dataset_id = sd.dataset_id
           WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
-            AND sd.document #> '{study,studyId}' = to_jsonb(d.study_id)
-          ORDER BY d.study_id, sd.dataset_id
+      ),
+      study_dataset AS MATERIALIZED (
+          SELECT d.study_id, min(s.dataset_id) AS dataset_id
+          FROM study_id_value s
+          JOIN dataset d ON d.dataset_id = s.dataset_id
+          WHERE s.value = to_jsonb(d.study_id)
+          GROUP BY d.study_id
       ),
       asset_row AS (
           SELECT s.study_id, s.dataset_id, list.name AS list, asset.ordinality - 1 AS position,
                  asset.entry, record.id AS record_id
-          FROM study_document s
+          FROM study_dataset s
+          JOIN dataset_search_document sd ON sd.dataset_id = s.dataset_id
+          CROSS JOIN LATERAL (
+              SELECT sd.document #> '{study,assets}' AS assets OFFSET 0
+          ) study
           CROSS JOIN (
               SELECT CAST(:assetList AS text)
               UNION
               SELECT af.list FROM asset_filter af
           ) AS list(name)
           CROSS JOIN LATERAL (
-              SELECT s.document #> ARRAY['study', 'assets', list.name] AS entries
+              SELECT study.assets -> list.name AS entries
           ) source
           CROSS JOIN LATERAL jsonb_array_elements(
               CASE WHEN jsonb_typeof(source.entries) = 'array' THEN source.entries ELSE '[]'::jsonb END
@@ -249,18 +258,32 @@ public interface AssetFilterDAO {
                            AND fv.date <= coalesce(CAST(af.lte AS date), fv.date)
           END
       ),
-      hit_count AS (
+      filter_count AS MATERIALIZED (
+          SELECT count(*) FILTER (WHERE af.row_filter IS NOT TRUE) AS study_filters,
+                 count(*) FILTER (WHERE af.row_filter IS TRUE) AS row_filters
+          FROM asset_filter af
+      ),
+      hit_count AS MATERIALIZED (
           SELECT study_id, position, count(*) AS hits
           FROM filter_hit
           GROUP BY study_id, position
       )
+      -- Hashed IN subqueries rather than joins: a generic plan estimates one asset row and nests loops over hit_count.
       SELECT r.study_id, r.dataset_id, r.position,
              CASE WHEN r.record_id IS NOT NULL THEN 'id:' || r.record_id ELSE 'pos:' || r.position END AS asset_key
       FROM asset_row r
-      LEFT JOIN hit_count study_hit ON study_hit.study_id = r.study_id AND study_hit.position IS NULL
-      LEFT JOIN hit_count row_hit ON row_hit.study_id = r.study_id AND row_hit.position = r.position
+      CROSS JOIN filter_count fc
       WHERE r.list = :assetList
-        AND coalesce(study_hit.hits, 0) + coalesce(row_hit.hits, 0) = (SELECT count(*) FROM asset_filter)
+        AND (fc.study_filters = 0
+             OR (r.study_id IN (
+                     SELECT h.study_id FROM hit_count h, filter_count c
+                     WHERE h.position IS NULL AND h.hits = c.study_filters
+                 )) IS TRUE)
+        AND (fc.row_filters = 0
+             OR ((r.study_id, r.position) IN (
+                     SELECT h.study_id, h.position FROM hit_count h, filter_count c
+                     WHERE h.position IS NOT NULL AND h.hits = c.row_filters
+                 )) IS TRUE)
       ORDER BY r.study_id, coalesce(r.record_id, r.position)
       """)
   List<AssetRowMatch> findAssetRows(
