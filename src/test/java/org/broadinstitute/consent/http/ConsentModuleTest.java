@@ -88,6 +88,7 @@ import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.broadinstitute.consent.http.service.TypedCountsService;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
 import org.broadinstitute.consent.http.service.TypedSearchService;
+import org.broadinstitute.consent.http.service.TypedStudyService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
 import org.broadinstitute.consent.http.service.VoteService;
@@ -369,6 +370,9 @@ class ConsentModuleTest extends AbstractTestHelper {
     assertSame(
         injector.getInstance(TypedCountsService.class),
         injector.getInstance(TypedCountsService.class));
+    assertSame(
+        injector.getInstance(TypedStudyService.class),
+        injector.getInstance(TypedStudyService.class));
   }
 
   @Test
