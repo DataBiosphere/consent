@@ -8,8 +8,9 @@ post:
 
     The server checks the request in this order, before it runs the search: the view and the scope
     (400), the roles that can use the scope (403), the rest of the request (400), then the targets
-    of the scope (404). No view has a reader yet, so a valid request gets 501. A message names the
-    field or the limit, never the search text or a filter value.
+    of the scope (404). Only the `datasets` view has a reader, and none applies `search` yet, so
+    another view or a search text gets 501. A message names the field or the limit, never the
+    search text or a filter value.
   tags:
     - Dataset
   requestBody:
@@ -81,11 +82,20 @@ post:
           schema:
             $ref: '../schemas/ErrorResponse.yaml'
     501:
-      description: The view has no reader yet
+      description: The view has no reader yet, or the request has a search text
       content:
         application/json:
           schema:
             $ref: '../schemas/ErrorResponse.yaml'
           example:
-            message: 'View not available: datasets'
+            message: 'View not available: studies'
             code: 501
+    504:
+      description: The queries of the request took longer than the configured limit (30 seconds)
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/ErrorResponse.yaml'
+          example:
+            message: 'Search timed out'
+            code: 504

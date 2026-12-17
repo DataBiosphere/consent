@@ -2,10 +2,13 @@ package org.broadinstitute.consent.http.service;
 
 import static org.broadinstitute.consent.http.service.search.TypedSearchRequest.viewName;
 
+import java.sql.SQLException;
 import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.service.TypedSearchQueries.QueryBudget;
 import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
+import org.broadinstitute.consent.http.service.search.SearchView;
 import org.broadinstitute.consent.http.service.search.TypedSearchException;
 import org.broadinstitute.consent.http.service.search.TypedSearchLimits;
 import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
@@ -19,14 +22,22 @@ import org.broadinstitute.consent.http.util.ConsentLogger;
  */
 public class TypedSearchService implements ConsentLogger {
 
+  private static final String QUERY_CANCELED = "57014";
+
   private final TypedSearchLimits limits;
   private final TypedSearchRequestParser parser;
   private final TypedSearchAuthorizationService authorizationService;
+  private final TypedDatasetService typedDatasetService;
+  private final TypedSearchQueries queries;
 
   public TypedSearchService(
       TypedSearchAuthorizationService authorizationService,
+      TypedDatasetService typedDatasetService,
+      TypedSearchQueries queries,
       TypedSearchConfiguration configuration) {
     this.authorizationService = authorizationService;
+    this.typedDatasetService = typedDatasetService;
+    this.queries = queries;
     this.limits = configuration.limits();
     this.parser = new TypedSearchRequestParser(limits);
   }
@@ -37,16 +48,22 @@ public class TypedSearchService implements ConsentLogger {
 
   /**
    * @throws TypedSearchException for a request that the contract refuses, for a target that the
-   *     user cannot see (404), and for a view that has no reader yet
+   *     user cannot see (404), for a view that has no reader yet, and for queries that run past the
+   *     time budget (504)
    */
   public TypedSearchResponse search(User user, byte[] body) {
     SearchCaller caller = SearchCaller.of(user);
     TypedSearchRequest request = parser.parse(body, caller);
     try {
-      return dispatch(authorizationService.authorize(request, caller));
+      return queries.run(
+          budget ->
+              dispatch(authorizationService.authorize(request, caller, budget::next), budget));
     } catch (TypedSearchException e) {
       throw e;
     } catch (RuntimeException e) {
+      if (timedOut(e)) {
+        throw TypedSearchException.timedOut();
+      }
       // The message of a query error can hold the search text, so it is not logged.
       logWarn(
           "Typed search failed: %s, view %s, scope %s"
@@ -56,8 +73,29 @@ public class TypedSearchService implements ConsentLogger {
     }
   }
 
-  /** No view has a reader yet, so each authorized request fails closed, with no rows returned. */
-  TypedSearchResponse dispatch(AuthorizedSearch search) {
-    throw TypedSearchException.viewNotAvailable(viewName(search.request().view()));
+  /**
+   * Only the {@code datasets} view has a reader. Each other view, and a search text, which no
+   * reader applies yet, fail closed with no rows returned.
+   */
+  TypedSearchResponse dispatch(AuthorizedSearch search, QueryBudget budget) {
+    TypedSearchRequest request = search.request();
+    if (request.view() != SearchView.DATASETS) {
+      throw TypedSearchException.viewNotAvailable(viewName(request.view()));
+    }
+    if (request.search() != null && !request.search().isEmpty()) {
+      throw TypedSearchException.searchNotAvailable();
+    }
+    return typedDatasetService.search(search, budget);
+  }
+
+  /** A query cancelled by its statement timeout, or a budget spent between two queries. */
+  private static boolean timedOut(Throwable e) {
+    for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+      if (cause instanceof QueryBudget.Exhausted
+          || (cause instanceof SQLException sql && QUERY_CANCELED.equals(sql.getSQLState()))) {
+        return true;
+      }
+    }
+    return false;
   }
 }

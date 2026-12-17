@@ -148,6 +148,13 @@ public class ConsentConfiguration extends Configuration {
     return elasticSearch.isSearchesDisabled() || !elasticSearch.isIndexingDisabled();
   }
 
+  /** Without the search row writes, an unpublished dataset keeps its row and stays searchable. */
+  @SuppressWarnings("unused") // invoked reflectively by Bean Validation via @AssertTrue
+  @AssertTrue(message = "typedSearch.enabled needs searchRows.writes")
+  public boolean isTypedSearchEnabledOnlyWithSearchRowWrites() {
+    return !typedSearch.isEnabled() || searchRows.isWrites();
+  }
+
   /** A healthy status for a cluster the application still calls would hide its outages. */
   @SuppressWarnings("unused") // invoked reflectively by Bean Validation via @AssertTrue
   @AssertTrue(

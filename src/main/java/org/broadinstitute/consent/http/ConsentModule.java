@@ -28,6 +28,7 @@ import org.broadinstitute.consent.http.configurations.OidcConfiguration;
 import org.broadinstitute.consent.http.configurations.ServicesConfiguration;
 import org.broadinstitute.consent.http.configurations.StoreConfiguration;
 import org.broadinstitute.consent.http.configurations.SupportRateLimitConfiguration;
+import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.db.DaaDAO;
 import org.broadinstitute.consent.http.db.DarCollectionDAO;
 import org.broadinstitute.consent.http.db.DataAccessRequestDAO;
@@ -94,7 +95,9 @@ import org.broadinstitute.consent.http.service.StudyCommentService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
 import org.broadinstitute.consent.http.service.TypedCountsService;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
+import org.broadinstitute.consent.http.service.TypedDatasetService;
 import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
+import org.broadinstitute.consent.http.service.TypedSearchQueries;
 import org.broadinstitute.consent.http.service.TypedSearchService;
 import org.broadinstitute.consent.http.service.TypedStudyService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
@@ -746,8 +749,24 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Provides
   @Singleton
   private TypedSearchService providesTypedSearchService(
-      TypedSearchAuthorizationService authorizationService) {
-    return new TypedSearchService(authorizationService, config.getTypedSearchConfiguration());
+      Jdbi jdbi,
+      TypedSearchAuthorizationService authorizationService,
+      TypedDatasetService typedDatasetService) {
+    TypedSearchConfiguration configuration = config.getTypedSearchConfiguration();
+    return new TypedSearchService(
+        authorizationService,
+        typedDatasetService,
+        new TypedSearchQueries(jdbi, configuration.timeout()),
+        configuration);
+  }
+
+  @Provides
+  @Singleton
+  private TypedDatasetService providesTypedDatasetService(
+      Jdbi jdbi,
+      VisibleDatasetService visibleDatasetService,
+      TypedDatasetFilterService typedDatasetFilterService) {
+    return new TypedDatasetService(jdbi, visibleDatasetService, typedDatasetFilterService);
   }
 
   @Provides
