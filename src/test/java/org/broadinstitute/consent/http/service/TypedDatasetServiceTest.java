@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.Dataset;
@@ -26,6 +27,7 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
   private TypedSearchRequestParser parser;
   private TypedSearchAuthorizationService authorizationService;
   private TypedDatasetService service;
+  private TypedSearchQueries queries;
 
   @BeforeEach
   void setUpService() {
@@ -34,6 +36,7 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
     authorizationService = new TypedSearchAuthorizationService(visibleDatasetService);
     service =
         new TypedDatasetService(jdbi, visibleDatasetService, new TypedDatasetFilterService(jdbi));
+    queries = new TypedSearchQueries(jdbi, Duration.ofSeconds(30));
   }
 
   /** A published dataset with a search document, as the document builder writes the fields. */
@@ -74,7 +77,11 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
   private JsonObject search(User user, String body) {
     SearchCaller caller = SearchCaller.of(userDAO.findUserById(user.getUserId()));
     TypedSearchRequest request = parser.parse(body.getBytes(StandardCharsets.UTF_8), caller);
-    TypedSearchResponse response = service.search(authorizationService.authorize(request, caller));
+    TypedSearchResponse response =
+        queries.run(
+            budget ->
+                service.search(
+                    authorizationService.authorize(request, caller, budget::next), budget));
     return GsonUtil.getInstance().toJsonTree(response).getAsJsonObject();
   }
 

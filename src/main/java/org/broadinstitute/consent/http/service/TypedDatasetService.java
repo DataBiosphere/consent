@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.broadinstitute.consent.http.db.AssetFilterDAO;
 import org.broadinstitute.consent.http.db.TypedDatasetRowDAO;
+import org.broadinstitute.consent.http.service.TypedSearchQueries.QueryBudget;
 import org.broadinstitute.consent.http.service.search.AssetFilter;
 import org.broadinstitute.consent.http.service.search.AssetFilterKey;
 import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
@@ -25,17 +26,14 @@ import org.broadinstitute.consent.http.service.search.SearchView;
 import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
 import org.broadinstitute.consent.http.service.search.TypedSearchResponse;
 import org.jdbi.v3.core.Jdbi;
-import org.jdbi.v3.core.transaction.TransactionIsolationLevel;
 
 /**
  * The reader of the {@code datasets} view (docs/plans/typed-search-datasets-registry.md): the
  * visible datasets of the scope, each with its row class, narrowed by the filters, then one sorted
- * page, its total and its facets. All the queries read one snapshot, so the rows, the total and the
- * facets agree.
+ * page, its total and its facets.
  */
 public class TypedDatasetService {
 
-  private final Jdbi jdbi;
   private final VisibleDatasetService visibleDatasetService;
   private final TypedDatasetFilterService typedDatasetFilterService;
   private final AssetFilterDAO assetFilterDAO;
@@ -45,32 +43,30 @@ public class TypedDatasetService {
       Jdbi jdbi,
       VisibleDatasetService visibleDatasetService,
       TypedDatasetFilterService typedDatasetFilterService) {
-    this.jdbi = jdbi;
     this.visibleDatasetService = visibleDatasetService;
     this.typedDatasetFilterService = typedDatasetFilterService;
     this.assetFilterDAO = jdbi.onDemand(AssetFilterDAO.class);
     this.typedDatasetRowDAO = jdbi.onDemand(TypedDatasetRowDAO.class);
   }
 
-  public TypedSearchResponse.Rows search(AuthorizedSearch search) {
-    return jdbi.inTransaction(
-        TransactionIsolationLevel.REPEATABLE_READ,
-        handle -> {
-          handle.execute("SET TRANSACTION READ ONLY");
-          return read(search);
-        });
-  }
-
-  private TypedSearchResponse.Rows read(AuthorizedSearch search) {
+  /**
+   * Run it with {@link TypedSearchQueries#run}, so that its queries read one snapshot.
+   *
+   * @param queries The budget of the request, which this method spends before each query
+   */
+  public TypedSearchResponse.Rows search(AuthorizedSearch search, QueryBudget queries) {
     TypedSearchRequest request = search.request();
     DatasetProjection projection = projection(request.projection());
     Filters filters = filters(request.filters());
 
+    queries.next();
     List<Integer> visible =
         visibleDatasetService.findVisibleDatasetIds(search, SearchView.DATASETS);
+    queries.next();
     Map<Integer, DatasetRowClass> rowClasses =
         visibleDatasetService.findDatasetRowClasses(
             search, projection, visible, needsStudy(request.scope()));
+    queries.next();
     List<Integer> matching =
         typedDatasetFilterService.findMatchingDatasetIds(
             new ArrayList<>(rowClasses.keySet()),
@@ -81,6 +77,7 @@ public class TypedDatasetService {
             Integer.MAX_VALUE);
     if (!filters.assets().isEmpty()) {
       // Dataset filters first, as in the counts view: the datasets given decide a study's assets.
+      queries.next();
       matching =
           assetFilterDAO.findDatasetIdsWithMatchingAssets(
               matching.stream().filter(id -> readsAssets(rowClasses.get(id))).toList(),
@@ -90,7 +87,9 @@ public class TypedDatasetService {
     TypedSearchRequest.Page page = request.page();
     List<Map<String, Object>> results = List.of();
     if (page.limit() > 0 && page.offset() < matching.size()) {
+      queries.next();
       List<Integer> pageIds = page(request.sort(), matching, rowClasses, page);
+      queries.next();
       Map<Integer, String> documents = typedDatasetRowDAO.findDocuments(pageIds);
       results =
           pageIds.stream()
@@ -101,6 +100,7 @@ public class TypedDatasetService {
 
     Map<String, List<TypedSearchResponse.FacetBucket>> facets = Map.of();
     if (!request.facets().isEmpty()) {
+      queries.next();
       facets =
           typedDatasetFilterService.countFacets(
               matching, rowClasses, projection, DatasetFilters.NONE, request.facets());
