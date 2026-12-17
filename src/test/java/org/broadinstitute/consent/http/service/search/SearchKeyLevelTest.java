@@ -120,7 +120,13 @@ class SearchKeyLevelTest {
         key -> {
           for (SearchOperation operation : key.operations()) {
             SearchKeySource expected = SearchKeySource.DOCUMENT;
-            if (key == DatasetSearchKey.DAC && operation != SearchOperation.SORT) {
+            if (key == DatasetSearchKey.DAC
+                || (operation == SearchOperation.SORT
+                    && Set.of(
+                            DatasetSearchKey.DATASET_NAME,
+                            DatasetSearchKey.DATASET_IDENTIFIER,
+                            DatasetSearchKey.STUDY_NAME)
+                        .contains(key))) {
               expected = SearchKeySource.LIVE_TABLE;
             } else if (computed.contains(key)) {
               expected = SearchKeySource.COMPUTED;
@@ -135,7 +141,10 @@ class SearchKeyLevelTest {
         SearchFieldRegistry.source(DatasetSearchKey.DAC, SearchOperation.FILTER),
         SearchFieldRegistry.source(DatasetSearchKey.DAC, SearchOperation.FACET));
     assertEquals(
-        SearchKeySource.DOCUMENT,
+        SearchKeySource.LIVE_TABLE,
         SearchFieldRegistry.source(DatasetSearchKey.DAC, SearchOperation.SORT));
+    assertEquals(
+        SearchKeySource.DOCUMENT,
+        SearchFieldRegistry.source(DatasetSearchKey.PARTICIPANT_COUNT, SearchOperation.SORT));
   }
 }
