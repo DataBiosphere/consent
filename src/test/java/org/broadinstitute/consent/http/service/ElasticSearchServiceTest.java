@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpEntity;
 import org.apache.http.HttpHost;
@@ -106,6 +107,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
@@ -1138,6 +1141,70 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
                   + "[{\"publishedDate\":\"2012-06-28\"},{}]}}}"),
           JsonParser.parseString(sent.lines().toList().get(1)));
     }
+  }
+
+  @Test
+  void testIndexDatasetTermsLogsTheCauseOfEachRejectionWithoutItsValue() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse(
+        """
+        {"errors":true,"items":[{"index":{"_id":"1","status":400,"error":{\
+        "type":"document_parsing_exception","reason":"[1:9] failed to parse field \
+        [study.assets.publications.publishedDate] of type [date] in document with id '1'. \
+        Preview of field's value: '2020 Jul'"}}}]}""");
+    ElasticSearchService logged = spy(service);
+
+    try (var response = logged.indexDatasetTerms(List.of(term(1)))) {
+      assertEquals(HttpStatusCodes.STATUS_CODE_SERVER_ERROR, response.getStatus());
+    }
+    verify(logged)
+        .logWarn(
+            "Elasticsearch rejected datasets [1]; causes: document_parsing_exception at "
+                + "study.assets.publications.publishedDate (1)");
+  }
+
+  private static Stream<Arguments> rejectionCauses() {
+    String parseError =
+        """
+        {"type":"document_parsing_exception","reason":"failed to parse field %s of type [date]"}""";
+    return Stream.of(
+        Arguments.of("{\"errors\":true}", ""),
+        Arguments.of("{\"items\":[{\"index\":{\"_id\":\"1\"}}]}", ""),
+        Arguments.of("{\"items\":[{\"index\":{\"error\":{}}}]}", "; causes: unknown (1)"),
+        Arguments.of(
+            "{\"items\":[{\"index\":{\"error\":{\"type\":5,\"reason\":7}}}]}",
+            "; causes: unknown (1)"),
+        Arguments.of(
+            "{\"items\":[{\"index\":{\"error\":{\"type\":\"Bad '2020 Jul'\"}}}]}",
+            "; causes: unknown (1)"),
+        Arguments.of(
+            """
+            {"items":[{"index":{"error":{"type":"version_conflict_engine_exception",\
+            "reason":"[1]: version conflict"}}},\
+            {"index":{"error":{"type":"version_conflict_engine_exception"}}}]}""",
+            "; causes: version_conflict_engine_exception (2)"),
+        Arguments.of(
+            "{\"items\":[{\"index\":{\"error\":%s}}]}"
+                .formatted(parseError.formatted("[a b'2020 Jul']")),
+            "; causes: document_parsing_exception (1)"),
+        Arguments.of(
+            "{\"items\":[{\"index\":{\"error\":%s}}]}"
+                .formatted(parseError.formatted("[study.data.x]")),
+            "; causes: document_parsing_exception at study.data.x (1)"),
+        Arguments.of(
+            "{\"items\":[{\"index\":{\"error\":%s}}]}"
+                .formatted(
+                    parseError.formatted(
+                        "[study.data.bad-key] with value [failed to parse field [SYNTHETIC] x]")),
+            "; causes: document_parsing_exception (1)"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("rejectionCauses")
+  void testRejectionCausesNameOnlyTheTypeAndField(String body, String causes) {
+    assertEquals(
+        causes,
+        ElasticSearchService.rejectionCauses(JsonParser.parseString(body).getAsJsonObject()));
   }
 
   @Test

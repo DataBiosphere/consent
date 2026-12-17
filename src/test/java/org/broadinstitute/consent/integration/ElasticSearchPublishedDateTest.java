@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.google.gson.JsonParser;
 import java.util.List;
 import java.util.Map;
 import org.broadinstitute.consent.http.configurations.ElasticSearchConfiguration;
@@ -69,10 +70,16 @@ class ElasticSearchPublishedDateTest extends ElasticSearchContainerTests {
                     "0",
                     "{\"study\":{\"assets\":{\"publications\":[{\"publishedDate\":\"2012 May\"}]}}}"),
             "the field must be a date, as in prod");
+    String reason =
+        JsonParser.parseString(ElasticSearchTestCluster.bodyOf(unnormalized))
+            .getAsJsonObject()
+            .getAsJsonObject("error")
+            .get("reason")
+            .getAsString();
     assertTrue(
-        ElasticSearchTestCluster.bodyOf(unnormalized)
-            .contains("failed to parse field [study.assets.publications.publishedDate]"),
-        "the rejection log reads the field name from this text");
+        reason.matches(
+            "\\[\\d+:\\d+] failed to parse field \\[study\\.assets\\.publications\\.publishedDate] .*"),
+        "the rejection log reads the field name from the start of this text: " + reason);
 
     try (var response =
         service.indexDatasetTerms(
