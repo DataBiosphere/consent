@@ -283,7 +283,7 @@ goes.
 
 | Precedent | Where | Why it helps |
 | --- | --- | --- |
-| Ontology search moved from ES to PostgreSQL | `ontology_index` table, `OntologyDAO.findByQuery`, [DT-2530](https://broadworkbench.atlassian.net/browse/DT-2530) and [DT-2875](https://broadworkbench.atlassian.net/browse/DT-2875) | A generated `tsvector` column, a GIN index, and a prefix `tsquery`. The same pattern applies here. |
+| Ontology search moved from ES to PostgreSQL | `ontology_index` table, `OntologyDAO.findByQuery`, [DT-2530](https://broadworkbench.atlassian.net/browse/DT-2530) and [DT-2875](https://broadworkbench.atlassian.net/browse/DT-2875) | A generated `tsvector` column, a GIN index, and a prefix `tsquery`. The GIN index and the prefix `tsquery` apply here too. The dataset search text is in separate tables that the application writes (section 4.1). |
 | Study card fields in SQL | `StudyRecommendationDAO` | SQL already derives participant count, access management, data use codes, and asset counts in the way that ES indexes them. |
 | GIN indexes on `jsonb` | `data_access_request.data` | The team already operates this index type. |
 
@@ -311,11 +311,11 @@ view. A peer review of this draft added storage C.
 
 | | A. Live joins | B. Search document table | C1. Standard view | C2. Materialized view |
 | --- | --- | --- | --- | --- |
-| Design | Each search joins `dataset`, `study`, `dataset_property`, `study_property`, `dac`, `users`, and `institution`. | One row for each dataset in a new table. The row holds the document as `jsonb`, a `tsvector` column, and typed columns for the common filters. | A named view holds the joins of storage A. Each search reads the view. PostgreSQL runs the joins on each query. | The same view definition, but PostgreSQL stores the result. A refresh builds the full result again. |
+| Design | Each search joins `dataset`, `study`, `dataset_property`, `study_property`, `dac`, `users`, and `institution`. | One row for each dataset in a new table. The row holds the document as `jsonb` and typed columns for the common filters. The search text is in separate tables (see the notes below). | A named view holds the joins of storage A. Each search reads the view. PostgreSQL runs the joins on each query. | The same view definition, but PostgreSQL stores the result. A refresh builds the full result again. |
 | Document builder | Written again as SQL. | `toDatasetTerm` stays. Its output goes to the table and not to ES. | Written again as SQL, in the view definition. | Written again as SQL, in the view definition. |
 | Write triggers | None. Data is always current. | The current triggers stay: twelve service call sites and one resource call (section 3.4). The write joins the database transaction. | None. Data is always current. | A refresh after each change, or a refresh on a schedule. No write for one row exists. |
 | Stale data | None. | The same stale cases as today (section 3.4), unless live joins or a view replace them later. | None. | All fields are stale between two refreshes. A refresh also corrects the name changes that storage B leaves stale. |
-| Indexes for search | On the base tables only. | Yes. A GIN index on the `tsvector` column. | None on the view. Each query computes the search text again. | Yes. A GIN index on the `tsvector` column. |
+| Indexes for search | On the base tables only. | Yes. A GIN index on each table of search text. | None on the view. Each query computes the search text again. | Yes. A GIN index on the `tsvector` column. |
 | Query difficulty | High. Properties are key and value rows. Assets are JSON in `study_property`. | Low to medium. `jsonb` operators and normal columns. | High one time, in the view definition. Low in each search query. | High one time, in the view definition. Low in each search query. |
 | Parity risk | High. All field logic changes at one time. | Low. The documents are identical to the ES documents. | High, as in storage A. | High, as in storage A. |
 | "Published" meaning | Needs a new explicit column. | A row in the table means published. `indexed_date` keeps its meaning. | Needs the explicit column. The view definition filters on it. | Needs the explicit column. The change shows in search only after a refresh. |
@@ -331,7 +331,7 @@ Data size: the table will hold one row for each published dataset. There are abo
 now, and more than 10,000 soon. On 2026-12-16 the team forecast about 10 times more. Design and
 measure for 100,000 rows.
 
-- **Text search needs stored search text and an index.** The `tsvector` column gets a GIN index
+- **Text search needs stored search text and an index.** Each table of search text gets a GIN index
   ([DT-4731](https://broadworkbench.atlassian.net/browse/DT-4731)). The first version of the text
   match ([#3497](https://github.com/DataBiosphere/consent/pull/3497), DT-4516) has neither, so for
   each search it builds the search text of each visible dataset again, one field value at a time,
@@ -342,7 +342,15 @@ measure for 100,000 rows.
   (`typed-search-contract.md`, section 8). The test did not measure stored text without an index.
 - **Keep the field permissions in the index.** A caller can search only some fields (section 7.2),
   and a phrase must stay in one field value (section 4.2). One `tsvector` of all the fields does not
-  do this by itself. DT-4731 decides how.
+  do this by itself. So DT-4731 stores one `tsvector` for each value of a searchable field, with
+  its field path, in tables next to the search row and not in a column of it. A value without words
+  has no row. The search matches only the field paths that the caller may search.
+- **Store the study text once.** Each dataset of a study has the same study fields. DT-4731 stores
+  the text of the dataset fields for each dataset, and the text of the study fields once for each
+  study. A study edit then does not write that text again for each dataset. A delete of a search row
+  deletes the text of that dataset in the same transaction. The text of a study with no search row
+  left is deleted after the commit, in a transaction of its own (`StudySearchTextCleanup`). If that
+  fails, the text stays until the next cleanup, but no search can match it.
 - **Measure the other queries.** An earlier version of this plan said that most filters do not need
   an index, because a full scan is fast with 10,000 rows. This plan has no measurement of it with
   100,000 rows. [DT-4541](https://broadworkbench.atlassian.net/browse/DT-4541) measures the filters,
@@ -365,6 +373,8 @@ measure for 100,000 rows.
   them at that size before the team selects a view later (see the notes for storage C).
 
 Personal data (section 3.1a): storage B and storage C2 store a copy of each personal data field.
+With storage B, the search text of a study is a second copy of the words of the fields that a search
+can use, such as the name of the principal investigator and the email of a data custodian.
 Storage A and storage C1 store no copy. In each storage type, the response projection decides which
 fields a caller gets, not the storage (section 7.2). A stored copy must also change when an admin
 redacts a user, or the copy keeps the old value (section 3.4).
@@ -415,7 +425,7 @@ conclusions are the opinion of the author:
 - **C1 is storage A with a name.** It needs the same SQL as storage A and it has the same parity
   risk. Its gain is one definition that the search service, the dashboards, and a person with
   `psql` can all read.
-- **C1 has no index of its own.** The search box needs a `tsvector` over about 70 fields. C1
+- **C1 has no index of its own.** The search box needs the search text of about 70 fields. C1
   computes it across the joins for each dataset on each query. The tab counts run on each filter
   change. Measure it with 100,000 datasets before the team selects C1.
 - **C2 cannot change one row.** `REFRESH MATERIALIZED VIEW` replaces the full contents. A
@@ -677,7 +687,9 @@ Notes for the map:
   `dataset_id` (see the next note for the DAC). It must also define what occurs when PostgreSQL
   stops one transaction of a deadlock. **DT-4514:** that sequence, and a deadlock fails the full
   change with 409 so that the user can try again (`DatasetPublication`; `Resource` maps SQL state
-  `40P01` to 409). The DAC delete (`DacServiceDAO.deleteDacAndRemoveDaaAssociation`) cleared
+  `40P01` to 409). With DT-4731, the write of a search row then locks the `study_search` row of each
+  study, in the sequence of `study_id`. The DAC delete
+  (`DacServiceDAO.deleteDacAndRemoveDaaAssociation`) cleared
   `dataset.dac_id` before it updated the `dac` row, the reverse sequence; it now locks the `dac`
   row first.
 - **The dataset lock does not put a DAC rule toggle and a dataset write in sequence.** A toggle
@@ -860,7 +872,7 @@ The team has not decided these two gaps (question 16 in section 11).
 | `range` on numbers and dates | `>=` and `<=` as two separate comparisons on typed values. Not `BETWEEN`. | Low. duos-ui sends ranges with only a minimum or only a maximum (`filterRegistry.ts`), so each comparison is optional. Dates in assets are strings and need a safe cast. |
 | `must_not` `term`, as in the approved filter (`accessManagement` is not `controlled`) | `IS DISTINCT FROM`, or `<>` with an explicit `IS NULL` case | Medium. `must_not` also matches a dataset that has no `accessManagement` value. A SQL `<>` drops that dataset, so the counts decrease. |
 | Filters on asset arrays | `jsonb_path_exists` or `EXISTS` on `jsonb_array_elements` | **Medium. The results change.** ES matches the full document. Two asset filters can thus match two different assets of one study. The asset tabs check each row again in the browser, but the study and dataset tabs and their counts keep that match. A SQL `EXISTS` on one array element removes it. The team must keep the two behaviors, or product must accept the change (section 11). |
-| `multi_match` `phrase_prefix` across about 70 fields | One `tsvector` column with the `simple` configuration and a `tsquery` of the form `a <-> b:*` | **High.** See the notes below. |
+| `multi_match` `phrase_prefix` across about 70 fields | One `tsvector` for each field value, with the `simple` configuration, and a `tsquery` of the form `a <-> b:*` | **High.** See the notes below. |
 | `terms` aggregation on a field with one value | `GROUP BY` with `count(*)` | Low. ES returns 10 buckets by default. SQL needs an explicit limit. |
 | `terms` aggregation on a field with a list of values (`study.dataTypes`, `dataUse.primary.code`, `dataUse.secondary.code`) | Expand the elements with `unnest` or `jsonb_array_elements_text`, then `count(DISTINCT dataset_id)` for each element | **Medium.** ES puts each element in its own bucket and counts a document one time for each bucket. `GROUP BY` on the full list makes one bucket for each list, so `["WGS", "RNA"]` is in neither the WGS count nor the RNA count. |
 | `filter` aggregation | `count(*) FILTER (WHERE ...)` | Low |
@@ -900,27 +912,29 @@ different assets.
 Notes on the search box:
 
 - ES splits text with its standard analyzer. PostgreSQL text search splits text with a different
-  parser. Identifiers such as `DUOS-000123`, email addresses, and URLs give different tokens.
+  parser. The dataset search replaces punctuation with spaces first (see below), so some email
+  addresses and URLs can still give different tokens.
 - The `english` configuration stems words. ES does not stem here. Use the `simple` configuration.
 - The `pg_trgm` extension can add substring match for identifiers and email addresses.
 - A side-by-side comparison must measure the differences (section 9.4).
 
-The design of the search box is not complete. These points are open:
+The design of the search box is not complete. Only the last of these points is open:
 
-- **How the fields go into the `tsvector`.** If the builder joins about 70 fields into one text, the
-  operator `<->` can match the last word of one field and the first word of the next. ES
-  `phrase_prefix` matches in one field only. A gap between the fields in the `tsvector` positions
-  can prevent this. The design must say how.
-- **How the user text becomes a `tsquery`.** `to_tsquery` gives an error on text such as `a & (`.
-  The server must build the query from clean tokens, and it must not send the user text directly.
-- **The existing sanitizer is not sufficient.** `OntologyDAO.sanitizeForTsQuery` removes each
-  character that is not a letter, a digit, or a space. With it, `DUOS-000123` does not match as one
-  identifier. The dataset search needs its own rule for identifiers, email addresses, and URLs.
-- **`unaccent` in an index.** `unaccent()` is not `IMMUTABLE`, so a generated column or an index
-  expression cannot call it directly. The generated column of the `ontology_index` precedent
-  cannot get it in that way. It needs
-  an immutable wrapper function, or a text search configuration that uses the `unaccent`
-  dictionary.
+- **How the fields go into the `tsvector`.** Decided in DT-4731: each field value has its own
+  `tsvector` (section 4.1). The operator `<->` then cannot match the last word of one field and the
+  first word of the next, and ES `phrase_prefix` also matches in one field only.
+- **How the user text becomes a `tsquery`.** Decided in DT-4516
+  ([#3497](https://github.com/DataBiosphere/consent/pull/3497)): `dataset_phrase_prefix_query`
+  replaces punctuation with spaces and builds the phrase with `phraseto_tsquery`. Text such as
+  `a & (` gives no error, and the last word matches as a prefix.
+- **Identifiers, email addresses, and URLs.** Decided in DT-4516: the stored text and the query use
+  the same word boundaries, so `DUOS-000123` matches as a phrase. The dataset search does not use
+  `OntologyDAO.sanitizeForTsQuery`.
+- **`unaccent`.** The search keeps accents, so "Jose" does not match "José". To remove them, the
+  stored text and the query must use the same rule. `unaccent()` is `STABLE`, and the
+  `dataset_phrase_*` functions are `IMMUTABLE`. Thus the team can make those functions `STABLE`,
+  which the indexes on the stored text permit, or use an immutable wrapper function, or a text
+  search configuration with the `unaccent` dictionary.
 
 Add to the parity test (section 9.4): a study with two tags in a branded library, a dataset with
 two tags in the NHGRI or NHLBI library, a user who is only a data custodian of a study, a facet on a
@@ -1376,7 +1390,7 @@ A sequence that puts no completion in the holiday sprint, if each item starts on
 | 9 December | Request agreed. Product approval. Phases 1 and 2. Steps 1 to 3 of the switch, which need only phase 1. Phase 3 started. |
 | 23 December | Phases 3 and 4. The stored search text and its index (DT-4731). Phase 5 in progress. Generated data and the list of query pairs of phase 6. |
 | 6 January | Nothing. The work days that remain are spare time for phase 5 and for late items. |
-| 20 January | Phase 5. Before step 4: text search in the views (DT-4732), then the load test with generated data (DT-4541). Phase 6, with the replay. Steps 4 and 5 of the switch, with the load test of the environment between them. |
+| 20 January | Phase 5. Before step 4: text search in the views (DT-4732), the build of the rows again and the check of the search text (section 9.2), then the load test with generated data (DT-4541). Phase 6, with the replay. Steps 4 and 5 of the switch, with the load test of the environment between them. |
 | 3 February | Step 6 (observe one release), step 7, and step 8 (zero traffic). |
 
 Conclusions:
@@ -1421,13 +1435,14 @@ These numbers are estimates. The team has not checked the sizes or the two waits
 4. Release the new endpoint. The old endpoints stay. Set the dashboard switch to PostgreSQL in
    this step, one environment at a time. Start the replay of the query pairs (section 9.4). These
    conditions must be true before this step:
-   - The table has the stored search text and its index (DT-4731), and the views use them (DT-4732).
-   - The rows from before DT-4731 have their search text. Step 3 filled those rows before the column
-     existed. If PostgreSQL generates the column, the migration fills it. If the write path sets the
-     column, first wait until each instance runs the code that writes it. Then build the rows again
-     with `POST /api/dataset/index/search-rows`, page by page, and correct each row in `failed`. If
-     you build the rows earlier, an old instance can change a document and leave its old search text.
-   - The check of the search text finds no row without it (second gate in section 9.4).
+   - The database has the stored search text and its index (DT-4731), and the views use them
+     (DT-4732).
+   - The rows from before DT-4731 have their search text. Step 3 filled those rows before the
+     tables of search text existed, and the migration does not fill the tables. First wait until
+     each instance runs the code that writes them. Then build the rows again with
+     `POST /api/dataset/index/search-rows`, page by page, and correct each row in `failed`. If you
+     build the rows earlier, an old instance can change a document and leave its old search text.
+   - The check of the search text passes. The second gate in section 9.4 gives what it can find.
    - The load test with generated data meets its limits (DT-4541). The part of that test that
      measures an environment needs the new endpoint, so it comes before step 5.
 5. Change duos-ui to the new endpoint behind a feature flag. Before you set the flag on in an
@@ -1542,10 +1557,11 @@ or a live write omitted or added. Thus a second comparison is necessary:
   (`indexed_date`, after the first gate corrected it).
 - A missing row and an extra row are each a defect. Correct the cause, not only the row.
 - Do the comparison after the fill, and again before PostgreSQL reads start for users.
-- Before step 4, also check that each row has its search text. The comparison of ids cannot find a
-  row without it, and a text search does not find that dataset. Do this check after the build
-  that step 4 requires. It finds search text that is absent, not search text that is old. An empty search text is
-  correct only for a document with no words to search.
+- Before step 4, also check the search text. The comparison of ids cannot find a row without it, and
+  a text search can miss that dataset. Do this check after the build that step 4 requires. Each
+  published dataset must have search text of its own, and its study, if it has one, must have a
+  `study_search` row. The check does not find text that is old or partly absent, or a study that has
+  that row but no text.
 - Keep the comparison as an admin check that can run at any time after the switch.
 - The comparison of ids cannot find a row that exists but has old content. An example is a row
   with a wrong `soApprovalModel` after a failed write for a DAC rule toggle, because that field
