@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,6 +75,17 @@ class SearchRowServiceTest extends DAOTestHelper {
     dataset();
 
     assertEquals(new SearchRowCheck(List.of(missing), List.of(extra)), service(true).check());
+  }
+
+  @Test
+  void theCheckListsARowWithoutSearchText() {
+    Integer withoutText = dataset();
+    publish(withoutText);
+    assertEquals(new SearchRowCheck(List.of(), List.of()), service(true).check());
+    executeSql("DELETE FROM dataset_search_text WHERE dataset_id = " + withoutText);
+    assertNotNull(document(withoutText));
+
+    assertEquals(new SearchRowCheck(List.of(withoutText), List.of()), service(true).check());
   }
 
   @Test

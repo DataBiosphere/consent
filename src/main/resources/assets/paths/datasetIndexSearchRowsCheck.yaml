@@ -1,10 +1,11 @@
 get:
   summary: Compare the search table with the published datasets
   description: |
-    Read-only. Lists the published datasets (`indexed_date` set) that have no search row, and the
-    search rows of datasets that are not published. Both lists come from one database snapshot. A
-    missing or extra row is a defect; correct its cause, not only the row. It returns ids only and
-    cannot find a row whose content is old.
+    Read-only. Lists the published datasets (`indexed_date` set) that have no search row or no
+    indexed search text, and the search rows of datasets that are not published. Both lists come
+    from one database snapshot. Before the first rebuild, missing rows and text are expected. After
+    it, a missing or extra row is a defect; correct its cause, not only the row. It returns ids only
+    and cannot find a row whose content or search text is old.
   operationId: apiDatasetIndexSearchRowsCheckGet
   tags:
     - Admin

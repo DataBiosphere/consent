@@ -270,18 +270,58 @@ public interface DatasetSearchDocumentDAO {
       """)
   void writeRows(@BindMethods List<SearchRow> rows);
 
+  /**
+   * Replaces the indexed search text of the datasets with the values in their search rows. Call it
+   * after {@link #writeRows}, in the same transaction and under the same dataset locks.
+   *
+   * @param fieldPaths the fields to index
+   */
+  default void writeSearchText(List<Integer> datasetIds, List<String> fieldPaths) {
+    deleteSearchText(datasetIds);
+    insertSearchText(datasetIds, fieldPaths);
+  }
+
+  @SqlUpdate("DELETE FROM dataset_search_text WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))")
+  void deleteSearchText(@Bind("datasetIds") List<Integer> datasetIds);
+
+  /** Adds one row for each value that has a word. Call {@link #writeSearchText} instead. */
+  @SqlUpdate(
+      """
+      INSERT INTO dataset_search_text (dataset_id, field_path, search_vector)
+      SELECT sd.dataset_id, paths.field_path, vector.search_vector
+      FROM dataset_search_document sd
+      CROSS JOIN unnest(CAST(:fieldPaths AS text[])) AS paths(field_path)
+      CROSS JOIN LATERAL jsonb_path_query(
+          sd.document, CAST('$.' || paths.field_path || '[*]' AS jsonpath)
+      ) AS field(value)
+      CROSS JOIN LATERAL (
+        SELECT dataset_phrase_search_vector(field.value #>> '{}') AS search_vector
+        OFFSET 0
+      ) AS vector
+      WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
+        AND jsonb_typeof(field.value) IN ('string', 'number')
+        AND length(vector.search_vector) > 0
+      """)
+  void insertSearchText(
+      @Bind("datasetIds") List<Integer> datasetIds, @Bind("fieldPaths") List<String> fieldPaths);
+
   @SqlUpdate(
       "DELETE FROM dataset_search_document WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))")
   void deleteRows(@Bind("datasetIds") List<Integer> datasetIds);
 
-  /** The published datasets without a search row, in id order. */
+  /**
+   * The published datasets without a search row or without indexed search text, in id order. A row
+   * written with its text always has some, since each document has an identifier.
+   */
   @SqlQuery(
       """
       SELECT d.dataset_id
       FROM dataset d
       LEFT JOIN dataset_search_document r ON r.dataset_id = d.dataset_id
       WHERE d.indexed_date IS NOT NULL
-        AND r.dataset_id IS NULL
+        AND (r.dataset_id IS NULL
+         OR NOT EXISTS (
+             SELECT 1 FROM dataset_search_text t WHERE t.dataset_id = d.dataset_id))
       ORDER BY d.dataset_id
       """)
   List<Integer> findPublishedWithoutRow();

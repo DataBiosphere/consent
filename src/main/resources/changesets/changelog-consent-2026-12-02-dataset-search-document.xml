@@ -5,7 +5,7 @@
   <!-- The search document table of the Elasticsearch replacement (DT-4502, storage B in
        docs/plans/elasticsearch-to-postgresql-plan.md). One row per published dataset: a row means
        "published in the library". The table starts empty. The application builds the document and
-       sets the typed columns. DT-4516 adds the text search column and its index.
+       sets the typed columns. DT-4731 adds dataset_search_text, with the indexed text.
 
        The typed columns serve the dataset filters in
        docs/plans/typed-search-datasets-registry.md. They are filter values only:

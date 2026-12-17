@@ -2,6 +2,7 @@ package org.broadinstitute.consent.http.service.dao;
 
 import jakarta.ws.rs.NotFoundException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +31,8 @@ import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
 import org.broadinstitute.consent.http.rules.DACRuleAssignment;
 import org.broadinstitute.consent.http.service.DatasetDocumentBuilder;
 import org.broadinstitute.consent.http.service.DatasetDocumentBuilder.RuleFields;
+import org.broadinstitute.consent.http.service.search.DatasetRowClass;
+import org.broadinstitute.consent.http.service.search.SearchTextField;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.jdbi.v3.core.Handle;
 
@@ -45,7 +48,24 @@ import org.jdbi.v3.core.Handle;
  */
 public final class DatasetPublication {
 
+  /**
+   * The fields that are indexed for each dataset. The study fields are left out: each dataset of a
+   * study has the same ones, so a copy for each would multiply them.
+   */
+  private static final List<String> DATASET_TEXT_PATHS = searchPaths(false);
+
   private DatasetPublication() {}
+
+  /** The search fields of every row class that are, or are not, in the study of the document. */
+  private static List<String> searchPaths(boolean inStudy) {
+    return Arrays.stream(DatasetRowClass.values())
+        .flatMap(rowClass -> rowClass.searchFields().stream())
+        .map(SearchTextField::path)
+        .filter(path -> path.startsWith("study.") == inStudy)
+        .distinct()
+        .sorted()
+        .toList();
+  }
 
   /** Share-locks the DACs in id order. Call it first in the transaction. */
   public static void lockDacs(Handle handle, Collection<Integer> dacIds) {
@@ -235,10 +255,12 @@ public final class DatasetPublication {
   private static List<Integer> writeRows(
       Handle handle, DatasetSearchDocumentDAO dao, List<Integer> datasetIds) {
     List<DatasetTerm> documents = DatasetDocumentBuilder.buildDocuments(handle, datasetIds);
+    List<Integer> writtenIds = documents.stream().map(DatasetTerm::getDatasetId).toList();
     if (!documents.isEmpty()) {
       dao.writeRows(documents.stream().map(DatasetPublication::toRow).toList());
+      dao.writeSearchText(writtenIds, DATASET_TEXT_PATHS);
     }
-    return documents.stream().map(DatasetTerm::getDatasetId).toList();
+    return writtenIds;
   }
 
   private static void audit(
