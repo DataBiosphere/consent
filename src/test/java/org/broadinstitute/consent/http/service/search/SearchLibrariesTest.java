@@ -6,12 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -48,25 +53,93 @@ class SearchLibrariesTest {
     assertThrows(IllegalArgumentException.class, () -> SearchLibraries.scope("unknown", 3));
   }
 
+  /** Each library of the registry has its rules here; CI runs this without a duos-ui checkout. */
+  @Test
+  void theRulesAreThoseOfTheRegistry() throws IOException, URISyntaxException {
+    Map<String, SearchLibraries.Rules> registryRules = registryRules();
+
+    Set<String> registryKeys = new HashSet<>(registryRules.keySet());
+    registryKeys.add(SearchLibraries.MY_INSTITUTION);
+    assertEquals(SearchLibraries.KEYS, registryKeys);
+    registryRules.forEach(
+        (key, rules) ->
+            assertEquals(
+                rules.fullLibrary()
+                    ? new VisibleDatasetRules.FullLibrary()
+                    : new VisibleDatasetRules.Library(
+                        rules.studyTags(),
+                        rules.datasetTags(),
+                        rules.institutionNames(),
+                        null,
+                        rules.openAccess()),
+                SearchLibraries.scope(key, 3),
+                key));
+  }
+
   /**
-   * Each library of a duos-ui checkout must have the rules of its ES query here, so that a new
-   * brand fails this test before rollout. The test reads {@code ../duos-ui}, or the {@code
-   * duos.ui.dir} property, and is skipped where neither exists, as in the Consent CI.
+   * The registry must have the rules of each library of a duos-ui checkout, so that a new brand
+   * fails this test before rollout. The test reads {@code ../duos-ui}, or the {@code duos.ui.dir}
+   * property, and is skipped where neither exists, as in the Consent CI.
    */
   @Test
-  void theRulesAreThoseOfTheDuosUiLibraries() throws IOException {
+  void theRegistryHasTheRulesOfTheDuosUiLibraries() throws IOException, URISyntaxException {
     Path source =
         Path.of(System.getProperty("duos.ui.dir", "../duos-ui"), "src/libs/libraryVersions.ts");
     assumeTrue(Files.isRegularFile(source), "No duos-ui checkout at " + source);
 
-    Map<String, SearchLibraries.Rules> uiRules = parse(Files.readString(source));
-
-    Set<String> uiKeys = new HashSet<>(uiRules.keySet());
-    uiKeys.add(SearchLibraries.MY_INSTITUTION);
-    assertEquals(SearchLibraries.KEYS, uiKeys);
-    uiRules.forEach((key, rules) -> assertEquals(rules, SearchLibraries.rules(key), key));
+    String text = Files.readString(source);
+    Matcher helper = TAGS_QUERY.matcher(text);
+    assertTrue(
+        helper.find() && helper.group().contains("[StudyDataEsFields.TAGS_KEYWORD]: tags"),
+        "tagsQuery no longer matches the study tags; update parse()");
+    assertEquals(parse(text), registryRules(), "Update " + REGISTRY);
   }
 
+  private static final ObjectMapper MAPPER =
+      new ObjectMapper()
+          .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+          .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+  private static final Set<String> RULE_FIELDS =
+      Set.of("studyTags", "datasetTags", "institutionNames", "openAccess", "fullLibrary");
+  private static final String REGISTRY = "fixtures/search-libraries/rules.json";
+
+  private static Map<String, SearchLibraries.Rules> registryRules()
+      throws IOException, URISyntaxException {
+    Path path =
+        Path.of(
+            Objects.requireNonNull(SearchLibrariesTest.class.getClassLoader().getResource(REGISTRY))
+                .toURI());
+    Map<String, SearchLibraries.Rules> rules = new HashMap<>();
+    MAPPER
+        .readTree(Files.readString(path))
+        .get("libraries")
+        .properties()
+        .forEach(
+            entry -> {
+              Set<String> fields = new HashSet<>();
+              entry.getValue().fieldNames().forEachRemaining(fields::add);
+              fields.removeAll(RULE_FIELDS);
+              assertEquals(Set.of(), fields, "Unknown rule in " + REGISTRY + ": " + entry.getKey());
+              rules.put(
+                  entry.getKey(),
+                  new SearchLibraries.Rules(
+                      texts(entry.getValue(), "studyTags"),
+                      texts(entry.getValue(), "datasetTags"),
+                      texts(entry.getValue(), "institutionNames"),
+                      entry.getValue().path("openAccess").asBoolean(),
+                      entry.getValue().path("fullLibrary").asBoolean()));
+            });
+    return rules;
+  }
+
+  private static Set<String> texts(JsonNode library, String field) {
+    Set<String> texts = new HashSet<>();
+    library.path(field).forEach(text -> texts.add(text.asText()));
+    return Set.copyOf(texts);
+  }
+
+  private static final Pattern TAGS_QUERY =
+      Pattern.compile("const tagsQuery = [^\\n]*\\n(?:(?!\\n}\\)).)*", Pattern.DOTALL);
   private static final Pattern ENTRY = Pattern.compile("(?m)^ {4}'([^']+)': \\{$");
   private static final Pattern TAG_LIST =
       Pattern.compile(
