@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.broadinstitute.consent.http.db.AssetFilterDAO;
+import org.broadinstitute.consent.http.db.TypedDatasetFilterDAO;
 import org.broadinstitute.consent.http.db.TypedDatasetFilterQuery;
 import org.broadinstitute.consent.http.db.TypedStudyDAO;
 import org.broadinstitute.consent.http.db.TypedStudyDAO.StudyRow;
@@ -30,11 +31,13 @@ import org.jdbi.v3.core.Jdbi;
 public class TypedStudyService {
 
   private final AssetFilterDAO assetFilterDAO;
+  private final TypedDatasetFilterDAO typedDatasetFilterDAO;
   private final TypedStudyDAO typedStudyDAO;
 
   @Inject
   public TypedStudyService(Jdbi jdbi) {
     this.assetFilterDAO = jdbi.onDemand(AssetFilterDAO.class);
+    this.typedDatasetFilterDAO = jdbi.onDemand(TypedDatasetFilterDAO.class);
     this.typedStudyDAO = jdbi.onDemand(TypedStudyDAO.class);
   }
 
@@ -124,11 +127,16 @@ public class TypedStudyService {
       List<AssetFilter> assetFilters) {
     List<Integer> full =
         datasetIds.stream().filter(id -> rowClass(rowClasses, id) == DatasetRowClass.FULL).toList();
+    TypedDatasetFilterQuery matching = TypedDatasetFilterService.query(full, filters);
+    if (assetFilters.isEmpty()) {
+      return matching;
+    }
+    // Dataset filters first, as in the Studies total: the datasets given decide a study's assets.
     return TypedDatasetFilterService.query(
-        assetFilters.isEmpty()
-            ? full
-            : assetFilterDAO.findDatasetIdsWithMatchingAssets(full, assetFilters),
-        filters);
+        assetFilterDAO.findDatasetIdsWithMatchingAssets(
+            typedDatasetFilterDAO.findMatchingDatasetIds(matching, 0, Integer.MAX_VALUE),
+            assetFilters),
+        DatasetFilters.NONE);
   }
 
   private static DatasetRowClass rowClass(Map<Integer, DatasetRowClass> rowClasses, Integer id) {

@@ -20,7 +20,9 @@ import static org.broadinstitute.consent.http.service.search.SearchAssetType.MOD
 import static org.broadinstitute.consent.http.service.search.SearchAssetType.PUBLICATIONS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.broadinstitute.consent.http.db.AssetFilterDAO.AssetRowMatch;
 import org.broadinstitute.consent.http.service.search.AssetFilter;
@@ -39,10 +41,27 @@ class AssetFilterDAOTest extends DAOTestHelper {
     userId = createUser().getUserId();
   }
 
-  /** A published dataset whose document has the study, with the asset lists given as JSON. */
-  private Integer dataset(int studyId, String assets) {
+  private final Map<Integer, Integer> studies = new HashMap<>();
+
+  /** The study that a test names by a small key. */
+  private Integer study(int key) {
+    return studies.computeIfAbsent(key, k -> createStudy());
+  }
+
+  /**
+   * A published dataset in the study of the key, whose document has that study, with the asset
+   * lists given as JSON.
+   */
+  private Integer dataset(int studyKey, String assets) {
+    return dataset(studyKey, studyKey, assets);
+  }
+
+  /** A dataset whose document holds the study it was in when the document was last written. */
+  private Integer dataset(int studyKey, int documentStudyKey, String assets) {
+    Integer studyId = study(documentStudyKey);
     Integer datasetId =
         datasetDAO.insertDataset("dataset " + UUID.randomUUID(), userId, null, null, null);
+    datasetDAO.updateStudyId(datasetId, study(studyKey));
     jdbi.useHandle(
         h ->
             h.createUpdate(
@@ -266,11 +285,50 @@ class AssetFilterDAOTest extends DAOTestHelper {
     assertEquals(List.of(first, second), matching(List.of(second, first)));
   }
 
+  private int studyKey(int studyId) {
+    return studies.entrySet().stream()
+        .filter(entry -> entry.getValue() == studyId)
+        .findFirst()
+        .orElseThrow()
+        .getKey();
+  }
+
   private List<String> rows(
       List<Integer> datasetIds, SearchAssetType assetType, AssetFilter... filters) {
     return dao.findAssetRows(datasetIds, assetType, List.of(filters)).stream()
-        .map(row -> row.studyId() + "/" + row.assetKey())
+        .map(row -> studyKey(row.studyId()) + "/" + row.assetKey())
         .toList();
+  }
+
+  @Test
+  void aDocumentThatHoldsTheFormerStudyGivesNoRowAndMatchesNoFilter() {
+    Integer moved = dataset(1, 2, "{\"models\": [{\"modelId\": 1, \"license\": \"Hidden\"}]}");
+
+    assertEquals(List.of(), rows(List.of(moved), MODELS));
+    assertEquals(List.of(), matching(List.of(moved), values(MODEL_LICENSE, "hidden")));
+    assertEquals(List.of(moved), matching(List.of(moved)));
+  }
+
+  @Test
+  void theLowestDocumentThatHoldsTheStudyGivesItsRowsAndMatches() {
+    Integer stale = dataset(1, 2, "{\"models\": [{\"modelId\": 1, \"license\": \"Hidden\"}]}");
+    Integer current = dataset(1, "{\"models\": [{\"modelId\": 2, \"license\": \"MIT\"}]}");
+    List<Integer> ids = List.of(stale, current);
+
+    assertEquals(List.of("1/id:2"), rows(ids, MODELS));
+    assertEquals(current, dao.findAssetRows(ids, MODELS, List.of()).getFirst().datasetId());
+    assertEquals(ids, matching(ids, values(MODEL_LICENSE, "mit")));
+    assertEquals(List.of(), matching(ids, values(MODEL_LICENSE, "hidden")));
+  }
+
+  @Test
+  void theFilterUsesTheLowestOfTwoCurrentDocuments() {
+    Integer lower = dataset(1, "{\"models\": [{\"modelId\": 1, \"license\": \"MIT\"}]}");
+    Integer higher = dataset(1, "{\"models\": [{\"modelId\": 2, \"license\": \"Apache-2.0\"}]}");
+    List<Integer> ids = List.of(lower, higher);
+
+    assertEquals(ids, matching(ids, values(MODEL_LICENSE, "mit")));
+    assertEquals(List.of(), matching(ids, values(MODEL_LICENSE, "apache-2.0")));
   }
 
   @Test
@@ -376,6 +434,11 @@ class AssetFilterDAOTest extends DAOTestHelper {
     assertEquals(List.of("3/id:1", "3/id:2"), rows(ids, MODELS));
     assertEquals(List.of("3/pos:1"), rows(ids, PUBLICATIONS));
     AssetRowMatch row = dao.findAssetRows(ids, PUBLICATIONS, List.of()).getFirst();
-    assertEquals(new AssetRowMatch(3, first, 1, "pos:1"), row);
+    assertEquals(new AssetRowMatch(study(3), first, 1, "pos:1"), row);
+  }
+
+  private Integer createStudy() {
+    return studyDAO.insertStudy(
+        "study " + UUID.randomUUID(), "d", "pi", null, List.of(), true, userId, UUID.randomUUID());
   }
 }

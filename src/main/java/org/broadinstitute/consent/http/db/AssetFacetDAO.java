@@ -82,19 +82,11 @@ public interface AssetFacetDAO {
           WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
       ),
       study_dataset AS MATERIALIZED (
-          SELECT study.study_id, min(s.dataset_id) AS dataset_id
+          SELECT d.study_id, min(s.dataset_id) AS dataset_id
           FROM study_id_value s
-          CROSS JOIN LATERAL (
-              SELECT CASE WHEN jsonb_typeof(s.value) = 'number' THEN (s.value)::numeric END AS number
-          ) study_number
-          CROSS JOIN LATERAL (
-              SELECT CASE WHEN study_number.number = trunc(study_number.number)
-                               AND study_number.number BETWEEN -2147483648 AND 2147483647
-                          THEN study_number.number::int
-                     END AS study_id
-          ) study
-          WHERE study.study_id IS NOT NULL
-          GROUP BY study.study_id
+          JOIN dataset d ON d.dataset_id = s.dataset_id
+          WHERE s.value = to_jsonb(d.study_id)
+          GROUP BY d.study_id
       ),
       study_document AS MATERIALIZED (
           SELECT s.study_id, sd.document #> '{study,assets}' AS assets
