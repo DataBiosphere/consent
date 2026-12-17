@@ -58,15 +58,27 @@ public record VisibleDatasetRules(
   public record FullLibrary() implements Scope {}
 
   /**
-   * A dataset is in the library when it or its study has one of the tags, or its submitter's
-   * institution has the id or a name that contains one of the names, without regard to case. A
-   * blank name is dropped, as it would match every institution.
+   * A dataset is in the library when its study has one of the study tags, it has one of the dataset
+   * tags, its submitter's institution has the id or a name with the words of one of the names in a
+   * row, without regard to case or punctuation, as an ES phrase match does, or, with {@code
+   * openAccess}, its access management is open. A blank name is dropped, as it would match every
+   * institution.
    */
-  public record Library(Set<String> tags, Set<String> institutionNames, Integer institutionId)
+  public record Library(
+      Set<String> studyTags,
+      Set<String> datasetTags,
+      Set<String> institutionNames,
+      Integer institutionId,
+      boolean openAccess)
       implements Scope {
 
+    public Library(Set<String> studyTags, Set<String> institutionNames, Integer institutionId) {
+      this(studyTags, Set.of(), institutionNames, institutionId, false);
+    }
+
     public Library {
-      tags = Set.copyOf(tags);
+      studyTags = Set.copyOf(studyTags);
+      datasetTags = Set.copyOf(datasetTags);
       institutionNames =
           institutionNames.stream()
               .filter(name -> !name.isBlank())

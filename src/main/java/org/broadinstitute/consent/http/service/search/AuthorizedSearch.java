@@ -29,7 +29,6 @@ public record AuthorizedSearch(
    * the finder that fits the view.
    *
    * @throws IllegalArgumentException for the {@code counts} view, which has no rows
-   * @throws TypedSearchException for a branded library whose rules are not built yet
    */
   public VisibleDatasetRules rulesFor(SearchView rowView) {
     if (rowView == SearchView.COUNTS) {
@@ -59,13 +58,6 @@ public record AuthorizedSearch(
   }
 
   private VisibleDatasetRules.Scope libraryScope(SearchScope.Library library) {
-    String key = library.libraryKey();
-    if (key == null) {
-      return new VisibleDatasetRules.FullLibrary();
-    }
-    if (SearchLibraries.MY_INSTITUTION.equals(key)) {
-      return new VisibleDatasetRules.Library(Set.of(), Set.of(), caller.institutionId());
-    }
-    throw TypedSearchException.libraryNotAvailable(key);
+    return SearchLibraries.scope(library.libraryKey(), caller.institutionId());
   }
 }

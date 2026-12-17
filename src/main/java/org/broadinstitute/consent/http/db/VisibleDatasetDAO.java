@@ -32,7 +32,7 @@ public interface VisibleDatasetDAO {
               dp.dataset_id,
               lower(regexp_replace(dp.property_value, '^[\\x01-\\x20]+|[\\x01-\\x20]+$', '', 'g')) AS value
           FROM dataset_property dp
-          WHERE :approvedRule
+          WHERE (:approvedRule OR :libraryOpenAccess)
             AND lower(dp.schema_property) IN ('accessmanagement', 'consentgroup.accessmanagement')
             AND lower(regexp_replace(dp.property_value, '^[\\x01-\\x20]+|[\\x01-\\x20]+$', '', 'g')) IN ('open', 'controlled', 'external')
           ORDER BY dp.dataset_id, lower(dp.schema_property) = 'accessmanagement' DESC, dp.property_id
@@ -96,10 +96,13 @@ public interface VisibleDatasetDAO {
       AND (
           :library = false
           OR submitter_institution.institution_id = :libraryInstitutionId
+          OR (:libraryOpenAccess AND access_management.value = 'open')
           OR EXISTS (
               SELECT 1
               FROM unnest(CAST(:libraryInstitutionNames AS text[])) AS library_institution(name)
-              WHERE strpos(lower(submitter_institution.institution_name), library_institution.name) > 0
+              WHERE strpos(
+                  ' ' || regexp_replace(lower(submitter_institution.institution_name), '[^[:alnum:]'']+', ' ', 'g') || ' ',
+                  ' ' || trim(regexp_replace(library_institution.name, '[^[:alnum:]'']+', ' ', 'g')) || ' ') > 0
           )
           OR s.study_id IN (
               SELECT sp.study_id
@@ -111,7 +114,7 @@ public interface VisibleDatasetDAO {
               WHERE :library
                 AND sp.key = 'data'
                 AND CASE WHEN jsonb_typeof(parsed.tags) IN ('array', 'string')
-                         THEN jsonb_exists_any(parsed.tags, CAST(:libraryTags AS text[])) END
+                         THEN jsonb_exists_any(parsed.tags, CAST(:libraryStudyTags AS text[])) END
           )
           OR d.dataset_id IN (
               SELECT dp.dataset_id
@@ -123,7 +126,7 @@ public interface VisibleDatasetDAO {
               WHERE :library
                 AND dp.schema_property = 'data'
                 AND CASE WHEN jsonb_typeof(parsed.tags) IN ('array', 'string')
-                         THEN jsonb_exists_any(parsed.tags, CAST(:libraryTags AS text[])) END
+                         THEN jsonb_exists_any(parsed.tags, CAST(:libraryDatasetTags AS text[])) END
           )
       )
       AND (:studyScope = false OR d.study_id = :studyId)

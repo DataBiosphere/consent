@@ -349,7 +349,7 @@ The errors that the endpoint returns use the existing consent error body:
 | 429 | The consent rate limit for `/api/` (`RateLimitFilter`). The response has a `Retry-After` header and no body. |
 | 404 | A target id of the scope (a DAC, a study, a dataset) that the user cannot read or that does not exist, with the same body for both (Q13). An Admin can read each study, so an Admin gets 404 for a study that does not exist, and for a dataset that does not exist or is not published (section 3). A DAC id that does not exist adds no rows for an Admin. |
 | 413 | The body is larger than 1,048,576 bytes. |
-| 501 | The view has no reader yet. Temporary: each view answers 501 until its reader is built, and the message names the view (`View not available: datasets`). A branded library other than `myinstitution` also gives 501, with the message `Library not available: <key>`, when a reader asks for its rules, until DT-4530 adds them. |
+| 501 | The view has no reader yet. Temporary: each view answers 501 until its reader is built, and the message names the view (`View not available: datasets`). |
 | 504 | The queries of the request took more than 30 seconds. |
 | 500 | Any other server failure. The body has a fixed message, `Search failed`. |
 

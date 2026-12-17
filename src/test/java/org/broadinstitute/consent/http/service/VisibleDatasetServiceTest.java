@@ -288,7 +288,7 @@ class VisibleDatasetServiceTest extends VisibleDatasetTestHelper {
   }
 
   @Test
-  void testALibraryMatchesAnyTagOfTheStudyOrTheDataset() {
+  void testALibraryMatchesTheStudyTagsOnStudiesAndTheDatasetTagsOnDatasets() {
     Integer twoTags = study(true);
     studyProperty(twoTags, "data", "{\"tags\": [\"NHGRI\", \"Platform: AnVIL\"]}");
     Integer studyTagged = published(twoTags);
@@ -306,7 +306,14 @@ class VisibleDatasetServiceTest extends VisibleDatasetTestHelper {
     Integer stringTag = study(true);
     studyProperty(stringTag, "data", "{\"tags\": \"Platform: AnVIL\"}");
     Integer stringTagged = published(stringTag);
-    Library nhgri = new Library(Set.of("Platform: AnVIL", "dbGaP_dac_name: NHGRI"), Set.of(), null);
+    Integer datasetWithStudyTag = published(study(true));
+    datasetProperty(datasetWithStudyTag, "data", "{\"tags\": [\"Platform: AnVIL\"]}");
+    Integer studyWithDatasetTag = study(true);
+    studyProperty(studyWithDatasetTag, "data", "{\"tags\": [\"dbGaP_dac_name: NHGRI\"]}");
+    published(studyWithDatasetTag);
+    Library nhgri =
+        new Library(
+            Set.of("Platform: AnVIL"), Set.of("dbGaP_dac_name: NHGRI"), Set.of(), null, false);
 
     assertEquals(
         List.of(studyTagged, datasetTagged, stringTagged), visible(createUser(), in(nhgri)));
@@ -331,6 +338,37 @@ class VisibleDatasetServiceTest extends VisibleDatasetTestHelper {
         List.of(byId), visible(createUser(), in(new Library(Set.of(), Set.of(), elsewhere))));
     assertEquals(
         List.of(), visible(createUser(), in(new Library(Set.of(), Set.of("", " "), null))));
+  }
+
+  @Test
+  void testALibraryMatchesTheWordsOfAnInstitutionNameNotItsText() {
+    Integer spaced = institution("Massachusetts  General Hospital, Boston");
+    Integer byWords =
+        dataset(study(true), createUserWithRole(UserRoles.RESEARCHER.getRoleId(), spaced));
+    publish(byWords);
+    Integer partWord = institution("Massachusetts General Hospitality");
+    publish(dataset(study(true), createUserWithRole(UserRoles.RESEARCHER.getRoleId(), partWord)));
+
+    assertEquals(
+        List.of(byWords),
+        visible(
+            createUser(),
+            in(new Library(Set.of(), Set.of("Massachusetts General Hospital"), null))));
+  }
+
+  @Test
+  void testTheOpenAccessLibraryMatchesTheLiveAccessManagement() {
+    Integer open = published(study(true));
+    datasetProperty(open, "accessManagement", " Open ");
+    Integer controlled = published(study(true));
+    datasetProperty(controlled, "accessManagement", "controlled");
+    published(study(true));
+    Library openAccess = new Library(Set.of(), Set.of(), Set.of(), null, true);
+
+    assertEquals(List.of(open), visible(createUser(), in(openAccess)));
+    assertEquals(
+        List.of(open),
+        visible(createUser(), new VisibleDatasetRules(true, false, false, true, openAccess)));
   }
 
   @Test
