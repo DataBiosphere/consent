@@ -419,7 +419,7 @@ public interface DatasetSearchDocumentDAO {
              SELECT 1 FROM study_search ss WHERE ss.study_id = d.study_id)))
       ORDER BY d.dataset_id
       """)
-  List<Integer> findPublishedWithoutRow();
+  List<Integer> findPublishedWithoutRowOrText();
 
   /** The search rows of datasets that are not published, in id order. */
   @SqlQuery(
