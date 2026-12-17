@@ -3,10 +3,12 @@ package org.broadinstitute.consent.http.service;
 import com.google.inject.Inject;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.broadinstitute.consent.http.db.VisibleDatasetDAO;
+import org.broadinstitute.consent.http.db.VisibleDatasetDAO.DatasetGrants;
 import org.broadinstitute.consent.http.db.VisibleDatasetQuery;
 import org.broadinstitute.consent.http.enumeration.AssetType;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
@@ -20,6 +22,8 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules.Library;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Study;
 import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
+import org.broadinstitute.consent.http.service.search.DatasetProjection;
+import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.broadinstitute.consent.http.service.search.SearchView;
 import org.jdbi.v3.core.Jdbi;
 
@@ -35,6 +39,40 @@ public class VisibleDatasetService {
 
   public List<Integer> findVisibleDatasetIds(SearchCaller caller, VisibleDatasetRules rules) {
     return find(caller, rules, true);
+  }
+
+  /**
+   * The class of each row of the {@code datasets} view, in id order: which fields the caller reads
+   * on it, from the grants that show it.
+   *
+   * @param datasetIds Datasets that {@link #findVisibleDatasetIds(AuthorizedSearch, SearchView)}
+   *     returned for the {@code datasets} view of the same search
+   * @param withStudyOnly Whether to leave out each dataset without a study, for the scopes whose
+   *     rows need a study
+   */
+  public Map<Integer, DatasetRowClass> findDatasetRowClasses(
+      AuthorizedSearch search,
+      DatasetProjection projection,
+      Collection<Integer> datasetIds,
+      boolean withStudyOnly) {
+    VisibleDatasetRules rules = search.rulesFor(SearchView.DATASETS);
+    Map<Integer, DatasetRowClass> rowClasses = new LinkedHashMap<>();
+    for (DatasetGrants grants :
+        visibleDatasetDAO.findDatasetGrants(
+            query(search.caller(), rules, true), List.copyOf(datasetIds))) {
+      if (withStudyOnly && grants.studyId() == null) {
+        continue;
+      }
+      rowClasses.put(
+          grants.datasetId(),
+          DatasetRowClass.classify(
+              search.caller(),
+              projection,
+              grants.dacId(),
+              !grants.showsAssets() && !grants.creator(),
+              !grants.showsAssets()));
+    }
+    return rowClasses;
   }
 
   /**
@@ -116,34 +154,38 @@ public class VisibleDatasetService {
 
   private List<Integer> find(
       SearchCaller caller, VisibleDatasetRules rules, boolean datasetCreatorGrant) {
+    return visibleDatasetDAO.findVisibleDatasetIds(query(caller, rules, datasetCreatorGrant));
+  }
+
+  private static VisibleDatasetQuery query(
+      SearchCaller caller, VisibleDatasetRules rules, boolean datasetCreatorGrant) {
     DacLibrary dacLibrary = rules.scope() instanceof DacLibrary d ? d : null;
     boolean privileged = dacLibrary == null && hasUnrestrictedVisibility(caller);
     Library library = rules.scope() instanceof Library l ? l : null;
-    return visibleDatasetDAO.findVisibleDatasetIds(
-        new VisibleDatasetQuery(
-            caller.userId(),
-            caller.email(),
-            privileged,
-            rules.publicRule(),
-            datasetCreatorGrant,
-            rules.memberGrant(),
-            List.copyOf(caller.dacIds()),
-            rules.submittedDarGrant(),
-            rules.approvedRule(),
-            rules.scope() instanceof OwnedByCaller,
-            library != null,
-            library == null ? null : library.institutionId(),
-            library == null ? List.of() : List.copyOf(library.institutionNames()),
-            library == null ? List.of() : List.copyOf(library.studyTags()),
-            library == null ? List.of() : List.copyOf(library.datasetTags()),
-            library != null && library.openAccess(),
-            dacLibrary != null,
-            dacLibrary == null ? List.of() : List.copyOf(dacLibrary.dacIds()),
-            rules.scope() instanceof Study,
-            rules.scope() instanceof Study(int studyId) ? studyId : null,
-            rules.scope() instanceof Datasets,
-            rules.scope() instanceof Datasets(var ids) ? List.copyOf(ids) : List.of(),
-            rules.scope() instanceof Dacs,
-            rules.scope() instanceof Dacs(var ids) ? List.copyOf(ids) : List.of()));
+    return new VisibleDatasetQuery(
+        caller.userId(),
+        caller.email(),
+        privileged,
+        rules.publicRule(),
+        datasetCreatorGrant,
+        rules.memberGrant(),
+        List.copyOf(caller.dacIds()),
+        rules.submittedDarGrant(),
+        rules.approvedRule(),
+        rules.scope() instanceof OwnedByCaller,
+        library != null,
+        library == null ? null : library.institutionId(),
+        library == null ? List.of() : List.copyOf(library.institutionNames()),
+        library == null ? List.of() : List.copyOf(library.studyTags()),
+        library == null ? List.of() : List.copyOf(library.datasetTags()),
+        library != null && library.openAccess(),
+        dacLibrary != null,
+        dacLibrary == null ? List.of() : List.copyOf(dacLibrary.dacIds()),
+        rules.scope() instanceof Study,
+        rules.scope() instanceof Study study ? study.studyId() : null,
+        rules.scope() instanceof Datasets,
+        rules.scope() instanceof Datasets(var ids) ? List.copyOf(ids) : List.of(),
+        rules.scope() instanceof Dacs,
+        rules.scope() instanceof Dacs(var ids) ? List.copyOf(ids) : List.of());
   }
 }
