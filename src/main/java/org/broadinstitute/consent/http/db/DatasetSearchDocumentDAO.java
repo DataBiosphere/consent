@@ -305,13 +305,106 @@ public interface DatasetSearchDocumentDAO {
   void insertSearchText(
       @Bind("datasetIds") List<Integer> datasetIds, @Bind("fieldPaths") List<String> fieldPaths);
 
+  /**
+   * Replaces the indexed text of the studies of the datasets, once for each study. Call it after
+   * {@link #writeRows}, when the transaction holds each DAC, study and dataset lock that it needs.
+   */
+  default void writeStudySearchText(List<Integer> datasetIds, List<String> fieldPaths) {
+    List<Integer> studyIds = findStudyIds(datasetIds);
+    lockStudySearch(studyIds);
+    deleteStudySearchText(studyIds);
+    insertStudySearchText(datasetIds, fieldPaths);
+  }
+
+  /** The studies of the datasets, in id order. */
+  @SqlQuery(
+      """
+      SELECT DISTINCT study_id
+      FROM dataset
+      WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))
+        AND study_id IS NOT NULL
+      ORDER BY study_id
+      """)
+  List<Integer> findStudyIds(@Bind("datasetIds") List<Integer> datasetIds);
+
+  /** Locks the row of each study in id order, and creates it if needed. */
+  @SqlUpdate(
+      """
+      INSERT INTO study_search (study_id)
+      SELECT study_id
+      FROM unnest(CAST(:studyIds AS int[])) AS studies(study_id)
+      ORDER BY study_id
+      ON CONFLICT (study_id) DO UPDATE SET study_id = EXCLUDED.study_id
+      """)
+  void lockStudySearch(@Bind("studyIds") List<Integer> studyIds);
+
+  /**
+   * Locks each study that has indexed text and no search row, in id order. A write that holds the
+   * lock can add a row before this returns, so {@link #deleteStudySearchWithoutRows} checks again.
+   */
+  @SqlQuery(
+      """
+      SELECT ss.study_id
+      FROM study_search ss
+      WHERE NOT EXISTS (
+          SELECT 1
+          FROM dataset d
+          JOIN dataset_search_document sd ON sd.dataset_id = d.dataset_id
+          WHERE d.study_id = ss.study_id)
+      ORDER BY ss.study_id
+      FOR UPDATE OF ss
+      """)
+  List<Integer> lockStudySearchWithoutRows();
+
+  @SqlUpdate(
+      """
+      DELETE FROM study_search ss
+      WHERE ss.study_id = ANY(CAST(:studyIds AS int[]))
+        AND NOT EXISTS (
+          SELECT 1
+          FROM dataset d
+          JOIN dataset_search_document sd ON sd.dataset_id = d.dataset_id
+          WHERE d.study_id = ss.study_id)
+      """)
+  void deleteStudySearchWithoutRows(@Bind("studyIds") List<Integer> studyIds);
+
+  @SqlUpdate("DELETE FROM study_search_text WHERE study_id = ANY(CAST(:studyIds AS int[]))")
+  void deleteStudySearchText(@Bind("studyIds") List<Integer> studyIds);
+
+  @SqlUpdate(
+      """
+      INSERT INTO study_search_text (study_id, field_path, search_vector)
+      SELECT source.study_id, paths.field_path, vector.search_vector
+      FROM (
+        SELECT DISTINCT ON (d.study_id) d.study_id, sd.document
+        FROM dataset d
+        JOIN dataset_search_document sd ON sd.dataset_id = d.dataset_id
+        WHERE d.dataset_id = ANY(CAST(:datasetIds AS int[]))
+          AND d.study_id IS NOT NULL
+        ORDER BY d.study_id, d.dataset_id
+      ) AS source
+      CROSS JOIN unnest(CAST(:fieldPaths AS text[])) AS paths(field_path)
+      CROSS JOIN LATERAL jsonb_path_query(
+          source.document, CAST('$.' || paths.field_path || '[*]' AS jsonpath)
+      ) AS field(value)
+      CROSS JOIN LATERAL (
+        SELECT dataset_phrase_search_vector(field.value #>> '{}') AS search_vector
+        OFFSET 0
+      ) AS vector
+      WHERE jsonb_typeof(field.value) IN ('string', 'number')
+        AND length(vector.search_vector) > 0
+      """)
+  void insertStudySearchText(
+      @Bind("datasetIds") List<Integer> datasetIds, @Bind("fieldPaths") List<String> fieldPaths);
+
   @SqlUpdate(
       "DELETE FROM dataset_search_document WHERE dataset_id = ANY(CAST(:datasetIds AS int[]))")
   void deleteRows(@Bind("datasetIds") List<Integer> datasetIds);
 
   /**
-   * The published datasets without a search row or without indexed search text, in id order. A row
-   * written with its text always has some, since each document has an identifier.
+   * The published datasets without a search row or without indexed search text of its own or of its
+   * study, in id order. A row written with its text always has some, since each document has an
+   * identifier.
    */
   @SqlQuery(
       """
@@ -321,7 +414,9 @@ public interface DatasetSearchDocumentDAO {
       WHERE d.indexed_date IS NOT NULL
         AND (r.dataset_id IS NULL
          OR NOT EXISTS (
-             SELECT 1 FROM dataset_search_text t WHERE t.dataset_id = d.dataset_id))
+             SELECT 1 FROM dataset_search_text t WHERE t.dataset_id = d.dataset_id)
+         OR (d.study_id IS NOT NULL AND NOT EXISTS (
+             SELECT 1 FROM study_search ss WHERE ss.study_id = d.study_id)))
       ORDER BY d.dataset_id
       """)
   List<Integer> findPublishedWithoutRow();

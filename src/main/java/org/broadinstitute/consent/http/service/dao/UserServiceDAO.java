@@ -49,6 +49,7 @@ public class UserServiceDAO {
             }
           }
         });
+    new StudySearchTextCleanup().run(jdbi, searchRowWrites);
   }
 
   public void insertRoleAndInstitutionTxn(UserRole role, Integer institutionId, Integer userId) {

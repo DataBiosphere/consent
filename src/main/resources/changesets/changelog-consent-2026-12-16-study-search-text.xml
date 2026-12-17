@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+  <!-- As dataset_search_text, for the study fields of the search document (DT-4731). Each dataset
+       of a study has the same ones, so they are here once for each study with a search row.
+
+       The row of study_search is the lock of the study's text, since two datasets of one study can
+       be published at the same time. It has no foreign key to study on purpose: a study edit locks
+       the study and then its datasets, and a publish holds its dataset when it writes this row, so
+       the check of the key could deadlock. StudySearchTextCleanup deletes the row of an unused study. -->
+  <changeSet id="changelog-consent-2026-12-16-study-search-text" author="otchet">
+    <sql>CREATE TABLE study_search (study_id bigint PRIMARY KEY)</sql>
+    <sql>
+      CREATE TABLE study_search_text (
+        study_id bigint NOT NULL REFERENCES study_search (study_id) ON DELETE CASCADE,
+        field_path text NOT NULL,
+        search_vector tsvector NOT NULL
+      )
+    </sql>
+    <sql>CREATE INDEX idx_study_search_text_study_id ON study_search_text (study_id)</sql>
+    <sql>CREATE INDEX idx_study_search_text_vector ON study_search_text USING gin (search_vector)</sql>
+    <rollback>
+      <dropTable tableName="study_search_text"/>
+      <dropTable tableName="study_search"/>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

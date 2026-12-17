@@ -109,6 +109,7 @@ public class DatasetServiceDAO implements ConsentLogger {
           removeCatalogEntries(handle, List.of(dataset.getDatasetId()));
           executeDeleteDataset(dataset, userId);
         });
+    new StudySearchTextCleanup().run(jdbi, searchRowWrites);
   }
 
   private void executeDeleteDataset(Dataset dataset, Integer userId) {
@@ -178,6 +179,7 @@ public class DatasetServiceDAO implements ConsentLogger {
           catalogDAO.markRemovedByStudy(study.getStudyId());
           studyDAO.deleteStudyByStudyId(study.getStudyId());
         });
+    new StudySearchTextCleanup().run(jdbi, searchRowWrites);
   }
 
   /**
@@ -314,6 +316,7 @@ public class DatasetServiceDAO implements ConsentLogger {
             DatasetPublication.lockForWrite(handle, datasetIds);
             DatasetPublication.remove(handle, userId, datasetIds);
           });
+      new StudySearchTextCleanup().run(jdbi, searchRowWrites);
     }
   }
 
@@ -894,6 +897,13 @@ public class DatasetServiceDAO implements ConsentLogger {
    * @throws ConsentConflictException when the conversion wrote into a study it did not lock
    */
   public Integer convertDatasetToStudy(
+      Integer datasetId, Integer targetStudyId, Integer newDacId, Supplier<Integer> conversion) {
+    Integer studyId = convertInTransaction(datasetId, targetStudyId, newDacId, conversion);
+    new StudySearchTextCleanup().run(jdbi, searchRowWrites);
+    return studyId;
+  }
+
+  private Integer convertInTransaction(
       Integer datasetId, Integer targetStudyId, Integer newDacId, Supplier<Integer> conversion) {
     return jdbi.inTransaction(
         handle -> {
