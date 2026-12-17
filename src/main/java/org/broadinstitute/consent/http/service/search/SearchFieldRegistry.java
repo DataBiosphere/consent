@@ -112,15 +112,25 @@ public final class SearchFieldRegistry {
     };
   }
 
+  private static final Set<SearchKey> LIVE_SORTS =
+      Set.of(
+          DatasetSearchKey.DATASET_NAME,
+          DatasetSearchKey.DATASET_IDENTIFIER,
+          DatasetSearchKey.STUDY_NAME,
+          DatasetSearchKey.DAC);
+
   /**
    * Where an operation on the key gets its value. The filter and the facet of the {@code dac} key
    * read the name that the DAC has now, so a facet value finds its own rows again as a filter
-   * value. The sort of the key reads the document, so its order can differ from the current names
-   * after a DAC gets a new name.
+   * value. The sorts of the {@code datasets} view on a name or the identifier read the live tables
+   * too, so their order can differ from the names of a document that is not yet rebuilt.
    */
   static SearchKeySource source(SearchKey key, SearchOperation operation) {
     if (key == DatasetSearchKey.DAC
         && (operation == SearchOperation.FILTER || operation == SearchOperation.FACET)) {
+      return SearchKeySource.LIVE_TABLE;
+    }
+    if (operation == SearchOperation.SORT && LIVE_SORTS.contains(key)) {
       return SearchKeySource.LIVE_TABLE;
     }
     if (key instanceof StudySortKey sort && sort.aggregate()) {
