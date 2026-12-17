@@ -147,6 +147,20 @@ class TypedSearchAuthorizationServiceTest extends VisibleDatasetTestHelper {
   }
 
   @Test
+  void aDatasetWithoutADacGivesNoMemberGrant() {
+    User member = createUserWithRoleInDac(UserRoles.MEMBER.getRoleId(), dac());
+    Integer publicDataset = published(study(true));
+    Integer privateDataset = published(study(false));
+
+    assertEquals(
+        Set.of(publicDataset),
+        authorize(datasetIdsBody("datasets", "", publicDataset), member).datasetIds());
+    assertNotFound("datasetIds", datasetIdsBody("datasets", "", privateDataset), member);
+    assertNotFound(
+        "datasetIds", datasetIdsBody("datasets", "", publicDataset, privateDataset), member);
+  }
+
+  @Test
   void eachDatasetMustExistAndBePublished() {
     User admin = createUserWithRole(UserRoles.ADMIN.getRoleId());
     Integer published = published(study(true));
@@ -181,7 +195,7 @@ class TypedSearchAuthorizationServiceTest extends VisibleDatasetTestHelper {
   }
 
   @Test
-  void aMissingIdentifierRunsTheSameQueriesAsAHiddenOne() {
+  void aMissingIdentifierStillRunsTheVisibilityQuery() {
     User researcher = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
     String hidden = identifierOf(published(study(false)));
 
