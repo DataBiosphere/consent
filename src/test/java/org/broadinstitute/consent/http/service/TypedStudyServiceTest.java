@@ -5,6 +5,7 @@ import static org.broadinstitute.consent.http.service.search.AssetFilterKey.MODE
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,7 @@ import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO.SearchRow;
 import org.broadinstitute.consent.http.db.TypedStudyDAO.StudyRow;
 import org.broadinstitute.consent.http.service.search.AssetFilter;
+import org.broadinstitute.consent.http.service.search.CountsTotal;
 import org.broadinstitute.consent.http.service.search.DatasetFilters;
 import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
@@ -130,6 +132,35 @@ class TypedStudyServiceTest extends DAOTestHelper {
     assertEquals(List.of(mit), result.getFirst().datasetIds());
     assertEquals(
         1, service.countStudies(rowClasses.keySet(), rowClasses, DatasetFilters.NONE, filters));
+  }
+
+  @Test
+  void testTheStudiesMatchTheStudiesTotalWhenADocumentIsOutOfDate() {
+    Integer moved = study();
+    Integer stale = dataset(study(), 500, DatasetRowClass.FULL);
+    executeSql("UPDATE dataset SET study_id = %d WHERE dataset_id = %d".formatted(moved, stale));
+    dataset(
+        moved, 10, DatasetRowClass.FULL, "{\"models\": [{\"modelId\": 1, \"license\": \"MIT\"}]}");
+    DatasetFilters filters =
+        DatasetFilters.builder()
+            .range(DatasetSearchKey.PARTICIPANT_COUNT, BigDecimal.valueOf(400), null)
+            .build();
+    List<AssetFilter> assetFilters = List.of(values(MODEL_LICENSE, "MIT"));
+    TypedCountsService counts = new TypedCountsService(jdbi, new TypedDatasetFilterService(jdbi));
+
+    long studies = service.countStudies(rowClasses.keySet(), rowClasses, filters, assetFilters);
+
+    assertEquals(
+        counts
+            .countTotals(
+                rowClasses.keySet(), rowClasses.keySet(), rowClasses, filters, assetFilters)
+            .get(CountsTotal.STUDIES),
+        studies);
+    assertEquals(
+        studies,
+        service
+            .findStudyRows(rowClasses.keySet(), rowClasses, filters, assetFilters, null, 0, 25)
+            .size());
   }
 
   @Test

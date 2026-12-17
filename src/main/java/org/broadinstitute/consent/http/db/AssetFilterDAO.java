@@ -15,6 +15,9 @@ import org.jdbi.v3.sqlobject.statement.SqlQuery;
  * id from 1 to 2147483647. Text is trimmed as Java's {@code String.trim} does, dates included; a
  * date that is not a valid YYYY-MM-DD after the trim matches no range.
  *
+ * <p>A document stands for its dataset's study only while its {@code study.studyId} is the
+ * dataset's {@code study_id}, and a study's assets come from the lowest such dataset id.
+ *
  * <p>Each query reads the study assets of every dataset id it is given, so a caller must leave out
  * the datasets whose row class reads no asset field ({@code DatasetRowClass.reads}): those shown
  * only by the dataset creator or the submitted DAR grant.
@@ -44,16 +47,26 @@ public interface AssetFilterDAO {
                  f.value ->> 'lte' AS lte
           FROM jsonb_array_elements(CAST(:filters AS jsonb)) WITH ORDINALITY AS f(value, ordinality)
       ),
+      -- Each use of sd.document decompresses it whole, so each CTE uses it once and keeps a small part.
+      study_id_value AS MATERIALIZED (
+          SELECT sd.dataset_id, sd.document #> '{study,studyId}' AS value
+          FROM dataset_search_document sd
+          WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
+      ),
+      study_dataset AS MATERIALIZED (
+          SELECT d.study_id, min(s.dataset_id) AS dataset_id
+          FROM study_id_value s
+          JOIN dataset d ON d.dataset_id = s.dataset_id
+          WHERE s.value = to_jsonb(d.study_id)
+          GROUP BY d.study_id
+      ),
       study_assets AS MATERIALIZED (
-          SELECT a.assets, row_number() OVER () AS assets_id
-          FROM (
-              SELECT DISTINCT sd.document #> '{study,assets}' AS assets
-              FROM dataset_search_document sd
-              WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
-          ) a
+          SELECT s.study_id, sd.document #> '{study,assets}' AS assets
+          FROM study_dataset s
+          JOIN dataset_search_document sd ON sd.dataset_id = s.dataset_id
       ),
       field_value AS MATERIALIZED (
-          SELECT s.assets_id, af.filter_id, v.text, lower(v.text) AS lower_text, v.raw, v.number, d.date
+          SELECT s.study_id, af.filter_id, v.text, lower(v.text) AS lower_text, v.raw, v.number, d.date
           FROM study_assets s
           CROSS JOIN asset_filter af
           CROSS JOIN LATERAL jsonb_array_elements(
@@ -91,9 +104,9 @@ public interface AssetFilterDAO {
             )
       ),
       passing_assets AS (
-          SELECT matched.assets_id
+          SELECT matched.study_id
           FROM (
-              SELECT DISTINCT fv.assets_id, fv.filter_id
+              SELECT DISTINCT fv.study_id, fv.filter_id
               FROM field_value fv
               JOIN asset_filter af ON af.filter_id = fv.filter_id
               WHERE CASE af.match
@@ -108,16 +121,15 @@ public interface AssetFilterDAO {
                                AND fv.date <= coalesce(CAST(af.lte AS date), fv.date)
               END
           ) matched
-          GROUP BY matched.assets_id
+          GROUP BY matched.study_id
           HAVING count(*) = (SELECT count(*) FROM asset_filter)
       )
-      SELECT sd.dataset_id
-      FROM dataset_search_document sd
-      LEFT JOIN study_assets s ON s.assets = sd.document #> '{study,assets}'
-      WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
-        AND (NOT EXISTS (SELECT 1 FROM asset_filter)
-             OR s.assets_id IN (SELECT p.assets_id FROM passing_assets p))
-      ORDER BY sd.dataset_id
+      SELECT s.dataset_id
+      FROM study_id_value s
+      JOIN dataset d ON d.dataset_id = s.dataset_id
+      WHERE NOT EXISTS (SELECT 1 FROM asset_filter)
+         OR d.study_id IN (SELECT p.study_id FROM passing_assets p)
+      ORDER BY s.dataset_id
       """)
   List<Integer> findDatasetIdsWithMatchingAssets(
       @Bind("datasetIds") List<Integer> datasetIds, @Bind("filters") String filters);
@@ -159,22 +171,12 @@ public interface AssetFilterDAO {
           FROM jsonb_array_elements(CAST(:filters AS jsonb)) WITH ORDINALITY AS f(value, ordinality)
       ),
       study_document AS (
-          SELECT DISTINCT ON (study.study_id) study.study_id, sd.dataset_id, sd.document
+          SELECT DISTINCT ON (d.study_id) d.study_id, sd.dataset_id, sd.document
           FROM dataset_search_document sd
-          CROSS JOIN LATERAL (
-              SELECT CASE WHEN jsonb_typeof(sd.document #> '{study,studyId}') = 'number'
-                          THEN (sd.document #> '{study,studyId}')::numeric
-                     END AS number
-          ) study_number
-          CROSS JOIN LATERAL (
-              SELECT CASE WHEN study_number.number = trunc(study_number.number)
-                               AND study_number.number BETWEEN -2147483648 AND 2147483647
-                          THEN study_number.number::int
-                     END AS study_id
-          ) study
+          JOIN dataset d ON d.dataset_id = sd.dataset_id
           WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
-            AND study.study_id IS NOT NULL
-          ORDER BY study.study_id, sd.dataset_id
+            AND sd.document #> '{study,studyId}' = to_jsonb(d.study_id)
+          ORDER BY d.study_id, sd.dataset_id
       ),
       asset_row AS (
           SELECT s.study_id, s.dataset_id, list.name AS list, asset.ordinality - 1 AS position,

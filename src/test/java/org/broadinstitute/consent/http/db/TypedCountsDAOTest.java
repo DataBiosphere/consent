@@ -17,6 +17,7 @@ import static org.broadinstitute.consent.http.service.search.SearchAssetType.WOR
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,10 +39,27 @@ class TypedCountsDAOTest extends DAOTestHelper {
     userId = createUser().getUserId();
   }
 
-  /** A published dataset whose document has the study, with the asset lists given as JSON. */
-  private Integer dataset(int studyId, String assets) {
+  private final Map<Integer, Integer> studies = new HashMap<>();
+
+  /** The study that a test names by a small key. */
+  private Integer study(int key) {
+    return studies.computeIfAbsent(key, k -> createStudy());
+  }
+
+  /**
+   * A published dataset in the study of the key, whose document has that study, with the asset
+   * lists given as JSON.
+   */
+  private Integer dataset(int studyKey, String assets) {
+    return dataset(studyKey, studyKey, assets);
+  }
+
+  /** A dataset whose document holds the study it was in when the document was last written. */
+  private Integer dataset(int studyKey, int documentStudyKey, String assets) {
+    Integer studyId = study(documentStudyKey);
     Integer datasetId =
         datasetDAO.insertDataset("dataset " + UUID.randomUUID(), userId, null, null, null);
+    datasetDAO.updateStudyId(datasetId, study(studyKey));
     jdbi.useHandle(
         h ->
             h.createUpdate(
@@ -99,6 +117,21 @@ class TypedCountsDAOTest extends DAOTestHelper {
     Integer higher = dataset(7, "{\"models\": [{\"modelId\": 1}, {\"modelId\": 2}]}");
 
     assertEquals(1L, counts(List.of(higher, lower)).get(MODELS));
+  }
+
+  @Test
+  void countsNoAssetOfADocumentThatHoldsTheFormerStudy() {
+    Integer moved = dataset(1, 2, "{\"models\": [{\"modelId\": 1}]}");
+
+    assertEquals(0L, counts(List.of(moved)).get(MODELS));
+  }
+
+  @Test
+  void countsTheAssetsOfTheLowestDocumentThatHoldsTheStudy() {
+    Integer stale = dataset(1, 2, "{\"models\": [{\"modelId\": 1}, {\"modelId\": 2}]}");
+    Integer current = dataset(1, "{\"models\": [{\"modelId\": 1}]}");
+
+    assertEquals(1L, counts(List.of(stale, current)).get(MODELS));
   }
 
   @Test
