@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import org.broadinstitute.consent.http.db.AssetFacetDAO;
 import org.broadinstitute.consent.http.db.AssetFilterDAO;
 import org.broadinstitute.consent.http.db.TypedCountsDAO;
 import org.broadinstitute.consent.http.db.TypedCountsDAO.StudyDatasetCounts;
@@ -17,12 +18,14 @@ import org.broadinstitute.consent.http.service.search.DatasetProjection;
 import org.broadinstitute.consent.http.service.search.DatasetRowClass;
 import org.broadinstitute.consent.http.service.search.SearchAssetType;
 import org.broadinstitute.consent.http.service.search.SearchOperation;
+import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
+import org.broadinstitute.consent.http.service.search.TypedSearchResponse.FacetBucket;
 import org.jdbi.v3.core.Jdbi;
 
 /**
  * The totals of the {@code counts} view over the visible datasets of a request: each total equals
  * the {@code total} of its view for the same scope and filters (docs/plans/typed-search-counts.md,
- * section 2).
+ * section 2). It also counts the asset rows of each facet value of an {@code assets} request.
  *
  * <p>A study, and each asset row of it, counts if one of its datasets passes the dataset filters by
  * itself, its study passes the asset filters, and its row class shows the assets of the study. A
@@ -30,15 +33,17 @@ import org.jdbi.v3.core.Jdbi;
  */
 public class TypedCountsService {
 
-  // No class of the counts scopes has fields that depend on the projection.
+  // No row class of the library and owned scopes has fields that depend on the projection.
   private static final DatasetProjection PROJECTION = DatasetProjection.LIBRARY;
 
+  private final AssetFacetDAO assetFacetDAO;
   private final AssetFilterDAO assetFilterDAO;
   private final TypedCountsDAO typedCountsDAO;
   private final TypedDatasetFilterService typedDatasetFilterService;
 
   @Inject
   public TypedCountsService(Jdbi jdbi, TypedDatasetFilterService typedDatasetFilterService) {
+    this.assetFacetDAO = jdbi.onDemand(AssetFacetDAO.class);
     this.assetFilterDAO = jdbi.onDemand(AssetFilterDAO.class);
     this.typedCountsDAO = jdbi.onDemand(TypedCountsDAO.class);
     this.typedDatasetFilterService = typedDatasetFilterService;
@@ -77,6 +82,29 @@ public class TypedCountsService {
       total.assetType().ifPresent(type -> totals.put(total, assetRows.get(type)));
     }
     return totals;
+  }
+
+  /**
+   * The facets of an {@code assets} request: the option corpus of a tab. The caller leaves out the
+   * filters on the facet keys of the tab (typed search contract, section 2).
+   *
+   * @param datasetIds The visible datasets under the rules of the {@code assets} view, already
+   *     narrowed by the search text of the request; this method applies no search
+   * @param rowClasses The class of each visible row
+   * @return The buckets of each facet, in the order of the request
+   */
+  public Map<String, List<FacetBucket>> countAssetFacets(
+      Collection<Integer> datasetIds,
+      Map<Integer, DatasetRowClass> rowClasses,
+      DatasetFilters datasetFilters,
+      SearchAssetType assetType,
+      List<AssetFilter> assetFilters,
+      List<TypedSearchRequest.Facet> facets) {
+    return assetFacetDAO.findAssetFacets(
+        withAssets(matching(datasetIds, rowClasses, datasetFilters), rowClasses),
+        assetType,
+        assetFilters,
+        facets);
   }
 
   private List<Integer> matching(
