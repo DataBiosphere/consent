@@ -73,10 +73,10 @@ future requirements such as fine-grained access control.
 | People | Four people on the team can do duos-ui work. All four can work on this migration. |
 | Cost | ES has a recurring yearly fee. The team expects the fee to increase. |
 | Compliance | A compliance requirement applies to the hosting of each data store, and it is a cause of the ES cost. The PostgreSQL databases already satisfy it. A replacement must not add a new system that needs a compliance approval. |
-| Data size | About 6,000 datasets in dev and in production. The team expects more than 10,000 in the next two quarters. The count will only increase. |
+| Data size | About 6,000 datasets in dev and in production. The team expects more than 10,000 in the next two quarters. The count will only increase. Forecast of 2026-12-16: about 10 times more datasets. The forecast gives no base and no date. This plan uses 10 times the 10,000 expected soon: a design size of 100,000 datasets (section 4.1). |
 | Approval | Product must approve server-owned visibility rules (section 7.4). |
 | Database host | The databases are Cloud SQL instances. Cloud SQL permits only the extensions on its supported list. |
-| Database version | The move from PostgreSQL 16 to 18 is in progress (`postgres-18-upgrade-plan.md`). The tests stay on PostgreSQL 16 until the production upgrade. Thus SQL that needs version 17 or later fails in the tests and cannot go to production before that upgrade. |
+| Database version | Production moved from PostgreSQL 16 to 18.6 on 2026-11-23 (`postgres-18-upgrade-plan.md`). The tests use 18.7. Thus SQL that needs version 17 or later is possible now. The tests cannot find a problem that only 18.6 has. |
 | Connections | The production database has a fixed connection limit. All search load moves to this database. |
 | Two repositories | The browser builds the ES queries. Thus most options change duos-ui too. |
 | Existing contract | `es-access-contract.md` is neutral between the two ES mechanisms, Epic D and Epic E. It does not name PostgreSQL. Its dimension matrix and its field classification do not depend on ES, so this plan applies them to a PostgreSQL search too. |
@@ -327,12 +327,42 @@ and it makes a comparison with ES possible document by document. Storage A or st
 field at a time. A view can later replace the table and the writes that keep it current; that is
 separate work, left out of this migration mainly because of time (section 9).
 
-Data size: the table holds about 6,000 rows now and more than 10,000 soon. This is small for
-PostgreSQL. A full scan of the table is fast at this size, so most filters do not need an index.
-The `tsvector` column gets a GIN index. Measure before the team adds more indexes. The size does
-not change the choice between storage A and storage B. The size helps storage C1 and storage C2:
-the joins and a full refresh are small at this size. But only a measurement can show that they are
-fast enough (see the notes for storage C).
+Data size: the table will hold one row for each published dataset. There are about 6,000 datasets
+now, and more than 10,000 soon. On 2026-12-16 the team forecast about 10 times more. Design and
+measure for 100,000 rows.
+
+- **Text search needs stored search text and an index.** The `tsvector` column gets a GIN index
+  ([DT-4731](https://broadworkbench.atlassian.net/browse/DT-4731)). The first version of the text
+  match ([#3497](https://github.com/DataBiosphere/consent/pull/3497), DT-4516) has neither, so for
+  each search it builds the search text of each visible dataset again, one field value at a time,
+  until a value matches. In a rough test of that query on 2026-12-16, the table had 100,000
+  synthetic datasets with 26 fields each, on a developer machine. One text match took 2.8 seconds
+  for a caller who sees 10,000 of them, about 14 seconds for 50,000, and about 28 seconds for all
+  100,000. The contract gives all the queries of one request 30 seconds
+  (`typed-search-contract.md`, section 8). The test did not measure stored text without an index.
+- **Keep the field permissions in the index.** A caller can search only some fields (section 7.2),
+  and a phrase must stay in one field value (section 4.2). One `tsvector` of all the fields does not
+  do this by itself. DT-4731 decides how.
+- **Measure the other queries.** An earlier version of this plan said that most filters do not need
+  an index, because a full scan is fast with 10,000 rows. This plan has no measurement of it with
+  100,000 rows. [DT-4541](https://broadworkbench.atlassian.net/browse/DT-4541) measures the filters,
+  the sorts, the tab counts, and the facets. Add an index only where the measurement shows the need.
+- **Measure the large writes.** The writes for the published datasets of a DAC (section 4.1b, rows
+  12 and 13) can also grow. Measure them for the largest DAC of production, and for a generated DAC
+  of 20,000 datasets. That size is an assumption: the largest DAC has 20% of the datasets in the
+  large presets of the test data (`SearchCorpusBulk`).
+  - Row 12, the conversion to external, took about 12 seconds for 2,000 published datasets in a
+    local test. If the time grows in proportion, 20,000 datasets take about 2 minutes. This is one
+    transaction, and it locks each of those datasets.
+  - Row 13, the rule toggle, took 0.1 to 0.7 seconds for 2,000 datasets in a local test. In
+    proportion, 20,000 datasets take about 1 to 7 seconds.
+  - **Proposed limit: 30 seconds** for each of the two writes, with 20,000 datasets. The team must
+    agree on it. Row 12 probably does not meet it without a change. One option is to convert in
+    batches, but then a failure can leave a DAC with only some of its datasets converted.
+- **The storage decision stays.** The larger size does not change the choice of storage B. Storage A
+  has no stored search text to index. The writes of storage B also grow, so measure them (above).
+  With 100,000 rows, the joins of storage C1 and a full refresh of storage C2 can be slow. Measure
+  them at that size before the team selects a view later (see the notes for storage C).
 
 Personal data (section 3.1a): storage B and storage C2 store a copy of each personal data field.
 Storage A and storage C1 store no copy. In each storage type, the response projection decides which
@@ -387,7 +417,7 @@ conclusions are the opinion of the author:
   `psql` can all read.
 - **C1 has no index of its own.** The search box needs a `tsvector` over about 70 fields. C1
   computes it across the joins for each dataset on each query. The tab counts run on each filter
-  change. This can be fast enough at 10,000 rows. Measure it before the team selects C1.
+  change. Measure it with 100,000 datasets before the team selects C1.
 - **C2 cannot change one row.** `REFRESH MATERIALIZED VIEW` replaces the full contents. A
   registration, an admin publish, and an admin removal (section 4.1a) each need a full refresh
   before search shows the change.
@@ -630,6 +660,8 @@ Notes for the map:
 - **Row 12** builds each document that it converts: about 12 seconds for 2000 published datasets
   in a local test with small documents. A measurement for the largest DAC of production is
   still necessary.
+- **Row 15, as built:** `POST /api/dataset/index/search-rows` builds the PostgreSQL rows, page by
+  page. `POST /api/dataset/index` sends documents to Elasticsearch and builds no PostgreSQL row.
 - **Row 15** publishes nothing. It builds a row only for a dataset with `indexed_date`. The first
   fill and a change to the document shape use this operation (sections 4.1 and 4.1a). A failure
   for one dataset rolls back only that dataset. The operation reports the failure and continues.
@@ -1324,7 +1356,8 @@ date.
 | --- | --- | --- |
 | Agreement on the request, and product approval of the visibility rules | Phases 3 to 5 need them | Not known. The plan asks for both in the sprint that ends 9 December. |
 | Phase 3, then phase 4 | Phase 4 extends the service of phase 3 | About 2 to 3 weeks with two people |
-| Phase 6 | The replay needs the complete service of phases 3 and 4. The generated data and the list of query pairs do not, so that part can start earlier. | About 1 to 2 weeks after phase 4 |
+| Text search, in this sequence: the stored search text and its index ([DT-4731](https://broadworkbench.atlassian.net/browse/DT-4731)), its use in the views ([DT-4732](https://broadworkbench.atlassian.net/browse/DT-4732)), and the load test ([DT-4541](https://broadworkbench.atlassian.net/browse/DT-4541)) | Each one needs the one before it. DT-4732 and the load test also need the views of phases 3 and 4. Only step 4 of the switch and the steps after it must wait for this work. | About 5 to 7 days: 2 to 3 days, 2 to 3 days, and about 1 day (sizes M, M, and S in section 6) |
+| Phase 6 | The replay starts at step 4 of the switch, so it needs phases 3 and 4 and the text search work. The generated data and the list of query pairs do not, so that part can start earlier. | About 1 to 2 weeks. The replay part comes after the text search work. |
 | Step 6 of the switch: observe one release | A fixed wait | One release cycle. The team must give its length. |
 | Step 8 of the switch: measure zero ES traffic | A fixed wait | The agreed period. The team must give its length. |
 | The callers that are not duos-ui: the TDR UI, two Python sources, and one external script | The date of each change is not in the control of the team | Not known (section 9.5) |
@@ -1341,9 +1374,9 @@ A sequence that puts no completion in the holiday sprint, if each item starts on
 | Sprint end | Work that must be complete |
 | --- | --- |
 | 9 December | Request agreed. Product approval. Phases 1 and 2. Steps 1 to 3 of the switch, which need only phase 1. Phase 3 started. |
-| 23 December | Phases 3 and 4. Phase 5 in progress. Generated data and the list of query pairs of phase 6. |
+| 23 December | Phases 3 and 4. The stored search text and its index (DT-4731). Phase 5 in progress. Generated data and the list of query pairs of phase 6. |
 | 6 January | Nothing. The work days that remain are spare time for phase 5 and for late items. |
-| 20 January | Phase 5. Phase 6, with the replay. Steps 4 and 5 of the switch. |
+| 20 January | Phase 5. Before step 4: text search in the views (DT-4732), then the load test with generated data (DT-4541). Phase 6, with the replay. Steps 4 and 5 of the switch, with the load test of the environment between them. |
 | 3 February | Step 6 (observe one release), step 7, and step 8 (zero traffic). |
 
 Conclusions:
@@ -1353,6 +1386,11 @@ Conclusions:
   renewal date that this plan uses.
 - The last sprint must hold two waits: one release cycle and the zero-traffic period. If the sum
   of the two is more than two weeks, the milestone moves again.
+- **The date of 3 February is at risk.** The sprint that ends 20 January must hold DT-4732, the load
+  test with generated data, step 4, the replay, the load test of the environment, and step 5. It
+  must also hold the end of phase 5. If DT-4731 or
+  the views of phases 3 and 4 are late, or if the load test finds a problem, step 4 and each later
+  step move.
 - The holiday sprint is the only spare time. A late approval, or transaction work in phase 1 that
   is larger than its size (section 9.1), uses it.
 - The exact renewal date is now important (question 1 in section 11). If the renewal is late in
@@ -1381,8 +1419,20 @@ These numbers are estimates. The team has not checked the sizes or the two waits
    (section 4.1). Then compare the table with the published set (second gate in section 9.4). Do
    not continue with a difference.
 4. Release the new endpoint. The old endpoints stay. Set the dashboard switch to PostgreSQL in
-   this step, one environment at a time. Start the replay of the query pairs (section 9.4).
-5. Change duos-ui to the new endpoint behind a feature flag.
+   this step, one environment at a time. Start the replay of the query pairs (section 9.4). These
+   conditions must be true before this step:
+   - The table has the stored search text and its index (DT-4731), and the views use them (DT-4732).
+   - The rows from before DT-4731 have their search text. Step 3 filled those rows before the column
+     existed. If PostgreSQL generates the column, the migration fills it. If the write path sets the
+     column, first wait until each instance runs the code that writes it. Then build the rows again
+     with `POST /api/dataset/index/search-rows`, page by page, and correct each row in `failed`. If
+     you build the rows earlier, an old instance can change a document and leave its old search text.
+   - The check of the search text finds no row without it (second gate in section 9.4).
+   - The load test with generated data meets its limits (DT-4541). The part of that test that
+     measures an environment needs the new endpoint, so it comes before step 5.
+5. Change duos-ui to the new endpoint behind a feature flag. Before you set the flag on in an
+   environment, do the part of the load test that measures that environment, and correct each
+   problem (DT-4541).
 6. Observe one release. Compare results and database load. In this period:
    - Change `AssetLookupDAO` to the PostgreSQL publication state. Test a publication and a removal.
    - Measure the HTTP traffic on the two old search endpoints, by caller. ES traffic is not a
@@ -1446,7 +1496,8 @@ production data.
   - Each asset type and each asset field that a filter uses.
   - Studies that are not public, datasets without a study, and controlled datasets without approval.
   - Identifiers, email addresses, and URLs in the text fields.
-  - The quantity of production: about 10,000 datasets.
+  - The expected quantity of production: about 10,000 datasets. The load test
+    ([DT-4541](https://broadworkbench.atlassian.net/browse/DT-4541)) also needs 100,000 datasets.
 - **Real data** is compared in the deployed environment, without an export. The method is a
   replay of query pairs:
   - The old endpoints get raw ES JSON, and the new endpoint gets a typed request. No translator
@@ -1482,7 +1533,7 @@ have that column set. The comparison shows this.
 The fill uses the agreed set only after the three sets agree, or after each difference has a
 decision.
 
-**Search table check (second gate, for steps 3 and 6 of the switch)**
+**Search table check (second gate, for steps 3, 4, and 6 of the switch)**
 
 The first gate compares three sets that exist before the fill. It cannot find a row that the fill
 or a live write omitted or added. Thus a second comparison is necessary:
@@ -1491,6 +1542,10 @@ or a live write omitted or added. Thus a second comparison is necessary:
   (`indexed_date`, after the first gate corrected it).
 - A missing row and an extra row are each a defect. Correct the cause, not only the row.
 - Do the comparison after the fill, and again before PostgreSQL reads start for users.
+- Before step 4, also check that each row has its search text. The comparison of ids cannot find a
+  row without it, and a text search does not find that dataset. Do this check after the build
+  that step 4 requires. It finds search text that is absent, not search text that is old. An empty search text is
+  correct only for a document with no words to search.
 - Keep the comparison as an admin check that can run at any time after the switch.
 - The comparison of ids cannot find a row that exists but has old content. An example is a row
   with a wrong `soApprovalModel` after a failed write for a DAC rule toggle, because that field
@@ -1606,9 +1661,9 @@ A caller that is not duos-ui gets the server-owned visibility rules too, and its
 
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
-| The date | A late finish causes a renewal for one more year. The sequence in section 9.1a ends about 3 February, after the target. | Start phases 1 and 2 now. Get the exact renewal date. Ask if a short renewal is possible. |
+| The date | A late finish causes a renewal for one more year. The sequence in section 9.1a ends about 3 February, after the target, and the text search work puts that date at risk. | Start phases 1 and 2 now. Get the exact renewal date. Ask if a short renewal is possible. |
 | Search box parity | Users find different results | The team accepts small differences that are documented. The parity test finds them. `pg_trgm` for identifiers. |
-| Database load | Tab counts run on each filter change. The database connection limit is fixed. | The data is small (about 6,000 to 10,000 rows), so each query is short. Measure in the deployed environment and with generated data of the same quantity. Combine the counts and the page into one request. |
+| Database load | Tab counts run on each filter change. The database connection limit is fixed. | The forecast is about 10 times more datasets (section 4.1), so queries that scan the table will take longer. Measure in the deployed environment, and with generated data of 100,000 datasets (DT-4541). Before step 4 of the switch, add the stored search text and its index (DT-4731), and do the load test with generated data (section 9.2). Get all the tab counts in one `counts` request. |
 | Stale documents | Same as today under storage B | Accept for now. Move fields to live joins or to a standard view later (section 4.1). |
 | Result order | Order without a sort changes | Define a default sort. |
 | A failed search write stops the change of the user | Today an index failure causes a log entry, and the registration, the update, or the DAC rule toggle of the user still succeeds. With the row write in the transaction, an exception in the document builder or in the write rolls back that change. | **Accepted (DT-4504): the change fails** (section 4.1b). The builder reads only the database and makes no remote call, so the causes are a database error or a defect in the builder. The team must monitor these errors after the writes start in step 2 of the switch. The other behavior, a log entry and a repair later, was not selected: it needs a savepoint around the row write or a row write after the commit, it brings back a stale row, and it needs a content check. |
@@ -1622,7 +1677,9 @@ A caller that is not duos-ui gets the server-owned visibility rules too, and its
 2. ~~What is the yearly ES cost?~~ **Answered:** the team knows the fee and expects an
    increase. This document does not record the amount. See section 1.3.
 3. ~~How many datasets are in production?~~ **Answered:** about 6,000 in dev and in production, and
-   more than 10,000 in the next two quarters. Open part: the number of studies.
+   more than 10,000 in the next two quarters. On 2026-12-16 the team forecast about 10 times more
+   datasets. Open parts: the base and the date of that growth, and the
+   number of studies.
 4. ~~Can duos-ui changes occur in this period?~~ **Answered:** yes. Four people on the team can do
    duos-ui work, and all four can work on this migration.
 5. ~~Does a client other than duos-ui call the two search endpoints?~~ **Answered (DT-4505):** yes.
@@ -1651,7 +1708,7 @@ A caller that is not duos-ui gets the server-owned visibility rules too, and its
     possible only with a yes (section 4.1).
 11. *(Not needed for this migration: storage C is not part of it, DT-4501. Answer it, with an owner,
     before the team selects a view later.)* How long does a search box query take on a standard view
-    with 10,000 datasets? Storage C1 is possible only if this time is acceptable (section 4.1).
+    with 100,000 datasets? Storage C1 is possible only if this time is acceptable (section 4.1).
 12. For product: two asset filters can match two different assets of one study today, and the
     study and dataset tabs then show that study. Must the new search keep this, or must the two
     filters match the same asset (section 4.2)?
