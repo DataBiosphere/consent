@@ -94,6 +94,14 @@ class TypedCountsDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void countsTheAssetsOfTheLowestDatasetOfAStudy() {
+    Integer lower = dataset(7, "{\"models\": [{\"modelId\": 1}]}");
+    Integer higher = dataset(7, "{\"models\": [{\"modelId\": 1}, {\"modelId\": 2}]}");
+
+    assertEquals(1L, counts(List.of(higher, lower)).get(MODELS));
+  }
+
+  @Test
   void givesEachTypeAZeroWithoutRows() {
     Map<SearchAssetType, Long> zero =
         Arrays.stream(SearchAssetType.values()).collect(Collectors.toMap(type -> type, type -> 0L));
