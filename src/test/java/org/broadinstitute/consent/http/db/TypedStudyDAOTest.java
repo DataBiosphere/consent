@@ -359,6 +359,18 @@ class TypedStudyDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void testAStaleFirstDocumentDoesNotChangeTheSortPosition() {
+    Integer apple = study();
+    Integer banana = study();
+    Integer former = study();
+    new Row(apple, term(former, "Former")).publish();
+    new Row(apple, term(apple, "Apple")).publish();
+    new Row(banana, term(banana, "Banana")).publish();
+
+    assertEquals(List.of(apple, banana), order(StudySortKey.STUDY_NAME, false));
+  }
+
+  @Test
   void testTermsSummariesOrderByDatasetCountThenValueAndKeepTen() {
     Integer studyId = study();
     Row hidden = new Row(studyId, term(studyId, "name"));
