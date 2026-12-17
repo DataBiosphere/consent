@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.db;
 import java.util.List;
 import java.util.Map;
 import org.jdbi.v3.sqlobject.config.KeyColumn;
+import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.config.ValueColumn;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.customizer.BindMethods;
@@ -135,6 +136,56 @@ public interface VisibleDatasetDAO {
       ORDER BY d.dataset_id
       """)
   List<Integer> findVisibleDatasetIds(@BindMethods VisibleDatasetQuery query);
+
+  /**
+   * The grants that show each dataset to the caller, for datasets that {@link
+   * #findVisibleDatasetIds} returned under the same query. {@code showsAssets} is false when only
+   * the dataset creator grant or the submitted DAR grant shows the dataset: neither shows the study
+   * or its assets.
+   */
+  @SqlQuery(
+      """
+      SELECT
+          d.dataset_id,
+          d.dac_id,
+          d.study_id,
+          d.create_user_id = :userId AS creator,
+          (
+              (:publicRule = false AND :ownedByCaller = false)
+              OR s.study_id IS NULL
+              OR s.public_visibility IS TRUE
+              OR :privileged
+              OR (:memberGrant AND d.dac_id = ANY(CAST(:callerDacIds AS int[])))
+              OR (:dacLibrary AND d.dac_id = ANY(CAST(:dacLibraryIds AS int[])))
+              OR s.create_user_id = :userId
+              OR EXISTS (
+                  SELECT 1
+                  FROM study_property sp
+                  CROSS JOIN LATERAL (
+                      SELECT CASE WHEN pg_input_is_valid(sp.value, 'jsonb')
+                                  THEN sp.value::jsonb END AS v
+                  ) parsed
+                  CROSS JOIN LATERAL jsonb_array_elements_text(
+                      CASE WHEN jsonb_typeof(parsed.v) = 'array'
+                           THEN parsed.v ELSE '[]'::jsonb END
+                  ) AS custodian(email)
+                  WHERE sp.study_id = s.study_id
+                    AND sp.key = 'dataCustodianEmail'
+                    AND regexp_replace(custodian.email, '^[\\x01-\\x20]+|[\\x01-\\x20]+$', '', 'g')
+                        = :email
+              )
+          ) IS TRUE AS shows_assets
+      FROM dataset d
+      LEFT JOIN study s ON s.study_id = d.study_id
+      WHERE d.dataset_id = ANY(CAST(:rowIds AS int[]))
+      ORDER BY d.dataset_id
+      """)
+  @RegisterConstructorMapper(DatasetGrants.class)
+  List<DatasetGrants> findDatasetGrants(
+      @BindMethods VisibleDatasetQuery query, @Bind("rowIds") List<Integer> rowIds);
+
+  record DatasetGrants(
+      int datasetId, Integer dacId, Integer studyId, boolean creator, boolean showsAssets) {}
 
   /**
    * Whether a study is visible to the caller, with no regard to the datasets that are published: it
