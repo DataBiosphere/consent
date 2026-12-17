@@ -365,8 +365,9 @@ measure for 100,000 rows.
   - Row 13, the rule toggle, took 0.1 to 0.7 seconds for 2,000 datasets in a local test. In
     proportion, 20,000 datasets take about 1 to 7 seconds.
   - **Proposed limit: 30 seconds** for each of the two writes, with 20,000 datasets. The team must
-    agree on it. Row 12 probably does not meet it without a change. One option is to convert in
-    batches, but then a failure can leave a DAC with only some of its datasets converted.
+    agree on it. Row 12 probably does not meet it without a change. If it cannot meet it, keep the
+    conversion in one transaction and agree on a longer limit from the measurement. Do not convert
+    in batches: a failure can then leave a DAC with only some of its datasets converted.
 - **The storage decision stays.** The larger size does not change the choice of storage B. Storage A
   has no stored search text to index. The writes of storage B also grow, so measure them (above).
   With 100,000 rows, the joins of storage C1 and a full refresh of storage C2 can be slow. Measure
@@ -934,7 +935,10 @@ The design of the search box is not complete. Only the last of these points is o
   stored text and the query must use the same rule. `unaccent()` is `STABLE`, and the
   `dataset_phrase_*` functions are `IMMUTABLE`. Thus the team can make those functions `STABLE`,
   which the indexes on the stored text permit, or use an immutable wrapper function, or a text
-  search configuration with the `unaccent` dictionary.
+  search configuration with the `unaccent` dictionary. Each option also needs a build of all the
+  stored text again, as in step 4 of section 9.2. Until then, the
+  text from before the change keeps its accents, and a search for "José" does not find it, with or
+  without the accent.
 
 Add to the parity test (section 9.4): a study with two tags in a branded library, a dataset with
 two tags in the NHGRI or NHLBI library, a user who is only a data custodian of a study, a facet on a
