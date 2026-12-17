@@ -170,25 +170,34 @@ public interface AssetFilterDAO {
                  f.value ->> 'lte' AS lte
           FROM jsonb_array_elements(CAST(:filters AS jsonb)) WITH ORDINALITY AS f(value, ordinality)
       ),
-      study_document AS (
-          SELECT DISTINCT ON (d.study_id) d.study_id, sd.dataset_id, sd.document
+      -- Each use of sd.document decompresses it whole, so each CTE uses it once and keeps a small part.
+      study_id_value AS MATERIALIZED (
+          SELECT sd.dataset_id, sd.document #> '{study,studyId}' AS value
           FROM dataset_search_document sd
-          JOIN dataset d ON d.dataset_id = sd.dataset_id
           WHERE sd.dataset_id = ANY(CAST(:datasetIds AS int[]))
-            AND sd.document #> '{study,studyId}' = to_jsonb(d.study_id)
-          ORDER BY d.study_id, sd.dataset_id
+      ),
+      study_dataset AS MATERIALIZED (
+          SELECT d.study_id, min(s.dataset_id) AS dataset_id
+          FROM study_id_value s
+          JOIN dataset d ON d.dataset_id = s.dataset_id
+          WHERE s.value = to_jsonb(d.study_id)
+          GROUP BY d.study_id
       ),
       asset_row AS (
           SELECT s.study_id, s.dataset_id, list.name AS list, asset.ordinality - 1 AS position,
                  asset.entry, record.id AS record_id
-          FROM study_document s
+          FROM study_dataset s
+          JOIN dataset_search_document sd ON sd.dataset_id = s.dataset_id
+          CROSS JOIN LATERAL (
+              SELECT sd.document #> '{study,assets}' AS assets OFFSET 0
+          ) study
           CROSS JOIN (
               SELECT CAST(:assetList AS text)
               UNION
               SELECT af.list FROM asset_filter af
           ) AS list(name)
           CROSS JOIN LATERAL (
-              SELECT s.document #> ARRAY['study', 'assets', list.name] AS entries
+              SELECT study.assets -> list.name AS entries
           ) source
           CROSS JOIN LATERAL jsonb_array_elements(
               CASE WHEN jsonb_typeof(source.entries) = 'array' THEN source.entries ELSE '[]'::jsonb END
