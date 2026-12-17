@@ -10,6 +10,7 @@ import java.util.List;
  *     library scope
  * @param datasetCreatorGrant Under the public rule, show a caller the datasets they created
  * @param libraryInstitutionNames The library's institution names in lower case
+ * @param libraryOpenAccess Whether the library has each dataset whose access management is open
  */
 public record VisibleDatasetQuery(
     Integer userId,
@@ -25,7 +26,9 @@ public record VisibleDatasetQuery(
     boolean library,
     Integer libraryInstitutionId,
     List<String> libraryInstitutionNames,
-    List<String> libraryTags,
+    List<String> libraryStudyTags,
+    List<String> libraryDatasetTags,
+    boolean libraryOpenAccess,
     boolean dacLibrary,
     List<Integer> dacLibraryIds,
     boolean studyScope,

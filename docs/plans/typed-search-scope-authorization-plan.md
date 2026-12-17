@@ -41,7 +41,7 @@
 2. **Study grants read live datasets, published or not.** A Member of the DAC of an unpublished dataset gets 200 with no rows, not 404. This agrees with `studyPageAccess`.
 3. **Dataset scopes: an unpublished dataset gets 404, for an Admin also.** Only a dataset with a row in `dataset_search_document` is visible. This is the behavior that [DT-4729](https://broadworkbench.atlassian.net/browse/DT-4729) describes. This plan does not change it. Sections 3 and 9 of the contract now say that an Admin gets 404 only for a target that does not exist. Task 5 corrects them.
 4. **Identifiers match the canonical form without regard to case.** `duos-000101` matches. `DUOS-101`, `DUOS-M-000101` and a number that is too large get 404.
-5. **Branded libraries stay closed.** `rulesFor` supports the full library and `myinstitution`. Each other key gets 501 `Library not available: <key>` when a reader asks for its rules. DT-4530 adds the tags and institution names of each brand.
+5. **Branded libraries.** `rulesFor` supports the full library and `myinstitution`. Each other brand first got 501 `Library not available: <key>`. `SearchLibraries` now gives every duos-ui brand its study tags, dataset tags, institution names or open access rule, so no library key gets 501.
 
 ## Out of scope
 
@@ -67,7 +67,7 @@ Each line has a test in the task that the parentheses name.
 | `db/VisibleDatasetDAO.java` | Add the study check and the alias lookup |
 | `service/VisibleDatasetService.java` | Add `isStudyVisible` and `findDatasetIdsByIdentifier` |
 | `service/search/AuthorizedSearch.java` | New: an authorized request and its rules |
-| `service/search/TypedSearchException.java` | Add `notFound` and `libraryNotAvailable` |
+| `service/search/TypedSearchException.java` | Add `notFound` and `libraryNotAvailable` (removed later; see decision 5) |
 | `service/TypedSearchAuthorizationService.java` | New: the target checks |
 | `service/TypedSearchService.java`, `ConsentModule.java` | Call the check before `dispatch` |
 | `assets/paths/typedSearch.yaml`, `docs/plans/typed-search-contract.md` | Add the 404 and the decisions |
@@ -209,7 +209,7 @@ SELECT EXISTS (
 - Produces:
   - `public record AuthorizedSearch(TypedSearchRequest request, SearchCaller caller, Set<Integer> datasetIds)`. `datasetIds` holds the distinct targets of the two dataset scopes, and is empty for each other scope.
   - `public VisibleDatasetRules rulesFor(SearchView rowView)`. A `counts` reader calls it once with `DATASETS`, once with `STUDIES` and once with `ASSETS`. `COUNTS` throws `IllegalArgumentException`.
-  - `TypedSearchException.libraryNotAvailable(String key)`: 501, `Library not available: <key>`
+  - `TypedSearchException.libraryNotAvailable(String key)`: 501, `Library not available: <key>`. Removed later; see decision 5.
   - In `VisibleDatasetService`, a new overload: `public List<Integer> findVisibleDatasetIds(AuthorizedSearch search, SearchView rowView)`. It takes the rules from `search.rulesFor(rowView)`. For `DATASETS` it calls the existing `findVisibleDatasetIds(SearchCaller, VisibleDatasetRules)`. For `STUDIES` and `ASSETS` it calls `findDatasetIdsWithVisibleStudy`, because the dataset creator grant shows a dataset, but not its study or the assets of the study.
 
 - [ ] **Step 1: Write the failing tests.** Use one parameterized test, `eachScopeGetsItsRules`, with one case for each row. The columns are the arguments of `new VisibleDatasetRules(...)`.
@@ -363,7 +363,7 @@ void aFailureOfTheTargetCheckIsAServerErrorWithAFixedMessage() {
 - [ ] **Step 3: Connect the service.** In `TypedSearchService.search`, make the `SearchCaller` once. Call `authorize` inside the existing `try`, then `dispatch`. Add a singleton provider of `TypedSearchAuthorizationService` in `ConsentModule`, and give it to the `TypedSearchService` provider.
 - [ ] **Step 4: Update the documents.**
   - `typedSearch.yaml`: add the 404 with the example `Not found: datasetIds`. Put the target check last in the order in the description. Correct the sentence that says that the server checks the request before it reads any data.
-  - `typed-search-contract.md`: correct the two sentences in sections 3 and 9 that say when an Admin gets 404. A dataset that is not published also gives 404. Add decision 2 to section 3. Add the `Library not available` message to the 501 row of section 9.
+  - `typed-search-contract.md`: correct the two sentences in sections 3 and 9 that say when an Admin gets 404. A dataset that is not published also gives 404. Add decision 2 to section 3. Add the `Library not available` message to the 501 row of section 9 (removed later; see decision 5).
 - [ ] **Step 5: Run the tests.** Run `./mvnw test -Dtest='TypedSearch*Test,AuthorizedSearchTest,VisibleDatasetServiceTest,ConsentModuleTest'`. Expected: PASS. Then run `./mvnw openapi-generator:generate@validate-openapi-spec`. Expected: BUILD SUCCESS.
 - [ ] **Step 6: Commit.** Message: `[DT-4515] Check the targets of a typed search before dispatch`
 

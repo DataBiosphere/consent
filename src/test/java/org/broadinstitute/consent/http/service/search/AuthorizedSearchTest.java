@@ -228,13 +228,20 @@ class AuthorizedSearchTest {
   }
 
   @Test
-  void aBrandedLibraryWithoutRulesFailsClosed() {
+  void aBrandedLibraryGetsItsRules() {
     AuthorizedSearch search =
         search(SearchView.DATASETS, new SearchScope.Library("broad"), "library", null, Set.of());
 
-    TypedSearchException e =
-        assertThrows(TypedSearchException.class, () -> search.rulesFor(SearchView.DATASETS));
-    assertEquals(501, e.status());
-    assertEquals("Library not available: broad", e.getMessage());
+    assertEquals(
+        new VisibleDatasetRules(
+            true,
+            false,
+            false,
+            true,
+            new VisibleDatasetRules.Library(
+                Set.of("The Broad Institute of MIT and Harvard"),
+                Set.of("The Broad Institute of MIT and Harvard"),
+                null)),
+        search.rulesFor(SearchView.DATASETS));
   }
 }
