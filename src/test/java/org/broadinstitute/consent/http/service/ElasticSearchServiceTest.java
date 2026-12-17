@@ -1116,6 +1116,31 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void testIndexDatasetTermsSendsPublishedDatesAsIsoDates() throws IOException {
+    when(esConfig.getDatasetIndexName()).thenReturn("dataset");
+    mockElasticSearchResponse("");
+    StudyTerm study = new StudyTerm();
+    study.setAssets(
+        Map.of(
+            "publications",
+            List.of(Map.of("publishedDate", "2012 Jun 28"), Map.of("publishedDate", "n/a"))));
+    DatasetTerm term = term(1);
+    term.setStudy(study);
+
+    try (var _ = service.indexDatasetTerms(List.of(term))) {
+      verify(esClient).performRequest(request.capture());
+      String sent =
+          new String(
+              request.getValue().getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+      assertEquals(
+          JsonParser.parseString(
+              "{\"datasetId\":1,\"study\":{\"assets\":{\"publications\":"
+                  + "[{\"publishedDate\":\"2012-06-28\"},{}]}}}"),
+          JsonParser.parseString(sent.lines().toList().get(1)));
+    }
+  }
+
+  @Test
   void testIndexDatasetTermsStillAnswersWhenRecordingTheConfirmationFails() throws IOException {
     when(esConfig.getDatasetIndexName()).thenReturn("dataset");
     mockElasticSearchResponse("{\"errors\":false,\"items\":[{\"index\":{\"_id\":\"1\"}}]}");
