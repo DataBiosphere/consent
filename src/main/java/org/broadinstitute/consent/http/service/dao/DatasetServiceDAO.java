@@ -109,7 +109,7 @@ public class DatasetServiceDAO implements ConsentLogger {
           removeCatalogEntries(handle, List.of(dataset.getDatasetId()));
           executeDeleteDataset(dataset, userId);
         });
-    new StudySearchTextCleanup().run(jdbi, searchRowWrites);
+    new StudySearchTextCleanup().run(jdbi);
   }
 
   private void executeDeleteDataset(Dataset dataset, Integer userId) {
@@ -179,7 +179,7 @@ public class DatasetServiceDAO implements ConsentLogger {
           catalogDAO.markRemovedByStudy(study.getStudyId());
           studyDAO.deleteStudyByStudyId(study.getStudyId());
         });
-    new StudySearchTextCleanup().run(jdbi, searchRowWrites);
+    new StudySearchTextCleanup().run(jdbi);
   }
 
   /**
@@ -316,7 +316,7 @@ public class DatasetServiceDAO implements ConsentLogger {
             DatasetPublication.lockForWrite(handle, datasetIds);
             DatasetPublication.remove(handle, userId, datasetIds);
           });
-      new StudySearchTextCleanup().run(jdbi, searchRowWrites);
+      new StudySearchTextCleanup().run(jdbi);
     }
   }
 
@@ -899,7 +899,7 @@ public class DatasetServiceDAO implements ConsentLogger {
   public Integer convertDatasetToStudy(
       Integer datasetId, Integer targetStudyId, Integer newDacId, Supplier<Integer> conversion) {
     Integer studyId = convertInTransaction(datasetId, targetStudyId, newDacId, conversion);
-    new StudySearchTextCleanup().run(jdbi, searchRowWrites);
+    new StudySearchTextCleanup().run(jdbi);
     return studyId;
   }
 

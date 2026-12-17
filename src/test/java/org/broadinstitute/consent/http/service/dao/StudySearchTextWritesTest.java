@@ -122,6 +122,18 @@ class StudySearchTextWritesTest extends DAOTestHelper {
   }
 
   @Test
+  void aDeleteWhileTheWritesAreOffStillDeletesTheText() {
+    publish(first, second);
+    assertTrue(hasText(studyId));
+    new DatasetServiceDAO(jdbi, false)
+        .deleteStudy(
+            studyDAO.findStudyById(studyId),
+            List.of(datasetDAO.findDatasetById(first), datasetDAO.findDatasetById(second)),
+            user);
+    assertFalse(hasText(studyId));
+  }
+
+  @Test
   void aConversionIntoAnotherStudyMovesTheText() {
     Integer target = insertStudy("Target Investigator");
     publish(first);

@@ -11,3 +11,11 @@ properties:
     description: Search rows of datasets that are not published, in id order.
     items:
       type: integer
+  studiesWithoutRows:
+    type: array
+    description: |
+      Studies that were indexed (a `study_search` row) but have no search row left, in id order.
+      A failed cleanup leaves them; the cleanup of the next rebuild page deletes them and their
+      text.
+    items:
+      type: integer

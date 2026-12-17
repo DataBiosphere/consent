@@ -12,6 +12,7 @@ import org.broadinstitute.consent.http.models.SearchRowCheck;
 import org.broadinstitute.consent.http.models.SearchRowRebuild;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.service.dao.SearchRowServiceDAO;
+import org.broadinstitute.consent.http.service.dao.StudySearchTextCleanup;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.transaction.TransactionIsolationLevel;
@@ -33,21 +34,24 @@ public class SearchRowService implements ConsentLogger {
     this.searchRowWrites = searchRowWrites;
   }
 
-  /** Read-only. Both lists come from one snapshot, so they agree with each other. */
+  /** Read-only. The lists come from one snapshot, so they agree with each other. */
   public SearchRowCheck check() {
     return jdbi.inTransaction(
         TransactionIsolationLevel.REPEATABLE_READ,
         handle -> {
           DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
           return new SearchRowCheck(
-              dao.findPublishedWithoutRow(), dao.findRowsWithoutPublication());
+              dao.findPublishedWithoutRow(),
+              dao.findRowsWithoutPublication(),
+              dao.findStudySearchWithoutRows());
         });
   }
 
   /**
    * Builds again the rows of up to {@code limit} published datasets after {@code afterDatasetId},
    * one transaction each, for the first fill and after a change to the document shape. It publishes
-   * nothing. A failed dataset is reported and the page goes on.
+   * nothing. A failed dataset is reported and the page goes on. Each page then deletes the text of
+   * each study that has no search row left, which a failed cleanup can leave.
    *
    * @throws ConsentConflictException while the search row writes are off: a row built then would
    *     not follow later changes
@@ -86,6 +90,7 @@ public class SearchRowService implements ConsentLogger {
     SearchRowRebuild result =
         new SearchRowRebuild(
             rebuilt, skipped, failed, found.size() > limit ? datasetIds.getLast() : null);
+    new StudySearchTextCleanup().run(jdbi);
     logInfo("Search row rebuild finished: %s".formatted(result));
     return result;
   }
