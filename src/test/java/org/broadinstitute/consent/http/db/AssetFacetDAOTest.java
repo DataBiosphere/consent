@@ -160,6 +160,20 @@ class AssetFacetDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void bucketsTheAssetsOfTheLowestDatasetOfAStudy() {
+    Integer lower = dataset(1, "{\"models\": [{\"modelId\": 1, \"license\": \"MIT\"}]}");
+    Integer higher =
+        dataset(
+            1,
+            """
+            {"models": [{"modelId": 1, "license": "MIT"}, {"modelId": 2, "license": "MIT"}]}
+            """);
+
+    assertEquals(
+        List.of(bucket("MIT", 1)), facet(List.of(higher, lower), MODELS, facet(MODEL_LICENSE)));
+  }
+
+  @Test
   void bucketsOnlyTheRowsThatPassTheRowFiltersAndTheStudyFilters() {
     Integer cell =
         dataset(
