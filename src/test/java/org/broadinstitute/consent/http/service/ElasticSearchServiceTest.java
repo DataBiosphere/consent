@@ -1119,14 +1119,16 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
-  void testIndexDatasetTermsSendsPublishedDatesAsIsoDates() throws IOException {
+  void testIndexDatasetTermsSendsAssetDatesAsIsoDates() throws IOException {
     when(esConfig.getDatasetIndexName()).thenReturn("dataset");
     mockElasticSearchResponse("");
     StudyTerm study = new StudyTerm();
     study.setAssets(
         Map.of(
             "publications",
-            List.of(Map.of("publishedDate", "2012 Jun 28"), Map.of("publishedDate", "n/a"))));
+            List.of(Map.of("publishedDate", "2012 Jun 28"), Map.of("publishedDate", "n/a")),
+            "presentations",
+            List.of(Map.of("date", "2012/6/8"))));
     DatasetTerm term = term(1);
     term.setStudy(study);
 
@@ -1138,7 +1140,8 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
       assertEquals(
           JsonParser.parseString(
               "{\"datasetId\":1,\"study\":{\"assets\":{\"publications\":"
-                  + "[{\"publishedDate\":\"2012-06-28\"},{}]}}}"),
+                  + "[{\"publishedDate\":\"2012-06-28\"},{}],"
+                  + "\"presentations\":[{\"date\":\"2012-06-08\"}]}}}"),
           JsonParser.parseString(sent.lines().toList().get(1)));
     }
   }

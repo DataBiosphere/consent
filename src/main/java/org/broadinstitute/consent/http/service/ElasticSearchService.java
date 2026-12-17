@@ -218,7 +218,7 @@ public class ElasticSearchService implements ConsentLogger {
         dsTerm -> {
           bulkApiCall.add(BULK_HEADER.formatted(getIndexKey(), dsTerm.getDatasetId()));
           JsonElement document = GsonUtil.getInstance().toJsonTree(dsTerm);
-          bulkApiCall.add(GsonUtil.getInstance().toJson(PublishedDates.normalize(document)) + "\n");
+          bulkApiCall.add(GsonUtil.getInstance().toJson(AssetDates.normalize(document)) + "\n");
         });
 
     Request bulkRequest =

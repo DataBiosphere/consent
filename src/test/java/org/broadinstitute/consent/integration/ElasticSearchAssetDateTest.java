@@ -23,11 +23,13 @@ import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** Prod's dataset index typed the published date as a date, from the first value it saw. */
-@DisplayName("A PubMed published date indexes into a date-typed field")
-class ElasticSearchPublishedDateTest extends ElasticSearchContainerTests {
+/** Prod's dataset index typed the asset dates as dates, from the first values it saw. */
+@DisplayName("A free-text asset date indexes into a date-typed field")
+class ElasticSearchAssetDateTest extends ElasticSearchContainerTests {
 
   private static final String INDEX = "dataset";
+  private static final String PRESENTATIONS = "presentations";
+  private static final String DATE = "date";
 
   private static ElasticSearchService service() {
     Jdbi jdbi = mock(Jdbi.class);
@@ -46,8 +48,12 @@ class ElasticSearchPublishedDateTest extends ElasticSearchContainerTests {
   }
 
   private static DatasetTerm term(int datasetId, String publishedDate) {
+    return term(datasetId, "publications", "publishedDate", publishedDate);
+  }
+
+  private static DatasetTerm term(int datasetId, String list, String field, Object value) {
     StudyTerm study = new StudyTerm();
-    study.setAssets(Map.of("publications", List.of(Map.of("publishedDate", publishedDate))));
+    study.setAssets(Map.of(list, List.of(Map.of(field, value))));
     DatasetTerm term = new DatasetTerm();
     term.setDatasetId(datasetId);
     term.setStudy(study);
@@ -90,5 +96,48 @@ class ElasticSearchPublishedDateTest extends ElasticSearchContainerTests {
                 term(5, "2012-06-28T10:15:30.")))) {
       assertEquals(200, response.getStatus());
     }
+  }
+
+  @Test
+  void aPresentationDateIndexesAfterAnIsoDateTypedTheField() throws Exception {
+    recreateIndex(INDEX, "{\"settings\":{\"number_of_shards\":1,\"number_of_replicas\":0}}");
+    ElasticSearchService service = service();
+    try (var first =
+        service.indexDatasetTerms(List.of(term(1, PRESENTATIONS, DATE, "2012-06-28")))) {
+      assertEquals(200, first.getStatus());
+    }
+    assertThrows(
+        ResponseException.class,
+        () ->
+            indexDocument(
+                INDEX,
+                "0",
+                "{\"study\":{\"assets\":{\"presentations\":[{\"date\":\"2012 May\"}]}}}"),
+        "the field must be a date, as in prod");
+
+    try (var response =
+        service.indexDatasetTerms(
+            List.of(
+                term(2, PRESENTATIONS, DATE, "2012 May"),
+                term(3, PRESENTATIONS, DATE, "2012/6/8")))) {
+      assertEquals(200, response.getStatus());
+    }
+  }
+
+  @Test
+  void aModelMoratoriumIndexesAfterAnIsoDateTypedTheField() throws Exception {
+    recreateIndex(INDEX, "{\"settings\":{\"number_of_shards\":1,\"number_of_replicas\":0}}");
+    ElasticSearchService service = service();
+    try (var first = service.indexDatasetTerms(List.of(moratorium(1, "2012-06-28")))) {
+      assertEquals(200, first.getStatus());
+    }
+
+    try (var response = service.indexDatasetTerms(List.of(moratorium(2, "2012 May")))) {
+      assertEquals(200, response.getStatus());
+    }
+  }
+
+  private static DatasetTerm moratorium(int datasetId, String date) {
+    return term(datasetId, "models", "dataUse", Map.of("publicationMoratorium", date));
   }
 }
