@@ -92,6 +92,7 @@ import org.broadinstitute.consent.http.service.SigningOfficialDashboardService;
 import org.broadinstitute.consent.http.service.StudyAssetService;
 import org.broadinstitute.consent.http.service.StudyCommentService;
 import org.broadinstitute.consent.http.service.SupportRequestService;
+import org.broadinstitute.consent.http.service.TypedCountsService;
 import org.broadinstitute.consent.http.service.TypedDatasetFilterService;
 import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
 import org.broadinstitute.consent.http.service.TypedSearchService;
@@ -581,6 +582,13 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   @Singleton
   private TypedDatasetFilterService providesTypedDatasetFilterService(Jdbi jdbi) {
     return new TypedDatasetFilterService(jdbi);
+  }
+
+  @Provides
+  @Singleton
+  private TypedCountsService providesTypedCountsService(
+      Jdbi jdbi, TypedDatasetFilterService typedDatasetFilterService) {
+    return new TypedCountsService(jdbi, typedDatasetFilterService);
   }
 
   @Provides
