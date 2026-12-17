@@ -34,10 +34,10 @@ public record AssetFilterConditions(String json) {
 
   private static final String PREFIX = "study.assets.%s.";
 
-  private static final Set<AssetFilterKey> ACCESS_KEYS =
+  static final Set<AssetFilterKey> ACCESS_KEYS =
       Set.of(AssetFilterKey.MODEL_ACCESS, AssetFilterKey.WORKSPACE_ACCESS);
 
-  private static final Set<String> ACCESS_VALUES =
+  static final Set<String> ACCESS_VALUES =
       Arrays.stream(AccessManagement.values())
           .map(AccessManagement::value)
           .collect(Collectors.toUnmodifiableSet());
@@ -125,8 +125,17 @@ public record AssetFilterConditions(String json) {
   }
 
   private static JsonObject condition(AssetFilterKey key, boolean row, String path, String match) {
-    String list = key.assetType().sourceList();
-    String field = path.substring(PREFIX.formatted(list).length());
+    JsonObject condition = new JsonObject();
+    condition.addProperty("list", key.assetType().sourceList());
+    condition.addProperty("path", jsonPath(key, path));
+    condition.addProperty("match", match);
+    condition.addProperty("row", row);
+    return condition;
+  }
+
+  /** The JSON path of one field of the key in an entry of its asset list. */
+  static String jsonPath(AssetFilterKey key, String path) {
+    String field = path.substring(PREFIX.formatted(key.assetType().sourceList()).length());
     // Strict for a single value, so a stored array is not stepped into where the row reads nothing.
     StringBuilder jsonPath = new StringBuilder(key.list() ? "$" : "strict $");
     for (String name : field.split("\\.")) {
@@ -136,11 +145,6 @@ public record AssetFilterConditions(String json) {
       // Lax mode reads one stored text as a list of that text, as older registrations store it.
       jsonPath.append("[*]");
     }
-    JsonObject condition = new JsonObject();
-    condition.addProperty("list", list);
-    condition.addProperty("path", jsonPath.toString());
-    condition.addProperty("match", match);
-    condition.addProperty("row", row);
-    return condition;
+    return jsonPath.toString();
   }
 }
