@@ -488,7 +488,8 @@ public final class ParityComparison {
       Set<String> extra = new LinkedHashSet<>(ids.onlyTyped());
       Set<String> accepted =
           switch (rule) {
-            case NON_PUBLIC_GRANT -> matching(extra, i -> ctx.nonPublicStudiesWithGrant(caller, i));
+            case NON_PUBLIC_GRANT ->
+                matching(extra, i -> ctx.nonPublicStudiesWithGrant(caller, pair.typed(), i));
             case CUSTODIAN_OWNER ->
                 matching(extra, i -> ctx.datasetsOfCustodianOrCreator(caller, i));
             default -> Set.of();
