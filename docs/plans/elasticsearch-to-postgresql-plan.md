@@ -139,7 +139,7 @@ today.
 | Path | Caller | What it does |
 | --- | --- | --- |
 | `POST /api/dataset/search/index` (v1) | duos-ui, 4 call sites. Also the Terra Data Repo (TDR) UI. The `anvil_tdr_ingest` notebooks have a call in their code (section 9.5). | Sends the client query to `_validate/query`, then to `_search`. Returns the list of `_source` documents. |
-| `POST /api/dataset/search/index/v2` | duos-ui Data Library, Submissions page, Study page. Also one Python script, which is probably the `pyops-service-toolkit` library, and one external script (section 9.5). | Sends the client query to `_search`. Returns the raw ES response, with `hits` and `aggregations`. |
+| `POST /api/dataset/search/index/v2` | duos-ui Data Library, Submissions page, Study page. Also two Ops scripts that use the `pyops-service-toolkit` library, and one external script (section 9.5). | Sends the client query to `_search`. Returns the raw ES response, with `hits` and `aggregations`. |
 | `ElasticSearchDashboardSearchService` | Researcher, DAC, and Signing Official dashboards | Builds aggregation queries on the server. Returns counts. |
 | `ElasticSearchCapabilityResource` | Admin only | Probes the security functions of the cluster. The `/capabilities` operations create and delete API keys and roles in the cluster. `GET /license` and `POST /license/trial` read the license and start a trial. Not a search path. The four operations and their OpenAPI files are part of the removal. |
 | `ElasticSearchHealthCheck` | `/status` | Reads the cluster health. A failure sets `degraded`, not `ok=false`. |
@@ -1609,10 +1609,10 @@ one time in 30 days does not show.
 | Caller | Route | Requests in 30 days | Query | What the caller reads |
 | --- | --- | --- | --- | --- |
 | TDR UI (`https://data.terra.bio`), about 35 users, some from other institutions | v1 | About 400. About 315 with status 200, and 91 with status 401. | Fixed. `must`: `match` on `_type` = `dataset`, `term` on `study.publicVisibility` = `true`, `term` on `dataLocation.keyword` = `TDR Location`. No `size`. | `datasetIdentifier` and `datasetName` |
-| Python script of one Broad user. The probable source is `broadinstitute/pyops-service-toolkit`. | v2 | 1,984. 1,961 with status 200, and 23 with status 429. | In the toolkit: `size: 0` with a `terms` aggregation on `study.studyId` (size 10000) and `top_hits` of `study.*`. Also `wildcard` on `study.phsId.keyword`. | `aggregations`: the study fields and `study.assets.workspaces` |
+| Two Ops scripts that use `broadinstitute/pyops-service-toolkit` (confirmed by the owner, 2026-12-18) | v2 | 1,984. 1,961 with status 200, and 23 with status 429. | In the toolkit: `size: 0` with a `terms` aggregation on `study.studyId` (size 10000) and `top_hits` of `study.*`. Also `wildcard` on `study.phsId.keyword`. | `aggregations`: the study fields and `study.assets.workspaces` |
 | Notebooks in `broadinstitute/anvil_tdr_ingest`, fixed query | v1 | Not seen in the 30 days | `size: 2000`, `match_phrase` on `study.data.tags` = `Platform: AnVIL` | `study.studyId` |
 | Notebooks in `broadinstitute/anvil_tdr_ingest`, the `search_datasets` helper in `utility_duos_scripts.ipynb` | v1 | Not seen in the 30 days | Not fixed. `size: 2000` with a query that the user gives, or a `wildcard` or a `match_phrase` on a field that the user gives. | `datasetId`, `datasetIdentifier`, `datasetName`, `dacId`, `accessManagement`, `dataUse`, and more fields that the user names |
-| `repository-scoping-script` of one user at an external company | v2 | 2, with status 200 | Not known | Not known |
+| `repository-scoping-script` of one user at an external company (confirmed by the owner, 2026-12-18) | v2 | 2, with status 200 | `match_all`, `size: 10000`, `track_total_hits`, sorted by `datasetId`. No filter. | `hits.total.value`, `_id`, and many dataset and study fields (see below) |
 
 - **TDR UI.** The call is `getDuosDatasets` in `src/sagas/repository.ts` of
   `DataBiosphere/jade-data-repo-ui`. It fills the "DUOS Dataset" selector on the Snapshot Overview
@@ -1627,8 +1627,32 @@ one time in 30 days does not show.
   - The query has a `match` on `_type`. If the cluster has no `_type` field, the query returns no
     datasets. The size of the responses in the proxy log can answer this.
 - **The toolkit.** `ops_utils/duos_utils/duos_util.py` sends raw queries to v2 and reads
-  `aggregations` from the raw response. The log does not show that the script of the Broad user is
-  this toolkit. The user agent (`python-requests`) and the route agree with it.
+  `aggregations` from the raw response. The owner confirmed (DT-4725, 2026-12-18) that two scripts
+  use it, and that they send only its two queries:
+  - [`python/get_dbgap_publications.py`](https://github.com/broadinstitute/ops-terra-utils/blob/main/python/get_dbgap_publications.py)
+    in `broadinstitute/ops-terra-utils` uses `find_studies_by_phs_id`. It sends one search for each
+    accession that has publications in dbGaP, from a list of about 3,700 PHS accessions with no
+    duplicates. It is probably the source of the burst in the log (1,984 requests), but the log does
+    not confirm this. It reads `studyId` and `studyName`, and it skips an accession with more than
+    one match. Ops ran it to update the
+    publications in DUOS, and expects to run it again rarely or not at all.
+  - [`StandAloneScripts/find_featured_workspaces_in_duos.py`](https://github.com/broadinstitute/operations-handbook/blob/main/StandAloneScripts/find_featured_workspaces_in_duos.py)
+    in `broadinstitute/operations-handbook` uses `get_all_workspaces`. It matches workspaces by the
+    Terra namespace and name in `study.assets.workspaces[].url`, and reads the study name, the
+    platform, and the access level. It ran one time, some months before this review.
+
+  People run both scripts by hand. No scheduled job uses them. Both use public studies only. Ops can
+  test the replacement.
+- **`repository-scoping-script`.** The owner used it one time, for a survey of the single-cell and
+  spatial datasets in DUOS. It made one live request on 2 December 2026, and later runs read a
+  local copy. The owner has no plan to run it again, but can repeat the survey later. The request
+  gets all datasets in one call and filters the result locally. The script reads these fields from
+  `_source`: `datasetId`, `datasetIdentifier`, `datasetName`, `url`, `dataLocation`,
+  `accessManagement`, `participantCount`, `dataUse.primary[].code` and `.description`,
+  `dataUse.secondary[].code`, `data.tags`, `dac.dacName`, `study.studyId`, `study.studyName`,
+  `study.description`, `study.dataTypes`, `study.phsId`, `study.species`, and `study.phenotype`.
+  The owner maintains the script and can test the replacement. The log shows 2 requests with
+  status 200, and the owner reports one live request. The difference is not important here.
 - **Requests that are not from a caller.** 21 requests had no user email in the log and got status
   401. One of them had the user agent `repository-scoping-script`. A DUOS team member made 11
   manual test requests. These need no migration.
@@ -1664,18 +1688,68 @@ one time in 30 days does not show.
    - The notebooks, `search_datasets` helper: the helper sends a raw query on a field that the
      user gives, so no fixed set of filters replaces it. Ask the owner which fields the users
      search, then decide.
-   - The toolkit, studies by `phsId`: no filter on `phsId`. The toolkit matches the id without a
-     version, and the id with each version.
-   - The toolkit, workspaces: the `studies` view gives only a count of workspaces. The rows are in
-     the `assets` view, which has no row for an entry without an integer record id (DT-4208), and
-     which names the access field `accessManagement`.
+   - The toolkit, studies by `phsId` (`get_dbgap_publications.py`): no filter on `phsId`. The
+     filter must return each study whose `phsId` is the base accession, or starts with the base
+     accession followed by `.`, and must ignore the letter case. `phs002591` must match
+     `phs002591.v2.p1`, and must not match `phs0025910`. The filter must return all matches, because
+     the script skips an accession with more than one match. One row for each study is sufficient.
+   - The toolkit, workspaces (`find_featured_workspaces_in_duos.py`): the `studies` view gives only
+     a count of workspaces. The rows are in the `assets` view, which has no row for an entry without
+     an integer record id (DT-4208). The script reads the `access` field of each workspace. Consent
+     keeps `access` and `accessManagement` as two separate fields, and the `workspaces` row of the
+     `assets` view has only `accessManagement`. That view also leaves out `accessManagement` when
+     the value is missing or is not one of its three values. Decide which value the replacement
+     gives this caller, and what it gives for an older entry. The owner wants all registered
+     workspaces. Low priority: the script ran one time.
+   - `repository-scoping-script`: the paging rules give every dataset of the `library` scope with
+     no filter (`page.limit` is 10,000 at most, and `page.offset` has no limit). That scope leaves
+     out a controlled dataset without DAC approval and a dataset with no study, so the script loses
+     those rows too, in addition to the visibility change below. No dataset projection has
+     all of its fields. The `library` projection has no `data.tags`, `study.description`,
+     `study.dataTypes`, `study.phsId`, `study.species`, or `study.phenotype`.
    - The contract says that no current caller loses a request that works now (contract section
      6). That statement must include these callers, or name them as exceptions.
 
-A caller that is not duos-ui gets the server-owned visibility rules too, and its result changes:
+   **Proposal (DT-4503, 2026-12-18): fields that no projection gives.** If a caller that is not
+   duos-ui needs more fields than a dataset projection gives, do not add a projection for that
+   caller. Do these steps:
 
-- The toolkit and the notebooks send no visibility clause, so they read studies that are not
-  public today. With the typed request they lose those results, unless the user has a grant.
+   1. Give the caller the paging rules.
+   2. Tell the caller to get the study fields with a second request to the `studies` view, joined
+      on `studyId`. Its `library` projection gives `studyDescription`, `dataTypes`, `species`, and
+      `phenotype` (`typed-search-studies.md`, section 5).
+   3. For `phsId` and the tags, tell the caller to use the existing routes. These routes use the
+      access rule of the study page:
+      - `phsId` is the study property `dbGaPPhsID`. `GET /api/dataset/study/{studyId}` returns it.
+      - The study tags are in the study property `data`. The same route returns it.
+      - The dataset tags are in the dataset property `data`.
+        `GET /api/dataset/study/{studyId}/datasets` returns it.
+
+   The workaround does not give study fields for every dataset that the caller sees. The creator
+   of a dataset in a study that is not public sees that dataset, but not the study
+   (`typed-search-contract.md`). The `studies` view leaves out that study, and both routes in step
+   3 return 404, because the study page access rule gives no access to the creator of a dataset
+   only. Those rows get no study fields, unless the caller runs as a user who can see the study.
+
+   Add a projection only if a caller runs again and this workaround is not sufficient. The PHS ID
+   and tag filters are a separate change (DT-4739).
+
+A caller that is not duos-ui gets the server-owned visibility rules too, and its result changes.
+
+**Decision (DT-4503, 2026-12-18): visibility.** Each caller that is not duos-ui follows the
+proposed access rules of the typed search for studies that are not public. No caller gets an
+exception. If a caller needs studies that are not public, the user of that caller must get a grant
+that those rules accept.
+
+- The toolkit, the notebooks, and `repository-scoping-script` send no visibility clause, so they
+  read studies that are not public today. With the typed request they lose those results, unless
+  the user has a grant. The
+  two toolkit scripts need public studies only (DT-4725). If the user who runs a script has a grant,
+  the result can also include studies that are not public. For `get_dbgap_publications.py`, an
+  extra match on an accession makes the script skip that accession, so its output can change. Run
+  the scripts as a user with no grant. The typed contract has no filter on public visibility today.
+  Any other option needs a new filter on the server (for example in DT-4739), or a filter in the
+  script that runs before the script counts the matches for an accession.
 - The TDR query asks only for studies that are public. In the `library` scope the result still
   changes: a user with a grant (for example the Chairperson, Data Submitter, Admin, or Signing
   Official role) also gets studies that are not public, and a controlled dataset appears only with
