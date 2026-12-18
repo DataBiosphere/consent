@@ -1,0 +1,118 @@
+package org.broadinstitute.consent.http.service.search.parity;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.google.inject.Inject;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.broadinstitute.consent.http.db.ParityRuleDAO;
+import org.broadinstitute.consent.http.db.ParityRuleDAO.StudyDataset;
+import org.broadinstitute.consent.http.models.SearchCaller;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
+import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
+import org.broadinstitute.consent.http.service.VisibleDatasetService;
+import org.broadinstitute.consent.http.service.search.DatasetProjection;
+import org.jdbi.v3.core.Jdbi;
+
+/**
+ * The data of the rule checks, from the database. The grants come from the visibility rules of
+ * {@link VisibleDatasetService}; {@link ParityRuleDAO} reads the rest.
+ */
+public class ParityRuleService implements RuleContext {
+
+  /** The public rule, under the grants of a study owner, a dataset creator and a submitted DAR. */
+  private static final boolean PUBLIC_RULE = true;
+
+  /** The datasets of My Data Submissions, as PostgresDashboardSearchService reads them. */
+  private static final VisibleDatasetRules OWNED =
+      new VisibleDatasetRules(false, false, false, false, new OwnedByCaller());
+
+  private final ParityRuleDAO parityRuleDAO;
+  private final VisibleDatasetService visibleDatasetService;
+
+  @Inject
+  public ParityRuleService(Jdbi jdbi, VisibleDatasetService visibleDatasetService) {
+    this.parityRuleDAO = jdbi.onDemand(ParityRuleDAO.class);
+    this.visibleDatasetService = visibleDatasetService;
+  }
+
+  @Override
+  public Set<Integer> nonPublicStudiesWithGrant(SearchCaller c, Collection<Integer> datasetIds) {
+    if (datasetIds.isEmpty()) {
+      return Set.of();
+    }
+    // Without roles and DACs, a dataset of a study that is not public is visible only by a grant.
+    SearchCaller withoutRoles =
+        new SearchCaller(c.userId(), c.email(), Set.of(), Set.of(), Set.of(), c.institutionId());
+    Set<Integer> visible =
+        new HashSet<>(
+            visibleDatasetService.findVisibleDatasetIds(
+                withoutRoles,
+                new VisibleDatasetRules(
+                    PUBLIC_RULE, false, true, false, new Datasets(Set.copyOf(datasetIds)))));
+    visible.retainAll(parityRuleDAO.findDatasetIdsOfNonPublicStudies(List.copyOf(datasetIds)));
+    return visible;
+  }
+
+  @Override
+  public Set<Integer> datasetsOfCustodianOrCreator(SearchCaller c, Collection<Integer> datasetIds) {
+    Set<Integer> owned = new HashSet<>(visibleDatasetService.findVisibleDatasetIds(c, OWNED));
+    owned.retainAll(datasetIds);
+    return owned;
+  }
+
+  @Override
+  public boolean isNonPublicWithoutGrant(
+      SearchCaller c, String view, String projection, JsonNode scope) {
+    if (scope.hasNonNull("studyId")) {
+      int studyId = scope.get("studyId").asInt();
+      return parityRuleDAO.isStudyNonPublic(studyId)
+          && !visibleDatasetService.isStudyVisible(c, studyId, "datasets".equals(view));
+    }
+    Set<Integer> targets = new HashSet<>();
+    if (scope.path("datasetIds").isArray()) {
+      scope.get("datasetIds").forEach(id -> targets.add(id.asInt()));
+    } else if (scope.path("datasetIdentifiers").isArray()) {
+      List<String> identifiers = new ArrayList<>();
+      scope.get("datasetIdentifiers").forEach(id -> identifiers.add(id.asText()));
+      Map<String, Integer> ids = visibleDatasetService.findDatasetIdsByIdentifier(identifiers);
+      if (!ids.keySet().containsAll(identifiers)) {
+        return false;
+      }
+      targets.addAll(ids.values());
+    }
+    if (targets.isEmpty()) {
+      return false;
+    }
+    // The grants of the dataset scope, as AuthorizedSearch.rulesFor applies them: the target is
+    // hidden only when none applies.
+    boolean submittedDarGrant =
+        "datasets".equals(view) && DatasetProjection.DATA_USE.projectionName().equals(projection);
+    Set<Integer> hidden = new HashSet<>(targets);
+    visibleDatasetService
+        .findVisibleDatasetIds(
+            c,
+            new VisibleDatasetRules(
+                PUBLIC_RULE, true, submittedDarGrant, false, new Datasets(targets)))
+        .forEach(hidden::remove);
+    return !hidden.isEmpty()
+        && parityRuleDAO.findDatasetIdsOfNonPublicStudies(List.copyOf(hidden)).containsAll(hidden);
+  }
+
+  @Override
+  public Map<Integer, Set<Integer>> publishedDatasetsOfStudies(Collection<Integer> studyIds) {
+    Map<Integer, Set<Integer>> result = new LinkedHashMap<>();
+    studyIds.forEach(id -> result.put(id, new HashSet<>()));
+    if (!studyIds.isEmpty()) {
+      for (StudyDataset row : parityRuleDAO.findPublishedDatasetsOfStudies(List.copyOf(studyIds))) {
+        result.get(row.studyId()).add(row.datasetId());
+      }
+    }
+    return result;
+  }
+}
