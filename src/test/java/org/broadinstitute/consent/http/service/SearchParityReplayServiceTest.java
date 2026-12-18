@@ -171,6 +171,36 @@ class SearchParityReplayServiceTest {
   }
 
   @Test
+  void aPartialEsResultIsErrorAndNotCompared() throws IOException {
+    for (String partial :
+        List.of(
+            "{\"timed_out\":true,\"hits\":{\"total\":{\"value\":1},\"hits\":[{\"_id\":\"7\"}]}}",
+            "{\"timed_out\":false,\"_shards\":{\"total\":2,\"failed\":1},"
+                + "\"hits\":{\"total\":{\"value\":1},\"hits\":[{\"_id\":\"7\"}]}}")) {
+      serve(datasets("a"));
+      when(typed.search(any(SearchCaller.class), any(byte[].class))).thenReturn(rows(7));
+      when(es.searchDatasetsRaw(anyString())).thenReturn(partial);
+
+      PairResult result = service.replay(all(), false).pairs().get(0);
+
+      assertEquals(PairStatus.ERROR, result.status(), partial);
+      assertEquals("PartialEsResponseException", result.reason());
+    }
+  }
+
+  @Test
+  void aCompleteEsResultWithShardsIsCompared() throws IOException {
+    serve(datasets("a"));
+    when(typed.search(any(SearchCaller.class), any(byte[].class))).thenReturn(rows(7));
+    when(es.searchDatasetsRaw(anyString()))
+        .thenReturn(
+            "{\"timed_out\":false,\"_shards\":{\"total\":2,\"failed\":0},"
+                + "\"hits\":{\"total\":{\"value\":1},\"hits\":[{\"_id\":\"7\"}]}}");
+
+    assertEquals(PairStatus.SAME, service.replay(all(), false).pairs().get(0).status());
+  }
+
+  @Test
   void esFailureIsErrorWithClassNameOnly() throws IOException {
     serve(datasets("a"));
     when(typed.search(any(SearchCaller.class), any(byte[].class))).thenReturn(rows(7));
