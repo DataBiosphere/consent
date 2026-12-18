@@ -772,8 +772,10 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
   private TypedDatasetService providesTypedDatasetService(
       Jdbi jdbi,
       VisibleDatasetService visibleDatasetService,
-      TypedDatasetFilterService typedDatasetFilterService) {
-    return new TypedDatasetService(jdbi, visibleDatasetService, typedDatasetFilterService);
+      TypedDatasetFilterService typedDatasetFilterService,
+      TypedSearchTextService typedSearchTextService) {
+    return new TypedDatasetService(
+        jdbi, visibleDatasetService, typedDatasetFilterService, typedSearchTextService);
   }
 
   @Provides

@@ -29,22 +29,25 @@ import org.jdbi.v3.core.Jdbi;
 
 /**
  * The reader of the {@code datasets} view (docs/plans/typed-search-datasets-registry.md): the
- * visible datasets of the scope, each with its row class, narrowed by the filters, then one sorted
- * page, its total and its facets.
+ * visible datasets of the scope, each with its row class, narrowed by the search text and the
+ * filters, then one sorted page, its total and its facets.
  */
 public class TypedDatasetService {
 
   private final VisibleDatasetService visibleDatasetService;
   private final TypedDatasetFilterService typedDatasetFilterService;
+  private final TypedSearchTextService typedSearchTextService;
   private final AssetFilterDAO assetFilterDAO;
   private final TypedDatasetRowDAO typedDatasetRowDAO;
 
   public TypedDatasetService(
       Jdbi jdbi,
       VisibleDatasetService visibleDatasetService,
-      TypedDatasetFilterService typedDatasetFilterService) {
+      TypedDatasetFilterService typedDatasetFilterService,
+      TypedSearchTextService typedSearchTextService) {
     this.visibleDatasetService = visibleDatasetService;
     this.typedDatasetFilterService = typedDatasetFilterService;
+    this.typedSearchTextService = typedSearchTextService;
     this.assetFilterDAO = jdbi.onDemand(AssetFilterDAO.class);
     this.typedDatasetRowDAO = jdbi.onDemand(TypedDatasetRowDAO.class);
   }
@@ -66,15 +69,12 @@ public class TypedDatasetService {
     Map<Integer, DatasetRowClass> rowClasses =
         visibleDatasetService.findDatasetRowClasses(
             search, projection, visible, needsStudy(request.scope()));
+    List<Integer> searched =
+        typedSearchTextService.findMatchingDatasetIds(rowClasses, request.search(), queries);
     queries.next();
     List<Integer> matching =
         typedDatasetFilterService.findMatchingDatasetIds(
-            new ArrayList<>(rowClasses.keySet()),
-            rowClasses,
-            projection,
-            filters.datasets(),
-            0,
-            Integer.MAX_VALUE);
+            searched, rowClasses, projection, filters.datasets(), 0, Integer.MAX_VALUE);
     if (!filters.assets().isEmpty()) {
       // Dataset filters first, as in the counts view: the datasets given decide a study's assets.
       queries.next();

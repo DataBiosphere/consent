@@ -90,17 +90,11 @@ class TypedSearchServiceTest {
   }
 
   @Test
-  void aSearchTextFailsClosedUntilAReaderAppliesIt() {
+  void aSearchTextGoesToTheDatasetsReader() {
     authorizeEachRequest();
+    search("{\"view\":\"datasets\",\"scope\":{\"library\":null},\"search\":\"a\"}");
 
-    TypedSearchException e =
-        assertThrows(
-            TypedSearchException.class,
-            () -> search("{\"view\":\"datasets\",\"scope\":{\"library\":null},\"search\":\"a\"}"));
-
-    assertEquals(501, e.status());
-    assertEquals("Search text not available", e.getMessage());
-    verify(typedDatasetService, never()).search(any(), any());
+    verify(typedDatasetService).search(any(), any());
   }
 
   @Test
