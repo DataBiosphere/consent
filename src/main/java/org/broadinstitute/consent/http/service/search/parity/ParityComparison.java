@@ -289,7 +289,8 @@ public final class ParityComparison {
         Set<String> removed =
             switch (rule) {
               case NON_PUBLIC_GRANT ->
-                  matching(typedLeft, ids -> ctx.nonPublicStudiesWithGrant(caller, ids));
+                  matching(
+                      typedLeft, ids -> ctx.nonPublicStudiesWithGrant(caller, pair.typed(), ids));
               case CUSTODIAN_OWNER ->
                   matching(typedLeft, ids -> ctx.datasetsOfCustodianOrCreator(caller, ids));
               case ES_BUCKET_CAP -> bucketCapReached() ? Set.copyOf(typedLeft) : Set.of();

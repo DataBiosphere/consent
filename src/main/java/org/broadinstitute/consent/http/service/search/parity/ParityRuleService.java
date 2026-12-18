@@ -1,6 +1,8 @@
 package org.broadinstitute.consent.http.service.search.parity;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.inject.Inject;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -17,7 +19,14 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
+import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
 import org.broadinstitute.consent.http.service.search.DatasetProjection;
+import org.broadinstitute.consent.http.service.search.DatasetProjectionPolicy;
+import org.broadinstitute.consent.http.service.search.SearchScope;
+import org.broadinstitute.consent.http.service.search.SearchView;
+import org.broadinstitute.consent.http.service.search.TypedSearchLimits;
+import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
+import org.broadinstitute.consent.http.service.search.TypedSearchRequestParser;
 import org.jdbi.v3.core.Jdbi;
 
 /**
@@ -32,6 +41,12 @@ public class ParityRuleService implements RuleContext {
   /** The datasets of My Data Submissions, as PostgresDashboardSearchService reads them. */
   private static final VisibleDatasetRules OWNED =
       new VisibleDatasetRules(false, false, false, false, new OwnedByCaller());
+
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+
+  /** Reads a typed request as the typed search does, so that its rules come from the same code. */
+  private static final TypedSearchRequestParser PARSER =
+      new TypedSearchRequestParser(TypedSearchLimits.DEFAULT);
 
   private final ParityRuleDAO parityRuleDAO;
   private final DashboardSearchCountDAO dashboardSearchCountDAO;
@@ -62,6 +77,45 @@ public class ParityRuleService implements RuleContext {
     return visible;
   }
 
+  /**
+   * The rules come from {@link AuthorizedSearch#rulesFor} and the finder from {@link
+   * VisibleDatasetService#findVisibleDatasetIds(AuthorizedSearch, SearchView)}, for a caller
+   * without roles and DACs. The {@code counts} view has more than one row view, so it gives no
+   * dataset.
+   */
+  @Override
+  public Set<Integer> nonPublicStudiesWithGrant(
+      SearchCaller c, JsonNode typed, Collection<Integer> datasetIds) {
+    if (datasetIds.isEmpty()) {
+      return Set.of();
+    }
+    SearchCaller withoutRoles =
+        new SearchCaller(c.userId(), c.email(), Set.of(), Set.of(), Set.of(), c.institutionId());
+    TypedSearchRequest request;
+    try {
+      request = PARSER.parse(MAPPER.writeValueAsBytes(typed), withoutRoles);
+    } catch (JsonProcessingException | RuntimeException e) {
+      return Set.of();
+    }
+    if (request.view() == SearchView.COUNTS) {
+      return Set.of();
+    }
+    Set<Integer> targets = new HashSet<>();
+    if (request.scope() instanceof SearchScope.Datasets datasets) {
+      targets.addAll(datasets.datasetIds());
+    } else if (request.scope() instanceof SearchScope.DatasetIdentifiers identifiers) {
+      targets.addAll(
+          visibleDatasetService.findDatasetIdsByIdentifier(identifiers.identifiers()).values());
+    }
+    Set<Integer> visible =
+        new HashSet<>(
+            visibleDatasetService.findVisibleDatasetIds(
+                new AuthorizedSearch(request, withoutRoles, targets), request.view()));
+    visible.retainAll(datasetIds);
+    visible.retainAll(parityRuleDAO.findDatasetIdsOfNonPublicStudies(List.copyOf(visible)));
+    return visible;
+  }
+
   @Override
   public Set<Integer> datasetsOfCustodianOrCreator(SearchCaller c, Collection<Integer> datasetIds) {
     Set<Integer> owned = new HashSet<>(visibleDatasetService.findVisibleDatasetIds(c, OWNED));
@@ -78,8 +132,10 @@ public class ParityRuleService implements RuleContext {
           && !visibleDatasetService.isStudyVisible(c, studyId, "datasets".equals(view));
     }
     Set<Integer> targets = new HashSet<>();
+    SearchScope searchScope;
     if (scope.path("datasetIds").isArray()) {
       scope.get("datasetIds").forEach(id -> targets.add(id.asInt()));
+      searchScope = new SearchScope.Datasets(List.copyOf(targets));
     } else if (scope.path("datasetIdentifiers").isArray()) {
       List<String> identifiers = new ArrayList<>();
       scope.get("datasetIdentifiers").forEach(id -> identifiers.add(id.asText()));
@@ -88,14 +144,23 @@ public class ParityRuleService implements RuleContext {
         return false;
       }
       targets.addAll(ids.values());
+      searchScope = new SearchScope.DatasetIdentifiers(identifiers);
+    } else {
+      return false;
     }
     if (targets.isEmpty()) {
       return false;
     }
+    // Without a projection the typed search takes the default of the scope, which for a dataset
+    // scope is dataUse.
+    String resolved =
+        projection != null || !"datasets".equals(view)
+            ? projection
+            : DatasetProjectionPolicy.resolve(c, searchScope, null).projectionName();
     // The grants of the dataset scope, as AuthorizedSearch.rulesFor applies them: the target is
     // hidden only when none applies.
     boolean submittedDarGrant =
-        "datasets".equals(view) && DatasetProjection.DATA_USE.projectionName().equals(projection);
+        "datasets".equals(view) && DatasetProjection.DATA_USE.projectionName().equals(resolved);
     Set<Integer> hidden = new HashSet<>(targets);
     visibleDatasetService
         .findVisibleDatasetIds(

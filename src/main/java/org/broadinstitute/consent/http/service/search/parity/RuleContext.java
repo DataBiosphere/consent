@@ -17,6 +17,22 @@ public interface RuleContext {
   Set<Integer> nonPublicStudiesWithGrant(SearchCaller c, Collection<Integer> datasetIds);
 
   /**
+   * Of the datasets, those of a study that is not public that the caller sees only by a grant that
+   * the typed search applies to the rows of this request. The view and the scope decide the grants:
+   * the library scope applies no submitted DAR grant, and the studies and assets views apply no
+   * dataset creator grant. A request that the typed search does not accept gives no dataset.
+   *
+   * <p>The default keeps the grants of {@link #nonPublicStudiesWithGrant(SearchCaller,
+   * Collection)}, for a context that does not read the request.
+   *
+   * @param typed The bound typed request of the pair
+   */
+  default Set<Integer> nonPublicStudiesWithGrant(
+      SearchCaller c, JsonNode typed, Collection<Integer> datasetIds) {
+    return nonPublicStudiesWithGrant(c, datasetIds);
+  }
+
+  /**
    * Of the datasets, those whose study the caller created or keeps as a data custodian, and those
    * the caller created. The study can be public.
    */
@@ -27,9 +43,9 @@ public interface RuleContext {
    * no grant of the caller shows it in the view.
    *
    * @param view The typed view, which decides whether the dataset creator grant applies to a study
-   * @param projection The {@code projection} of the typed request, or null: on a dataset scope the
-   *     submitted DAR grant applies only to the {@code datasets} view with the {@code dataUse}
-   *     projection, as {@code AuthorizedSearch.rulesFor} applies it
+   * @param projection The {@code projection} of the typed request, or null for the default of the
+   *     scope: on a dataset scope the submitted DAR grant applies only to the {@code datasets} view
+   *     with the {@code dataUse} projection, as {@code AuthorizedSearch.rulesFor} applies it
    * @param scope The bound {@code scope} of the typed request
    */
   boolean isNonPublicWithoutGrant(SearchCaller c, String view, String projection, JsonNode scope);
