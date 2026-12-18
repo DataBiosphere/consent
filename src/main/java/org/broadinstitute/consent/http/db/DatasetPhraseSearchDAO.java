@@ -13,8 +13,12 @@ public interface DatasetPhraseSearchDAO {
    * A group of datasets already checked for live visibility and classified for the caller and
    * projection. The server supplies the class and IDs. The request supplies only the text. Resolve
    * visibility and the row class in the same database snapshot as the match.
+   *
+   * @param minPrefixLength The characters the last word needs to match as a prefix; a shorter last
+   *     word matches only a whole word
    */
-  record PhraseSearch(List<Integer> visibleDatasetIds, DatasetRowClass rowClass, String text) {
+  record PhraseSearch(
+      List<Integer> visibleDatasetIds, DatasetRowClass rowClass, String text, int minPrefixLength) {
 
     public PhraseSearch {
       // PostgreSQL text cannot hold NUL. Treat it as a word boundary like other punctuation.
@@ -42,7 +46,7 @@ public interface DatasetPhraseSearchDAO {
   @SqlQuery(
       """
       WITH query AS MATERIALIZED (
-        SELECT dataset_phrase_prefix_query(:text) AS phrase
+        SELECT dataset_phrase_query(:text, :minPrefixLength) AS phrase
       )
       (
         SELECT t.dataset_id

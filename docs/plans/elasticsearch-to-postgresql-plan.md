@@ -927,7 +927,11 @@ The design of the search box is not complete. Only the last of these points is o
 - **How the user text becomes a `tsquery`.** Decided in DT-4516
   ([#3497](https://github.com/DataBiosphere/consent/pull/3497)): `dataset_phrase_prefix_query`
   replaces punctuation with spaces and builds the phrase with `phraseto_tsquery`. Text such as
-  `a & (` gives no error, and the last word matches as a prefix.
+  `a & (` gives no error, and the last word matches as a prefix. Unlike ES `phrase_prefix`, a
+  last word under 3 characters (`minPrefixLength`) matches only a whole word, so `DUOS-00` does
+  not find `DUOS-000123`: a short prefix matches most words and makes the slowest search. The
+  length is of the last lexeme, so `2e5ce`, which the parser splits into `2e5` and `ce`, also
+  matches only a whole word.
 - **Identifiers, email addresses, and URLs.** Decided in DT-4516: the stored text and the query use
   the same word boundaries, so `DUOS-000123` matches as a phrase. The dataset search does not use
   `OntologyDAO.sanitizeForTsQuery`.
