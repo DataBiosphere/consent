@@ -311,9 +311,11 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
     dacDAO.addDacMember(UserRoles.MEMBER.getRoleId(), user.getUserId(), membered, user.getUserId());
     String body =
         "{\"view\": \"datasets\", \"scope\": {\"dacIds\": [%d]}, \"projection\": \"dataUse\","
-            + " \"search\": \"custodian@example.org\"}";
+            + " \"search\": \"%s\"}";
 
-    assertEquals(List.of(memberRow), ids(search(user, body.formatted(membered))));
+    assertEquals(
+        List.of(memberRow), ids(search(user, body.formatted(membered, "custodian@example.org"))));
+    assertEquals(List.of(), ids(search(user, body.formatted(membered, "nobody@example.org"))));
   }
 
   @Test

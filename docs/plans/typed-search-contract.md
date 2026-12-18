@@ -54,7 +54,7 @@ obey this contract.
 | `view` | string | Yes | `datasets`, `studies`, `assets`, or `counts`. |
 | `assetType` | string | With `assets` only | The asset type of the rows, from the server list of the asset types that the Data Library tabs show. The examples documents list the keys. Required for the `assets` view; with another view it gets a 400. |
 | `scope` | object | Yes | Exactly one scope (section 3). |
-| `search` | string | No | The search box text. Empty or absent means no text match. Text with no letters or digits matches nothing. The last word matches as a prefix only when it has at least 3 characters; a shorter one matches a whole word. |
+| `search` | string | No | The search box text. Empty or absent means no text match. Text with no letters or digits matches nothing. The last word matches as a prefix only when its last part, as PostgreSQL splits it, has at least 3 characters; otherwise it matches a whole word, so `2e5ce` (split into `2e5` and `ce`) does too. |
 | `filters` | array | No | Each element has a `key`, and either `values` or a range (section 4). |
 | `facets` | array | No | Facet distributions to return. Each element has a `key` and an optional `size`. A key appears at most once. |
 | `sort` | object | No | `key`, and `order` (`asc` or `desc`, default `asc`). Section 5 gives the default sort. |
@@ -265,7 +265,7 @@ server configuration value with the default below, except the length of a number
 | A number in the body, as written | 1,023 characters, fixed | 400, with the message `Request body must be one JSON object` | The JSON reader (Gson) holds a number in a buffer of 1,024 characters, so this is not a configuration value. The reader stops at the number and cannot name its field. No caller sends a number this long. |
 | Request body | 1,048,576 bytes (1 MiB) | 413 | A size limit on this endpoint, with the existing `RequestTooLargeExceptionMapper`. Consent has no general body limit, but DT-4495 added a bounded request stream (`BoundedEntityStream`) and the upload size limit; DT-3849 can reuse them for this endpoint. |
 | Request time | 30 seconds for all the queries of one request | 504 | Section 8 |
-| Time of one `search` text match | 5 seconds, within the request time | 504 | Section 8 |
+| Time of one `search` text query, one for each row class | 5 seconds, within the request time | 504 | Section 8 |
 
 **Callers that request 10,000 rows.** Today the v1 callers send:
 
@@ -330,9 +330,12 @@ The `datasets`, `studies`, and `assets` views return the page that the server us
 
 - The queries of one request (rows, total, facets) share one budget of 30 seconds. Each query runs
   with a PostgreSQL `statement_timeout` equal to the time left in the budget.
-- A match of the `search` text also has its own limit of 5 seconds: its `statement_timeout` is the
-  lower of that limit and the time left. Both timers cancel the query the same way, so one status
-  reaches the caller.
+- Each text query, one for each row class, also has its own limit of 5 seconds: its
+  `statement_timeout` is the lower of that limit and the time left. Both timers, and a budget that
+  runs out between two queries, give the same 504.
+- The time of a text query can depend on data the caller cannot see: it matches all stored text
+  and only then keeps the visible datasets. The rows, the total and the facets do not change, but
+  a term common only in hidden datasets adds work and can reach the 5 s limit.
 - The times in this contract, and the 3-character prefix of section 2, are defaults of the server
   configuration (`typedSearch.timeoutSeconds`, `typedSearch.textMatchTimeoutSeconds`,
   `typedSearch.minPrefixLength`).
@@ -356,7 +359,7 @@ The errors that the endpoint returns use the existing consent error body:
 | 404 | A target id of the scope (a DAC, a study, a dataset) that the user cannot read or that does not exist, with the same body for both (Q13). An Admin can read each study, so an Admin gets 404 for a study that does not exist, and for a dataset that does not exist or is not published (section 3). A DAC id that does not exist adds no rows for an Admin. |
 | 413 | The body is larger than 1,048,576 bytes. |
 | 501 | The view has no reader yet. Temporary: each view answers 501 until its reader is built, and the message names the view (`View not available: studies`). |
-| 504 | The queries of the request took more than 30 seconds, or one match of the `search` text took more than 5 seconds. |
+| 504 | The queries of the request took more than 30 seconds, or one text query of the `search` text took more than 5 seconds (section 8). |
 | 500 | Any other server failure. The body has a fixed message, `Search failed`. |
 
 - **Order of the checks.** The server parses the body and checks the `scope` first; a body that
