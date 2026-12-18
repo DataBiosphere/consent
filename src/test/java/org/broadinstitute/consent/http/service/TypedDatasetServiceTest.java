@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.SearchCaller;
@@ -35,7 +36,11 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
     parser = new TypedSearchRequestParser(TypedSearchLimits.DEFAULT);
     authorizationService = new TypedSearchAuthorizationService(visibleDatasetService);
     service =
-        new TypedDatasetService(jdbi, visibleDatasetService, new TypedDatasetFilterService(jdbi));
+        new TypedDatasetService(
+            jdbi,
+            visibleDatasetService,
+            new TypedDatasetFilterService(jdbi),
+            new TypedSearchTextService(jdbi, new TypedSearchConfiguration()));
     queries = new TypedSearchQueries(jdbi, Duration.ofSeconds(30));
   }
 
@@ -71,6 +76,7 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
     executeSql(
         "UPDATE dataset_search_document SET document = '%s', access_management = '%s' WHERE dataset_id = %d"
             .formatted(document, accessManagement, datasetId));
+    indexText(datasetId);
     return datasetId;
   }
 
@@ -126,6 +132,50 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
                  "sort": {"key": "datasetName", "order": "desc"},
                  "page": {"offset": 2, "limit": 2}}
                 """)));
+  }
+
+  @Test
+  void theSearchTextNarrowsTheRowsTheTotalAndTheFacetsAlike() {
+    Integer studyId = study(true);
+    Integer apple = indexed(studyId, null, "renal apple", "open");
+    Integer mango = indexed(studyId, null, "renal mango", "external");
+    indexed(studyId, null, "zebra", "open");
+    String body =
+        """
+        {"view": "datasets", "scope": {"library": null}, "search": "renal",%s
+         "sort": {"key": "datasetName", "order": "desc"},
+         "page": {"offset": 0, "limit": 1},
+         "facets": [{"key": "accessManagement"}]}
+        """;
+
+    JsonObject response = search(createUser(), body.formatted(""));
+
+    assertEquals(2, response.get("total").getAsInt());
+    assertEquals(List.of(mango), ids(response));
+    assertEquals(
+        JsonParser.parseString(
+            "{\"accessManagement\": [{\"value\": \"external\", \"count\": 1},"
+                + " {\"value\": \"open\", \"count\": 1}]}"),
+        response.get("facets"));
+    JsonObject filtered =
+        search(
+            createUser(),
+            body.formatted(
+                " \"filters\": [{\"key\": \"accessManagement\", \"values\": [\"open\"]}],"));
+    assertEquals(1, filtered.get("total").getAsInt());
+    assertEquals(List.of(apple), ids(filtered));
+  }
+
+  @Test
+  void textWithNoSearchableWordMatchesNoDataset() {
+    indexed(study(true), null, "renal", "open");
+
+    JsonObject response =
+        search(
+            createUser(),
+            "{\"view\": \"datasets\", \"scope\": {\"library\": null}, \"search\": \"&\"}");
+
+    assertEquals(0, response.get("total").getAsInt());
   }
 
   @Test
@@ -230,6 +280,38 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
     assertEquals(false, member.getAsJsonObject("study").has("piName"));
     assertEquals(false, member.getAsJsonObject("dac").has("dacEmail"));
     assertEquals(false, member.has("createUserDisplayName"));
+  }
+
+  @Test
+  void aSearchMatchesAMemberRowOnlyOnItsNonPersonalFields() {
+    Integer chaired = dac();
+    Integer membered = dac();
+    Integer chairRow = indexed(study(true), chaired, "chair", "open");
+    Integer memberRow = indexed(study(true), membered, "member", "open");
+    User user = createUserWithRoleInDac(UserRoles.CHAIRPERSON.getRoleId(), chaired);
+    dacDAO.addDacMember(UserRoles.MEMBER.getRoleId(), user.getUserId(), membered, user.getUserId());
+    String body =
+        """
+        {"view": "datasets", "scope": {"dacIds": %s}, "projection": "dacTable",
+         "search": "%s", "facets": [{"key": "accessManagement"}]}
+        """;
+    List<Integer> both = List.of(chaired, membered);
+
+    assertEquals(List.of(chairRow, memberRow), ids(search(user, body.formatted(both, "dac"))));
+    assertEquals(
+        search(user, body.formatted(both, "chair")),
+        search(user, body.formatted(both, "custodian@example.org")));
+  }
+
+  @Test
+  void aSearchMatchesADarReviewerRowOnlyOnItsDataUseFields() {
+    Integer hidden = indexed(study(false), dac(), "hidden", "controlled");
+    User researcher = createUser();
+    dar(researcher, hidden, true, null);
+    String body = "{\"view\": \"datasets\", \"scope\": {\"datasetIds\": [%d]}, \"search\": \"%s\"}";
+
+    assertEquals(0, search(researcher, body.formatted(hidden, "hidden")).get("total").getAsInt());
+    assertEquals(List.of(hidden), ids(search(researcher, body.formatted(hidden, "GRU"))));
   }
 
   @Test

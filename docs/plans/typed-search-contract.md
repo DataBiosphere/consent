@@ -54,7 +54,7 @@ obey this contract.
 | `view` | string | Yes | `datasets`, `studies`, `assets`, or `counts`. |
 | `assetType` | string | With `assets` only | The asset type of the rows, from the server list of the asset types that the Data Library tabs show. The examples documents list the keys. Required for the `assets` view; with another view it gets a 400. |
 | `scope` | object | Yes | Exactly one scope (section 3). |
-| `search` | string | No | The search box text. Empty or absent means no text match. |
+| `search` | string | No | The search box text. Empty or absent means no text match. Text with no letters or digits matches nothing. The last word matches as a prefix only when it has at least 3 characters; a shorter one matches a whole word. |
 | `filters` | array | No | Each element has a `key`, and either `values` or a range (section 4). |
 | `facets` | array | No | Facet distributions to return. Each element has a `key` and an optional `size`. A key appears at most once. |
 | `sort` | object | No | `key`, and `order` (`asc` or `desc`, default `asc`). Section 5 gives the default sort. |
@@ -349,8 +349,8 @@ The errors that the endpoint returns use the existing consent error body:
 | 429 | The consent rate limit for `/api/` (`RateLimitFilter`). The response has a `Retry-After` header and no body. |
 | 404 | A target id of the scope (a DAC, a study, a dataset) that the user cannot read or that does not exist, with the same body for both (Q13). An Admin can read each study, so an Admin gets 404 for a study that does not exist, and for a dataset that does not exist or is not published (section 3). A DAC id that does not exist adds no rows for an Admin. |
 | 413 | The body is larger than 1,048,576 bytes. |
-| 501 | The view has no reader yet. Temporary: each view answers 501 until its reader is built, and the message names the view (`View not available: studies`). A `search` text also gives 501, `Search text not available`, until the readers apply it. |
-| 504 | The queries of the request took more than 30 seconds. |
+| 501 | The view has no reader yet. Temporary: each view answers 501 until its reader is built, and the message names the view (`View not available: studies`). |
+| 504 | The queries of the request took more than 30 seconds, or one match of the `search` text took more than 5 seconds. |
 | 500 | Any other server failure. The body has a fixed message, `Search failed`. |
 
 - **Order of the checks.** The server parses the body and checks the `scope` first; a body that
