@@ -1,0 +1,31 @@
+type: object
+properties:
+  pairs:
+    type: array
+    description: Pair ids, or ids ending in `*` for a prefix. Absent or empty means every pair.
+    items:
+      type: string
+  bindings:
+    type: object
+    description: Catalog value to the value in this environment. A value cannot be bound twice in one map. `userIds` and `emails` are refused.
+    properties:
+      dacIds:
+        type: object
+        additionalProperties:
+          type: integer
+      institutionIds:
+        type: object
+        additionalProperties:
+          type: integer
+      datasetIds:
+        type: object
+        additionalProperties:
+          type: integer
+      datasetIdentifiers:
+        type: object
+        additionalProperties:
+          type: string
+      studyIds:
+        type: object
+        additionalProperties:
+          type: integer

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.broadinstitute.consent.http.models.SearchCaller;
+import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.service.search.TypedSearchException;
 import org.broadinstitute.consent.http.service.search.parity.BoundPair;
 import org.broadinstitute.consent.http.service.search.parity.BoundPair.Bound;
@@ -44,21 +45,31 @@ public class SearchParityReplayService implements ConsentLogger {
 
   private final ElasticSearchService es;
   private final TypedSearchService typed;
+  private final DashboardSearchService esDashboards;
+  private final DashboardSearchService pgDashboards;
   private final RuleContext rules;
   private final Supplier<List<Pair>> catalog;
 
   public SearchParityReplayService(
-      ElasticSearchService es, TypedSearchService typed, RuleContext rules) {
-    this(es, typed, rules, SearchParityReplayService::readCatalog);
+      ElasticSearchService es,
+      TypedSearchService typed,
+      DashboardSearchService esDashboards,
+      DashboardSearchService pgDashboards,
+      RuleContext rules) {
+    this(es, typed, esDashboards, pgDashboards, rules, SearchParityReplayService::readCatalog);
   }
 
   SearchParityReplayService(
       ElasticSearchService es,
       TypedSearchService typed,
+      DashboardSearchService esDashboards,
+      DashboardSearchService pgDashboards,
       RuleContext rules,
       Supplier<List<Pair>> catalog) {
     this.es = es;
     this.typed = typed;
+    this.esDashboards = esDashboards;
+    this.pgDashboards = pgDashboards;
     this.rules = rules;
     this.catalog = catalog;
   }
@@ -115,19 +126,21 @@ public class SearchParityReplayService implements ConsentLogger {
     if (pair.node().has("browser")) {
       return outcome(id, PairStatus.NOT_AVAILABLE, "browser step");
     }
-    if (pair.node().has("dashboard")) {
-      return outcome(id, PairStatus.NOT_AVAILABLE, "dashboard pair");
-    }
     BoundPair bound = ParityBindings.apply(pair, bindings);
     if (bound instanceof NotBound notBound) {
       return outcome(id, PairStatus.NOT_BOUND, "missing " + String.join(", ", notBound.missing()));
     }
     Bound b = (Bound) bound;
+    boolean dashboard = pair.node().has("dashboard");
     JsonNode userNode = b.user() == null ? MAPPER.createObjectNode() : b.user();
     SearchCaller caller = SyntheticCaller.of(userNode);
     SideResult typedSide;
     try {
-      typedSide = TypedSide.read(typed.search(caller, MAPPER.writeValueAsBytes(b.typed())));
+      typedSide =
+          dashboard
+              ? TypedSide.readDashboard(
+                  callDashboard(pgDashboards, b.typed(), SyntheticCaller.user(userNode)))
+              : TypedSide.read(typed.search(caller, MAPPER.writeValueAsBytes(b.typed())));
     } catch (TypedSearchException e) {
       if (e.status() == 501) {
         return outcome(id, PairStatus.NOT_AVAILABLE, e.getMessage());
@@ -140,13 +153,35 @@ public class SearchParityReplayService implements ConsentLogger {
       return error(id, e);
     }
     try {
-      ObjectNode body = EsSide.withTieBreak(b.esBody(), b.typed());
-      SideResult esSide =
-          EsSide.read(es.searchDatasetsRaw(MAPPER.writeValueAsString(body)), b.typed(), body);
+      SideResult esSide;
+      if (dashboard) {
+        esSide =
+            EsSide.readDashboard(
+                callDashboard(esDashboards, b.typed(), SyntheticCaller.user(userNode)));
+      } else {
+        ObjectNode body = EsSide.withTieBreak(b.esBody(), b.typed());
+        esSide =
+            EsSide.read(es.searchDatasetsRaw(MAPPER.writeValueAsString(body)), b.typed(), body);
+      }
       return ParityComparison.compare(b, caller, esSide, typedSide, rules);
     } catch (Exception e) {
       return error(id, e);
     }
+  }
+
+  private static Object callDashboard(DashboardSearchService service, JsonNode node, User user) {
+    String method = node.path("method").asText();
+    return switch (method) {
+      case "getDataLibraryCounts" -> service.getDataLibraryCounts(user);
+      case "getDataSubmissionCount" -> service.getDataSubmissionCount(user);
+      case "getInstitutionLibraryCounts" -> service.getInstitutionLibraryCounts(user);
+      case "getDacSearchCounts" -> {
+        List<Integer> dacIds = new ArrayList<>();
+        node.path("dacIds").forEach(n -> dacIds.add(n.asInt()));
+        yield service.getDacSearchCounts(user, node.path("isChair").asBoolean(false), dacIds);
+      }
+      default -> throw new IllegalArgumentException("Unknown dashboard method");
+    };
   }
 
   private static PairResult outcome(String id, PairStatus status, String reason) {

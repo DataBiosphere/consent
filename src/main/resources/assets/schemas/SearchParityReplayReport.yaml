@@ -1,0 +1,53 @@
+type: object
+properties:
+  catalogVersion:
+    type: string
+    description: The git commit of the build, or `unknown`.
+  summary:
+    type: object
+    description: The number of pairs with each status.
+    additionalProperties:
+      type: integer
+  pairs:
+    type: array
+    description: The outcome of each pair, in catalog order.
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [same, different, expected-change, refused, empty, not-available, not-bound, error]
+        reason:
+          type: string
+          description: Why the pair has no comparison; never document content.
+        differences:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              onlyEs:
+                type: array
+                items:
+                  type: string
+              onlyTyped:
+                type: array
+                items:
+                  type: string
+              es:
+                type: integer
+              typed:
+                type: integer
+              key:
+                type: string
+        rules:
+          type: array
+          description: The names of the rules that explain a difference.
+          items:
+            type: string
+        changeStatus:
+          type: string
+          enum: [proposed, decided]

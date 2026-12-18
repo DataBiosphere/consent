@@ -691,6 +691,8 @@ paths:
     $ref: './paths/datasetIndexSearchRowsCheck.yaml'
   /api/dataset/index/{datasetId}:
     $ref: './paths/datasetIndexById.yaml'
+  /api/dataset/search/parity-replay:
+    $ref: './paths/datasetSearchParityReplay.yaml'
   /api/dataset/search/index:
     $ref: './paths/datasetSearchIndex.yaml'
   /api/dataset/search/index/v2:
