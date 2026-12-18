@@ -199,6 +199,86 @@ class ParityRuleDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void datasetsMatchingOnlyAsWords() {
+    Integer whole = published(study(true, owner), owner);
+    Integer words = published(study(true, owner), owner);
+    Integer part = published(study(true, owner), owner);
+    Integer both = published(study(true, owner), owner);
+    executeSql(
+        "UPDATE dataset_search_document SET data_types = ARRAY['wgs'] WHERE dataset_id = " + whole);
+    executeSql(
+        "UPDATE dataset_search_document SET data_types = ARRAY['wgs panel'] WHERE dataset_id = "
+            + words);
+    executeSql(
+        "UPDATE dataset_search_document SET data_types = ARRAY['wgsx'] WHERE dataset_id = " + part);
+    executeSql(
+        "UPDATE dataset_search_document SET data_types = ARRAY['wgs', 'wgs panel'] WHERE dataset_id = "
+            + both);
+    List<Integer> all = List.of(whole, words, part, both);
+
+    assertEquals(Set.of(words), rules.datasetsMatchingOnlyAsWords("dataType", List.of("WGS"), all));
+    assertEquals(Set.of(), rules.datasetsMatchingOnlyAsWords("datasetName", List.of("WGS"), all));
+  }
+
+  @Test
+  void datasetsMatchingOnlyAsWordsReadsTheDacName() {
+    Integer named = published(study(true, owner), owner);
+    Integer longer = published(study(true, owner), owner);
+    Integer dac = dacDAO.createDac("Broad DAC", "description", owner.getUserId());
+    Integer longerDac = dacDAO.createDac("The Broad DAC Two", "description", owner.getUserId());
+    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(dac, named));
+    executeSql("UPDATE dataset SET dac_id = %d WHERE dataset_id = %d".formatted(longerDac, longer));
+
+    assertEquals(
+        Set.of(longer),
+        rules.datasetsMatchingOnlyAsWords("dac", List.of("broad dac"), List.of(named, longer)));
+  }
+
+  @Test
+  void datasetsMatchingAssetValuePartly() throws Exception {
+    Integer longer = asset("{\"models\":[{\"modelId\":1,\"license\":\"MIT License\"}]}");
+    Integer equal = asset("{\"models\":[{\"modelId\":2,\"license\":\" mit \"}]}");
+    Integer other = asset("{\"models\":[{\"modelId\":3,\"license\":\"Apache\"}]}");
+    Integer mixed =
+        asset(
+            "{\"models\":[{\"modelId\":4,\"license\":\"MIT\"},"
+                + "{\"modelId\":5,\"license\":\"submit\"}]}");
+    List<Integer> all = List.of(longer, equal, other, mixed);
+
+    assertEquals(
+        Set.of(longer),
+        rules.datasetsMatchingAssetValuePartly(
+            json("{\"key\":\"modelLicense\",\"values\":[\"mit\"]}"), all));
+    // A filter value is trimmed as an asset value is.
+    assertEquals(
+        Set.of(longer),
+        rules.datasetsMatchingAssetValuePartly(
+            json("{\"key\":\"modelLicense\",\"values\":[\" mit\\t\"]}"), all));
+    // A key whose filter does not match part of a value explains nothing.
+    assertEquals(
+        Set.of(),
+        rules.datasetsMatchingAssetValuePartly(
+            json("{\"key\":\"modelAccessManagement\",\"values\":[\"open\"]}"), all));
+  }
+
+  private Integer asset(String assets) {
+    Integer datasetId = published(study(true, owner), owner);
+    jdbi.useHandle(
+        h ->
+            h.createUpdate(
+                    """
+                    UPDATE dataset_search_document
+                    SET document = jsonb_build_object('study', jsonb_build_object(
+                        'assets', CAST(:assets AS jsonb)))
+                    WHERE dataset_id = :id
+                    """)
+                .bind("id", datasetId)
+                .bind("assets", assets)
+                .execute());
+    return datasetId;
+  }
+
+  @Test
   void publishedDatasetsOfStudies() {
     Integer studyId = study(true, owner);
     Integer first = published(studyId, owner);

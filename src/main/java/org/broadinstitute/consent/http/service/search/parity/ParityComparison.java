@@ -292,6 +292,8 @@ public final class ParityComparison {
                   matching(typedLeft, ids -> ctx.nonPublicStudiesWithGrant(caller, ids));
               case CUSTODIAN_OWNER ->
                   matching(typedLeft, ids -> ctx.datasetsOfCustodianOrCreator(caller, ids));
+              case WHOLE_VALUE_FILTER -> matching(esLeft, this::matchingOnlyAsWords);
+              case PARTIAL_ASSET_FILTER -> matching(typedLeft, this::matchingAssetValuePartly);
               case ES_BUCKET_CAP -> bucketCapReached() ? Set.copyOf(typedLeft) : Set.of();
               default -> Set.of();
             };
@@ -302,6 +304,29 @@ public final class ParityComparison {
         }
       }
       return esLeft.isEmpty() && typedLeft.isEmpty() ? explaining : null;
+    }
+
+    private Set<Integer> matchingOnlyAsWords(Collection<Integer> datasetIds) {
+      Set<Integer> result = new HashSet<>();
+      for (JsonNode filter : pair.typed().path("filters")) {
+        if (filter.path("values").isArray()) {
+          List<String> values = new ArrayList<>();
+          filter.get("values").forEach(v -> values.add(v.asText()));
+          result.addAll(
+              ctx.datasetsMatchingOnlyAsWords(filter.path("key").asText(), values, datasetIds));
+        }
+      }
+      return result;
+    }
+
+    private Set<Integer> matchingAssetValuePartly(Collection<Integer> datasetIds) {
+      Set<Integer> result = new HashSet<>();
+      for (JsonNode filter : pair.typed().path("filters")) {
+        if (filter.path("values").isArray()) {
+          result.addAll(ctx.datasetsMatchingAssetValuePartly(filter, datasetIds));
+        }
+      }
+      return result;
     }
 
     /**

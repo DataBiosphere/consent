@@ -32,6 +32,8 @@ class ParityComparisonTest {
   private static final class FakeContext implements RuleContext {
     final Set<Integer> granted = new HashSet<>();
     final Set<Integer> owned = new HashSet<>();
+    final Set<Integer> onlyAsWords = new HashSet<>();
+    final Set<Integer> partly = new HashSet<>();
     final Map<Integer, Set<Integer>> studies = new HashMap<>();
     boolean hidden;
     long custodianOnlyTotal;
@@ -51,6 +53,18 @@ class ParityComparisonTest {
     public boolean isNonPublicWithoutGrant(
         SearchCaller c, String view, String projection, JsonNode scope) {
       return hidden;
+    }
+
+    @Override
+    public Set<Integer> datasetsMatchingOnlyAsWords(
+        String key, List<String> values, Collection<Integer> datasetIds) {
+      return datasetIds.stream().filter(onlyAsWords::contains).collect(Collectors.toSet());
+    }
+
+    @Override
+    public Set<Integer> datasetsMatchingAssetValuePartly(
+        JsonNode filter, Collection<Integer> datasetIds) {
+      return datasetIds.stream().filter(partly::contains).collect(Collectors.toSet());
     }
 
     @Override
@@ -223,6 +237,41 @@ class ParityComparisonTest {
 
     assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
     assertEquals(List.of("custodian-owner"), result.rules());
+  }
+
+  @Test
+  void eachIdNeedsARule() {
+    String typed =
+        "{\"view\":\"datasets\",\"filters\":[{\"key\":\"dataType\",\"values\":[\"WGS\"]}]}";
+    Bound both =
+        pair(List.of("ids"), List.of("non-public-grant", "whole-value-filter"), typed, "{}");
+    ctx.granted.add(4);
+    ctx.onlyAsWords.add(1);
+
+    PairResult result =
+        compare(both, rows(List.of("1", "2", "3"), 3L), rows(List.of("2", "3", "4"), 3L));
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+    assertEquals(List.of("non-public-grant", "whole-value-filter"), result.rules());
+
+    ctx.onlyAsWords.clear();
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(both, rows(List.of("1", "2", "3"), 3L), rows(List.of("2", "3", "4"), 3L)).status());
+  }
+
+  @Test
+  void partialAssetFilterExplainsExtraTypedIds() {
+    String typed =
+        "{\"view\":\"datasets\",\"filters\":[{\"key\":\"modelLicense\",\"values\":[\"mit\"]}]}";
+    ctx.partly.add(2);
+
+    PairResult result =
+        compare(
+            pair(List.of("ids"), List.of("partial-asset-filter"), typed, "{}"),
+            rows(List.of("1"), 1L),
+            rows(List.of("1", "2"), 2L));
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
   }
 
   @Test
@@ -447,6 +496,8 @@ class ParityComparisonTest {
     // Each check of the fake context would explain both ids, if a built rule asked it.
     ctx.granted.addAll(Set.of(1, 2));
     ctx.owned.addAll(Set.of(1, 2));
+    ctx.onlyAsWords.addAll(Set.of(1, 2));
+    ctx.partly.addAll(Set.of(1, 2));
     String typed =
         "{\"view\":\"datasets\",\"filters\":[{\"key\":\"dataType\",\"values\":[\"WGS\"]}]}";
 
