@@ -6,12 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.core.Response;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -55,9 +58,7 @@ class SearchParityReplayResourceTest {
                 new PairResult("manage-dac", PairStatus.SAME, null, List.of(), List.of(), null)));
     when(service.replay(any(ReplayRequest.class), eq(false))).thenReturn(report);
 
-    Response response =
-        resource.replay(
-            duosUser, "{\"pairs\":[\"manage-dac\"],\"bindings\":{\"dacIds\":{\"3\":12}}}");
+    Response response = replay("{\"pairs\":[\"manage-dac\"],\"bindings\":{\"dacIds\":{\"3\":12}}}");
 
     assertEquals(200, response.getStatus());
     String json = String.valueOf(response.getEntity());
@@ -70,7 +71,7 @@ class SearchParityReplayResourceTest {
     when(service.replay(any(ReplayRequest.class), anyBoolean()))
         .thenReturn(new ReplayReport("v", Map.of(), List.of()));
 
-    resource.replay(duosUser, "{\"pairs\":[\"manage-*\"],\"bindings\":{\"dacIds\":{\"3\":12}}}");
+    replay("{\"pairs\":[\"manage-*\"],\"bindings\":{\"dacIds\":{\"3\":12}}}");
 
     ArgumentCaptor<ReplayRequest> captor = ArgumentCaptor.forClass(ReplayRequest.class);
     verify(service).replay(captor.capture(), eq(false));
@@ -83,7 +84,7 @@ class SearchParityReplayResourceTest {
     when(service.replay(any(ReplayRequest.class), eq(false)))
         .thenReturn(new ReplayReport("v", Map.of(), List.of()));
 
-    assertEquals(200, resource.replay(duosUser, "{}").getStatus());
+    assertEquals(200, replay("{}").getStatus());
   }
 
   @Test
@@ -91,7 +92,7 @@ class SearchParityReplayResourceTest {
     when(service.replay(any(ReplayRequest.class), eq(false)))
         .thenThrow(new BadRequestException("userIds and emails bindings are not accepted"));
 
-    Response response = resource.replay(duosUser, "{\"bindings\":{\"userIds\":{\"31\":1}}}");
+    Response response = replay("{\"bindings\":{\"userIds\":{\"31\":1}}}");
 
     assertEquals(400, response.getStatus());
   }
@@ -101,15 +102,14 @@ class SearchParityReplayResourceTest {
     when(service.replay(any(ReplayRequest.class), eq(false)))
         .thenThrow(new BadRequestException("No pair matches the filter"));
 
-    assertEquals(400, resource.replay(duosUser, "{\"pairs\":[\"nope\"]}").getStatus());
+    assertEquals(400, replay("{\"pairs\":[\"nope\"]}").getStatus());
   }
 
   @Test
   void errorMessageHoldsNoBindingValue() {
     String email = "someone.secret@example.org";
     Response response =
-        resource.replay(
-            duosUser,
+        replay(
             "{\"bindings\":{\"emails\":{\"a@x.org\":\"%s\",\"b@x.org\":\"%s\"}}}"
                 .formatted(email, email));
 
@@ -122,7 +122,7 @@ class SearchParityReplayResourceTest {
 
   @Test
   void aBodyThatIsNotJsonGives400WithoutItsText() {
-    Response response = resource.replay(duosUser, "{\"pairs\": \"secret@example.org");
+    Response response = replay("{\"pairs\": \"secret@example.org");
 
     assertEquals(400, response.getStatus());
     assertFalse(String.valueOf(response.getEntity()).contains("secret"));
@@ -130,8 +130,53 @@ class SearchParityReplayResourceTest {
   }
 
   @Test
+  void aBodyOfNullGives400() {
+    Response response = replay("null");
+
+    assertEquals(400, response.getStatus());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void contentAfterTheRequestGives400() {
+    assertEquals(400, replay("{}{\"pairs\":[\"x\"]}").getStatus());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void aFractionalIdGives400() {
+    assertEquals(400, replay("{\"bindings\":{\"dacIds\":{\"3\":12.9}}}").getStatus());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void aDeclaredLengthOverTheLimitGives413() {
+    Response response =
+        resource.replay(
+            duosUser,
+            String.valueOf(SearchParityReplayResource.MAX_BODY_BYTES + 1),
+            new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)));
+
+    assertEquals(413, response.getStatus());
+    verify(service, never()).replay(any(), anyBoolean());
+  }
+
+  @Test
+  void aBodyOverTheLimitGives413() {
+    String body = "{\"pairs\":[\"" + "a".repeat(SearchParityReplayResource.MAX_BODY_BYTES) + "\"]}";
+
+    assertEquals(413, replay(body).getStatus());
+    verifyNoInteractions(service);
+  }
+
+  @Test
   void onlyAnAdminMayReplay() throws NoSuchMethodException {
     EndpointRoles.assertEveryEndpointAdmits(
         SearchParityReplayResource.class, Set.of(Resource.ADMIN));
+  }
+
+  private Response replay(String body) {
+    return resource.replay(
+        duosUser, null, new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
   }
 }
