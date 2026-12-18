@@ -119,9 +119,12 @@ Mockito (strict stubs), Testcontainers (PostgreSQL, Elasticsearch).
 
 **Interfaces:**
 - Produces: `public String searchDatasetsRaw(String body) throws IOException` — calls
-  `requireSearches()`, sends `GET /<datasetIndex>/_search` with `send(request, true)`, throws
+  `requireSearches()`, sends `GET /<datasetIndex>/_search` with `send(request, false)`, throws
   `IOException("Elasticsearch search failed: " + status)` on a status other than 200, and returns
   the whole response body (hits, `hits.total`, `aggregations`). No `_validate/query` step.
+  `send(request, true)` logs the message of an ES 400, which can quote query values, so the
+  replay uses `false`: no message of a failed request reaches a log, and the replay reports only
+  the class of the exception.
 
 - [ ] **Step 1: Write the failing tests** in `ElasticSearchServiceTest`, with the mocked
   `RestClient` as the other tests use it: `searchDatasetsRawReturnsTheWholeResponse` (the mock
@@ -220,22 +223,35 @@ Mockito (strict stubs), Testcontainers (PostgreSQL, Elasticsearch).
 **Interfaces:**
 - Produces:
   - `public record SideResult(List<String> ids, Long total, Map<String, Map<String, Long>>
-    facets, Map<String, Long> counts, boolean refused)`; `public boolean isEmpty()` is true when
-    `ids` is empty, `total` is null or 0, every facet is empty and every count is 0.
-    `SideResult.refused()` is a factory for a refused typed side.
+    facets, Map<String, Long> counts, boolean refused, boolean totalIsLowerBound)`, with a
+    five-argument constructor that sets `totalIsLowerBound` to false; `public boolean isEmpty()`
+    is true when `ids` is empty, `total` is null or 0, every facet is empty and every count is 0.
+    `SideResult.ofRefused()` is a factory for a refused typed side. (A static `refused()` cannot
+    exist beside the accessor of the `refused` component.)
   - `public static ObjectNode EsSide.withTieBreak(JsonNode esBody, JsonNode typed)`: if the
     typed request has a `sort` and the ES body has none, add the ES sort of the same key (the
     `DatasetSearchKey` path + `.keyword` for text keys); then always add `{"datasetId":
     {"order":"asc"}}` as the last sort entry for a dataset body (README tie-break).
-  - `public static SideResult EsSide.read(String raw, JsonNode typed)`: `ids` from
-    `hits.hits[]._id` (as strings; a non-integer `_id` throws `IllegalStateException`), or from
-    `aggregations.study_details` bucket keys for a `studies` typed view; `total` from
-    `hits.total.value`; `facets` from each `aggregations.<name>.buckets`, keyed by the typed
-    facet key whose `DatasetSearchKey` path equals the aggregation `field` without `.keyword`.
+  - `public static SideResult EsSide.read(String raw, JsonNode typed, JsonNode esBody)`: `ids`
+    from `hits.hits[]._id` (as strings; a non-integer `_id` throws `IllegalStateException`). For
+    a `studies` typed view, `ids` come from the keys of the `aggregations.studies` buckets
+    (composite or terms), and `total` from `aggregations.total_studies.value`. In the study page
+    bodies, `study_details` is a `top_hits` with no buckets: there the study ID is
+    `hits.hits[]._source.study.studyId` of that aggregation. (Not built yet: until it is, the
+    study page `header` pair reads no study ID, and it can be a false `different` once the
+    `studies` view is served.) Otherwise `total` is
+    `hits.total.value`, and `totalIsLowerBound` is true when `hits.total.relation` is `gte`.
+    `facets` come from each `aggregations.<name>.buckets`. A response has bucket keys and counts
+    but not the `terms.field` of the request, so the reader takes the field of each aggregation
+    from the bound ES body (`esBody`). The key is the typed facet key whose `DatasetSearchKey`
+    path equals that field without `.keyword`; this also maps a name such as
+    `access_management` to `accessManagement`.
   - `public static SideResult EsSide.readDashboard(Object esValue)` and
     `TypedSide.readDashboard(Object pgValue)`: flatten a dashboard return value (`DataLibrary`,
     `InstitutionLibrary`, `DacSearchCounts`, `long`) to `counts`, with keys from the record
-    component names (for example `dataLibrary.datasets`).
+    component names (for example `dataLibrary.datasets`). The ES dashboard provider returns only
+    the flattened counts, without its study buckets, so a dashboard side carries no study IDs.
+    `es-bucket-cap` thus explains no dashboard difference (design section 8.1).
   - `public static SideResult TypedSide.read(TypedSearchResponse r)`: `Rows` → `ids` from
     `results[].datasetId` (or `studyId` for `studies`), `total`, `facets` from
     `FacetBucket(value, count)`; `Counts` → `counts` from `totals`.
@@ -271,7 +287,9 @@ Mockito (strict stubs), Testcontainers (PostgreSQL, Elasticsearch).
   - `public record Difference(String field, List<String> onlyEs, List<String> onlyTyped, Long
     es, Long typed, String key)`.
   - `public record PairResult(String id, PairStatus status, String reason, List<Difference>
-    differences, List<String> rules)`.
+    differences, List<String> rules, String changeStatus)`. `changeStatus` is the `status`
+    (`decided` or `proposed`) of the `changes` entries that explain an `expected-change`, and
+    null otherwise.
   - `public static PairResult ParityComparison.compare(Pair pair, SearchCaller caller, SideResult
     es, SideResult typed, RuleContext ctx)`: compare each field in `compare` (design 5.4); then,
     for the differences, try each rule of the pair's `changes`; `EXPECTED_CHANGE` only if every
@@ -422,7 +440,8 @@ values `Jose` and `José`, each searched with both spellings.
   tab (`datasets-tab.json`, pair `search-identifier`) with the text of the case.
 - [ ] **Step 2:** Run `./mvnw -q test -Dtest='SearchPairCatalogTest,SearchCorpus*Test'` and the
   corpus test of Task 9. Expected: PASS, with the five pairs `not-available` (`Search text not
-  available`).
+  available`). After the stack merges a `develop` that serves search text (#3544, #3545), these
+  pairs are compared.
 - [ ] **Step 3:** Measure the real values in one environment with a read-only query that returns
   only numbers: for each searchable field of `dataset_search_document`, the largest length in
   characters and the largest word count. Put the numbers in the PR. Do not commit the query
