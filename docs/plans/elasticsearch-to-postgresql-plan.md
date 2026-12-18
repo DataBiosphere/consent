@@ -1552,8 +1552,10 @@ one time in 30 days does not show.
   use it, and that they send only its two queries:
   - [`python/get_dbgap_publications.py`](https://github.com/broadinstitute/ops-terra-utils/blob/main/python/get_dbgap_publications.py)
     in `broadinstitute/ops-terra-utils` uses `find_studies_by_phs_id`. It sends one search for each
-    of about 3,700 PHS accessions. It is the source of the burst in the log. It reads `studyId` and
-    `studyName`, and it skips an accession with more than one match. Ops ran it to update the
+    accession that has publications in dbGaP, from a list of about 3,700 PHS accessions with no
+    duplicates. It is probably the source of the burst in the log (1,984 requests), but the log does
+    not confirm this. It reads `studyId` and `studyName`, and it skips an accession with more than
+    one match. Ops ran it to update the
     publications in DUOS, and expects to run it again rarely or not at all.
   - [`StandAloneScripts/find_featured_workspaces_in_duos.py`](https://github.com/broadinstitute/operations-handbook/blob/main/StandAloneScripts/find_featured_workspaces_in_duos.py)
     in `broadinstitute/operations-handbook` uses `get_all_workspaces`. It matches workspaces by the
@@ -1598,12 +1600,18 @@ one time in 30 days does not show.
      user gives, so no fixed set of filters replaces it. Ask the owner which fields the users
      search, then decide.
    - The toolkit, studies by `phsId` (`get_dbgap_publications.py`): no filter on `phsId`. The
-     script needs a match on the base accession that ignores the version and the letter case:
-     `phs002591` must match `phs002591.v2.p1`. One row for each study is sufficient.
+     filter must return each study whose `phsId` is the base accession, or starts with the base
+     accession followed by `.`, and must ignore the letter case. `phs002591` must match
+     `phs002591.v2.p1`, and must not match `phs0025910`. The filter must return all matches, because
+     the script skips an accession with more than one match. One row for each study is sufficient.
    - The toolkit, workspaces (`find_featured_workspaces_in_duos.py`): the `studies` view gives only
      a count of workspaces. The rows are in the `assets` view, which has no row for an entry without
-     an integer record id (DT-4208), and which names the access field `accessManagement`. The owner
-     wants all registered workspaces. Low priority: the script ran one time.
+     an integer record id (DT-4208). The script reads the `access` field of each workspace. Consent
+     keeps `access` and `accessManagement` as two separate fields, and the `workspaces` row of the
+     `assets` view has only `accessManagement`. That view also leaves out `accessManagement` when
+     the value is missing or is not one of its three values. Decide which value the replacement
+     gives this caller, and what it gives for an older entry. The owner wants all registered
+     workspaces. Low priority: the script ran one time.
    - The contract says that no current caller loses a request that works now (contract section
      6). That statement must include these callers, or name them as exceptions.
 
@@ -1611,7 +1619,10 @@ A caller that is not duos-ui gets the server-owned visibility rules too, and its
 
 - The toolkit and the notebooks send no visibility clause, so they read studies that are not
   public today. With the typed request they lose those results, unless the user has a grant. The
-  two toolkit scripts need public studies only (DT-4725), so this change has no effect on them.
+  two toolkit scripts need public studies only (DT-4725). If the user who runs a script has a grant,
+  the result can also include studies that are not public. For `get_dbgap_publications.py`, an
+  extra match on an accession makes the script skip that accession, so its output can change. Run
+  the scripts as a user with no grant, or add a condition that returns public studies only.
 - The TDR query asks only for studies that are public. In the `library` scope the result still
   changes: a user with a grant (for example the Chairperson, Data Submitter, Admin, or Signing
   Official role) also gets studies that are not public, and a controlled dataset appears only with
