@@ -117,7 +117,10 @@ public interface ParityRuleDAO {
   /**
    * The published datasets whose document has a study asset with a text value, at the list and path
    * of the condition, that holds one of its values as part of a longer value, and no such value
-   * equal to one of them, without regard to case and after a trim of both values.
+   * equal to one of them, without regard to case and after a trim of both values. A value that
+   * holds the filter value as whole words does not count, and leaves the dataset out: the ES {@code
+   * match_phrase} query of the pair matches it too ({@code MIT License} for {@code mit}). Only a
+   * match inside a word, such as {@code submit}, is a match that ES misses.
    *
    * @param condition One condition of {@code AssetFilterConditions}, as a JSON array; its {@code
    *     list}, {@code path} and {@code values} are read
@@ -128,13 +131,16 @@ public interface ParityRuleDAO {
           SELECT c.value ->> 'list' AS list,
                  CAST(c.value ->> 'path' AS jsonpath) AS path,
                  ARRAY(SELECT lower(regexp_replace(v.value, '^[\\x01-\\x20]+|[\\x01-\\x20]+$', '', 'g'))
-                       FROM jsonb_array_elements_text(c.value -> 'values') AS v(value)) AS lower_values
+                       FROM jsonb_array_elements_text(c.value -> 'values') AS v(value)) AS lower_values,
+                 ARRAY(SELECT ' ' || trim(regexp_replace(lower(v.value), '[^[:alnum:]]+', ' ', 'g')) || ' '
+                       FROM jsonb_array_elements_text(c.value -> 'values') AS v(value)) AS lower_words
           FROM jsonb_array_elements(CAST(:condition AS jsonb)) AS c(value)
       ),
       asset_value AS (
           SELECT sd.dataset_id,
                  lower(regexp_replace(field.value #>> '{}', '^[\\x01-\\x20]+|[\\x01-\\x20]+$', '', 'g')) AS value,
-                 c.lower_values
+                 c.lower_values,
+                 c.lower_words
           FROM dataset_search_document sd
           CROSS JOIN condition c
           CROSS JOIN LATERAL jsonb_array_elements(
@@ -155,7 +161,13 @@ public interface ParityRuleDAO {
       )
       AND NOT EXISTS (
           SELECT 1 FROM asset_value b
-          WHERE b.dataset_id = a.dataset_id AND b.value = ANY(b.lower_values)
+          WHERE b.dataset_id = a.dataset_id
+            AND (b.value = ANY(b.lower_values)
+                 OR EXISTS (
+                     SELECT 1 FROM unnest(b.lower_words) AS lw(words)
+                     WHERE lw.words <> '  '
+                       AND strpos(' ' || regexp_replace(b.value, '[^[:alnum:]]+', ' ', 'g') || ' ',
+                                  lw.words) > 0))
       )
       ORDER BY a.dataset_id
       """)

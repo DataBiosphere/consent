@@ -236,15 +236,22 @@ class ParityRuleDAOTest extends DAOTestHelper {
 
   @Test
   void datasetsMatchingAssetValuePartly() throws Exception {
-    Integer longer = asset("{\"models\":[{\"modelId\":1,\"license\":\"MIT License\"}]}");
+    Integer words = asset("{\"models\":[{\"modelId\":1,\"license\":\"MIT License\"}]}");
+    Integer longer = asset("{\"models\":[{\"modelId\":6,\"license\":\"Submitted\"}]}");
+    Integer wordsAndPart =
+        asset(
+            "{\"models\":[{\"modelId\":7,\"license\":\"MIT-0\"},"
+                + "{\"modelId\":8,\"license\":\"submit\"}]}");
     Integer equal = asset("{\"models\":[{\"modelId\":2,\"license\":\" mit \"}]}");
     Integer other = asset("{\"models\":[{\"modelId\":3,\"license\":\"Apache\"}]}");
     Integer mixed =
         asset(
             "{\"models\":[{\"modelId\":4,\"license\":\"MIT\"},"
                 + "{\"modelId\":5,\"license\":\"submit\"}]}");
-    List<Integer> all = List.of(longer, equal, other, mixed);
+    List<Integer> all = List.of(words, longer, equal, other, mixed, wordsAndPart);
 
+    // ES match_phrase matches the filter value as whole words, so only a match inside a word is
+    // partial: "Submitted", not "MIT License" or "MIT-0".
     assertEquals(
         Set.of(longer),
         rules.datasetsMatchingAssetValuePartly(
