@@ -74,10 +74,25 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
     publish(dataset(studyId, accessManagement), document);
   }
 
+  /** Stores the document with the dataset's current study, if it has one. */
   private void publish(Integer datasetId, String document) {
     executeSql(
-        "INSERT INTO dataset_search_document (dataset_id, document) VALUES (%d, '%s')"
-            .formatted(datasetId, document));
+        """
+        INSERT INTO dataset_search_document (dataset_id, document)
+        SELECT d.dataset_id,
+               CASE WHEN d.study_id IS NULL THEN j.doc
+                    ELSE jsonb_set(j.doc, '{study}',
+                        COALESCE(j.doc -> 'study', '{}') || jsonb_build_object('studyId', d.study_id))
+               END
+        FROM dataset d, (SELECT CAST('%s' AS jsonb) AS doc) j
+        WHERE d.dataset_id = %d
+        """
+            .formatted(document, datasetId));
+  }
+
+  /** Moves the dataset to another study without refreshing its document. */
+  private void moveWithoutRefresh(Integer datasetId, Integer studyId) {
+    datasetDAO.updateStudyId(datasetId, studyId);
   }
 
   private Integer createdBy(Integer datasetId, User creator) {
@@ -141,6 +156,30 @@ class PostgresDashboardSearchServiceTest extends DAOTestHelper {
 
     assertEquals(new DataLibrary(1, 1, 2, 1), service.getDataLibraryCounts(loaded(createUser())));
     assertEquals(6, service.getDataSubmissionCount(loaded(publicStudyCreator)));
+  }
+
+  @Test
+  void leavesOutTheAssetsOfTheFormerStudyOfAMovedDataset() {
+    User researcher = loaded(createUser());
+    Integer hiddenStudy = study(false, privateStudyCreator);
+    Integer datasetId = dataset(hiddenStudy, "open");
+    publish(datasetId, PRIVATE_ASSETS);
+    assertEquals(new DataLibrary(1, 1, 2, 1), service.getDataLibraryCounts(researcher));
+
+    moveWithoutRefresh(datasetId, study(true, publicStudyCreator));
+
+    assertEquals(new DataLibrary(2, 2, 2, 1), service.getDataLibraryCounts(researcher));
+  }
+
+  @Test
+  void readsAStudysAssetsFromALaterDatasetWhenTheFirstHasAnOutOfDateDocument() {
+    Integer studyId = study(true, publicStudyCreator);
+    Integer movedIn = dataset(study(false, privateStudyCreator), "open");
+    publish(movedIn, PRIVATE_ASSETS);
+    moveWithoutRefresh(movedIn, studyId);
+    published(studyId, "open", PUBLIC_ASSETS);
+
+    assertEquals(new DataLibrary(2, 3, 4, 2), service.getDataLibraryCounts(loaded(createUser())));
   }
 
   @Test
