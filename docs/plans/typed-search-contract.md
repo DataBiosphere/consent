@@ -265,6 +265,7 @@ server configuration value with the default below, except the length of a number
 | A number in the body, as written | 1,023 characters, fixed | 400, with the message `Request body must be one JSON object` | The JSON reader (Gson) holds a number in a buffer of 1,024 characters, so this is not a configuration value. The reader stops at the number and cannot name its field. No caller sends a number this long. |
 | Request body | 1,048,576 bytes (1 MiB) | 413 | A size limit on this endpoint, with the existing `RequestTooLargeExceptionMapper`. Consent has no general body limit, but DT-4495 added a bounded request stream (`BoundedEntityStream`) and the upload size limit; DT-3849 can reuse them for this endpoint. |
 | Request time | 30 seconds for all the queries of one request | 504 | Section 8 |
+| Time of one `search` text match | 5 seconds, within the request time | 504 | Section 8 |
 
 **Callers that request 10,000 rows.** Today the v1 callers send:
 
@@ -328,8 +329,13 @@ The `datasets`, `studies`, and `assets` views return the page that the server us
 ## 8. Timeout
 
 - The queries of one request (rows, total, facets) share one budget of 30 seconds. Each query runs
-  with a PostgreSQL `statement_timeout` equal to the time left in the budget. This is the only
-  timer, so one status reaches the caller.
+  with a PostgreSQL `statement_timeout` equal to the time left in the budget.
+- A match of the `search` text also has its own limit of 5 seconds: its `statement_timeout` is the
+  lower of that limit and the time left. Both timers cancel the query the same way, so one status
+  reaches the caller.
+- The times in this contract, and the 3-character prefix of section 2, are defaults of the server
+  configuration (`typedSearch.timeoutSeconds`, `typedSearch.textMatchTimeoutSeconds`,
+  `typedSearch.minPrefixLength`).
 - The server maps a query cancelled by the timeout (SQLSTATE `57014`) to 504. Without this mapping,
   `Resource.createExceptionResponse` returns 500.
 

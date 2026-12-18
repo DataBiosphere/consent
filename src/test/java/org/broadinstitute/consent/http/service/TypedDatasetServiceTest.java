@@ -304,6 +304,19 @@ class TypedDatasetServiceTest extends VisibleDatasetTestHelper {
   }
 
   @Test
+  void theMemberLimitOnSearchAppliesOnlyToTheDacTableProjection() {
+    Integer membered = dac();
+    Integer memberRow = indexed(study(false), membered, "member", "controlled");
+    User user = createUser();
+    dacDAO.addDacMember(UserRoles.MEMBER.getRoleId(), user.getUserId(), membered, user.getUserId());
+    String body =
+        "{\"view\": \"datasets\", \"scope\": {\"dacIds\": [%d]}, \"projection\": \"dataUse\","
+            + " \"search\": \"custodian@example.org\"}";
+
+    assertEquals(List.of(memberRow), ids(search(user, body.formatted(membered))));
+  }
+
+  @Test
   void aSearchMatchesADarReviewerRowOnlyOnItsDataUseFields() {
     Integer hidden = indexed(study(false), dac(), "hidden", "controlled");
     User researcher = createUser();
