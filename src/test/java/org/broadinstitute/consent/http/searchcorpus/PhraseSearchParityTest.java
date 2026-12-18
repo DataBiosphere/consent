@@ -18,6 +18,9 @@ import org.junit.jupiter.api.Test;
 /** The search of the stored text gives the datasets that a scan of their documents gives. */
 class PhraseSearchParityTest extends DAOTestHelper {
 
+  // The document scan matches each last word as a prefix.
+  private static final int ANY_PREFIX = 1;
+
   /** Reads each permitted value from the document itself, with no stored text. */
   private static final String DOCUMENT_SCAN =
       """
@@ -107,7 +110,7 @@ class PhraseSearchParityTest extends DAOTestHelper {
     for (DatasetRowClass rowClass : DatasetRowClass.values()) {
       boolean matched = false;
       for (String term : terms) {
-        PhraseSearch search = new PhraseSearch(visible, rowClass, term);
+        PhraseSearch search = new PhraseSearch(visible, rowClass, term, ANY_PREFIX);
         List<Integer> found = search(search);
         assertEquals(scan(search), found, rowClass + ": " + term);
         matched |= !found.isEmpty();
@@ -120,10 +123,13 @@ class PhraseSearchParityTest extends DAOTestHelper {
   void aLimitedRowDoesNotMatchOnAPersonalField() {
     String name = SearchCorpusLoader.PI_NAME;
 
-    assertFalse(search(new PhraseSearch(datasetIds, DatasetRowClass.FULL, name)).isEmpty());
+    assertFalse(
+        search(new PhraseSearch(datasetIds, DatasetRowClass.FULL, name, ANY_PREFIX)).isEmpty());
     assertEquals(
-        List.of(), search(new PhraseSearch(datasetIds, DatasetRowClass.DAC_MEMBER_ONLY, name)));
+        List.of(),
+        search(new PhraseSearch(datasetIds, DatasetRowClass.DAC_MEMBER_ONLY, name, ANY_PREFIX)));
     assertEquals(
-        List.of(), search(new PhraseSearch(datasetIds, DatasetRowClass.SUBMITTED_DAR_ONLY, name)));
+        List.of(),
+        search(new PhraseSearch(datasetIds, DatasetRowClass.SUBMITTED_DAR_ONLY, name, ANY_PREFIX)));
   }
 }

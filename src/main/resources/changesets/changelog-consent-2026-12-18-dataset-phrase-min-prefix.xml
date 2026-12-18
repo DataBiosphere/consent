@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+  <!-- A short last word matches as a prefix of most words, which makes the slowest search. Below
+       the minimum length it matches only a whole word. The lexemes hold only letters and digits,
+       so the last quoted lexeme of the query text is the last word. -->
+  <changeSet id="changelog-consent-2026-12-18-dataset-phrase-min-prefix" author="kmarete">
+    <sql splitStatements="false">
+      CREATE FUNCTION dataset_phrase_query(value text, min_prefix_length integer) RETURNS tsquery
+      LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+      RETURN (
+        SELECT CASE
+          WHEN char_length(substring(prefixed::text FROM '''([^'']*)'':\*$')) &gt;= min_prefix_length
+            THEN prefixed
+          ELSE regexp_replace(prefixed::text, ':\*$', '')::tsquery
+        END
+        FROM (SELECT dataset_phrase_prefix_query(value) AS prefixed) query
+      );
+    </sql>
+    <rollback>
+      <sql>DROP FUNCTION dataset_phrase_query(text, integer)</sql>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

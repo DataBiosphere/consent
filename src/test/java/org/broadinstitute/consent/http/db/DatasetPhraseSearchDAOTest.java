@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 
 class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
 
+  private static final int ANY_PREFIX = 1;
+
   private DatasetPhraseSearchDAO dao;
   private static DatasetSearchDocumentDAO documentDAO;
 
@@ -42,6 +44,7 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
     update("changesets/changelog-consent-2026-12-16-dataset-search-text.xml");
     update("changesets/changelog-consent-2026-12-16-study-search-text.xml");
     update();
+    update("changesets/changelog-consent-2026-12-18-dataset-phrase-min-prefix.xml");
     Jdbi jdbi = Jdbi.create(MigrationTestHelper::connection).installPlugin(new SqlObjectPlugin());
     jdbi.registerArrayType(Integer.class, "integer");
     jdbi.registerArrayType(String.class, "text");
@@ -87,9 +90,22 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
     assertEquals(List.of(), match(FULL, "carcinoma renal"));
     assertEquals(
         List.of(1, 3),
-        dao.findMatchingDatasetIds(new PhraseSearch(List.of(3, 1, 2), FULL, "renal car")));
+        dao.findMatchingDatasetIds(
+            new PhraseSearch(List.of(3, 1, 2), FULL, "renal car", ANY_PREFIX)));
     assertEquals(
-        List.of(), dao.findMatchingDatasetIds(new PhraseSearch(List.of(), FULL, "renal car")));
+        List.of(),
+        dao.findMatchingDatasetIds(new PhraseSearch(List.of(), FULL, "renal car", ANY_PREFIX)));
+  }
+
+  @Test
+  void matchesAShortLastWordOnlyAsAWholeWord() throws SQLException {
+    insert(4, "{\"datasetName\":\"renal ca\"}");
+
+    assertEquals(List.of(4), matchWithMinPrefix(3, "RENAL CA"));
+    assertEquals(List.of(1), matchWithMinPrefix(3, "renal car"));
+    assertEquals(List.of(1, 4), matchWithMinPrefix(2, "renal ca"));
+    assertEquals(List.of(), matchWithMinPrefix(3, "renal c"));
+    assertEquals(List.of(), matchWithMinPrefix(3, "& (!"));
   }
 
   @Test
@@ -146,7 +162,8 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
     insert(4, "{\"datasetName\":\"renal %s\"}".formatted(word));
     assertEquals(
         List.of(4),
-        dao.findMatchingDatasetIds(new PhraseSearch(List.of(1, 4), FULL, "renal " + word)));
+        dao.findMatchingDatasetIds(
+            new PhraseSearch(List.of(1, 4), FULL, "renal " + word, ANY_PREFIX)));
   }
 
   @Test
@@ -157,9 +174,11 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
     insert(4, "{\"datasetName\":\"renal carcinoma %s last phrase\"}".formatted(words));
     assertEquals(
         List.of(1, 3, 4),
-        dao.findMatchingDatasetIds(new PhraseSearch(List.of(1, 3, 4), FULL, "renal car")));
+        dao.findMatchingDatasetIds(
+            new PhraseSearch(List.of(1, 3, 4), FULL, "renal car", ANY_PREFIX)));
     assertEquals(
-        List.of(), dao.findMatchingDatasetIds(new PhraseSearch(List.of(4), FULL, "last phrase")));
+        List.of(),
+        dao.findMatchingDatasetIds(new PhraseSearch(List.of(4), FULL, "last phrase", ANY_PREFIX)));
   }
 
   @Test
@@ -170,25 +189,33 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
     insert(
         5, "{\"datasetName\":\"%srenal\"}".formatted(("e\u0301".repeat(50) + " ").repeat(1_981)));
     assertEquals(
-        List.of(4), dao.findMatchingDatasetIds(new PhraseSearch(List.of(4, 5), FULL, "renal")));
+        List.of(4),
+        dao.findMatchingDatasetIds(new PhraseSearch(List.of(4, 5), FULL, "renal", ANY_PREFIX)));
   }
 
   @Test
   void matchesAPhraseAtTheLastSearchedPosition() throws SQLException {
     // The phrase is words 16,382 and 16,383. The punctuation before them is not a word.
     insert(4, "{\"datasetName\":\"(%sy z\"}".formatted("x ".repeat(16_381)));
-    assertEquals(List.of(4), dao.findMatchingDatasetIds(new PhraseSearch(List.of(4), FULL, "y z")));
+    assertEquals(
+        List.of(4),
+        dao.findMatchingDatasetIds(new PhraseSearch(List.of(4), FULL, "y z", ANY_PREFIX)));
     // Ordinary text of about 98,000 characters is searched to the same position.
     insert(5, "{\"datasetName\":\"%srenal carcinoma\"}".formatted("study ".repeat(16_381)));
     assertEquals(
-        List.of(5), dao.findMatchingDatasetIds(new PhraseSearch(List.of(5), FULL, "renal car")));
+        List.of(5),
+        dao.findMatchingDatasetIds(new PhraseSearch(List.of(5), FULL, "renal car", ANY_PREFIX)));
     // Word 16,384 is not searched.
     insert(6, "{\"datasetName\":\"%sy z last\"}".formatted("x ".repeat(16_381)));
-    assertEquals(List.of(), dao.findMatchingDatasetIds(new PhraseSearch(List.of(6), FULL, "last")));
+    assertEquals(
+        List.of(),
+        dao.findMatchingDatasetIds(new PhraseSearch(List.of(6), FULL, "last", ANY_PREFIX)));
   }
 
   @Test
   void rollsBackThePhraseFunctions() throws Exception {
+    // A later changeset depends on these functions, and a rollback of all removes it first.
+    execute("DROP FUNCTION dataset_phrase_query(text, integer)");
     rollback();
     assertNull(queryObject("SELECT to_regprocedure('dataset_phrase_prefix_query(text)')"));
     assertNull(queryObject("SELECT to_regprocedure('dataset_phrase_search_vector(text)')"));
@@ -196,7 +223,12 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
   }
 
   private List<Integer> match(DatasetRowClass rowClass, String text) {
-    return dao.findMatchingDatasetIds(new PhraseSearch(List.of(1, 2), rowClass, text));
+    return dao.findMatchingDatasetIds(new PhraseSearch(List.of(1, 2), rowClass, text, ANY_PREFIX));
+  }
+
+  private List<Integer> matchWithMinPrefix(int minPrefixLength, String text) {
+    return dao.findMatchingDatasetIds(
+        new PhraseSearch(List.of(1, 2, 4), FULL, text, minPrefixLength));
   }
 
   /** Each dataset is in its own study. The text is written as a publish writes it. */
@@ -217,7 +249,7 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
       statement.executeUpdate();
     }
     Map<Boolean, List<String>> paths =
-        new PhraseSearch(List.of(), FULL, "")
+        new PhraseSearch(List.of(), FULL, "", ANY_PREFIX)
             .fieldPaths().stream()
                 .collect(Collectors.partitioningBy(path -> path.startsWith("study.")));
     documentDAO.writeSearchText(List.of(datasetId), paths.get(false));
