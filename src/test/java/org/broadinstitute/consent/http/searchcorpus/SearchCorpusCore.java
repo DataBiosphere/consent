@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Set;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.Dataset;
+import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -44,9 +45,31 @@ public final class SearchCorpusCore {
   public static final String DAC_B = "dac-b";
   public static final String DAC_WITHOUT_DATASETS = "dac-without-datasets";
 
+  /**
+   * The DAC of the "broad" library pairs of the search pair catalog: named "Broad DAC", with the
+   * {@link DACAutomationRuleType#GRU_V1} rule, so its general research use dataset is eligible for
+   * instant approval.
+   */
+  public static final String DAC_BROAD = "dac-broad";
+
   public static final String STUDY_PUBLIC = "study-public";
   public static final String STUDY_PRIVATE = "study-private";
   public static final String STUDY_WITHOUT_DATASETS = "study-without-datasets";
+
+  /**
+   * A public study in the "broad" library (its data tag), with the data type WGS, whose datasets
+   * carry a participant count and a data use with a modifier.
+   */
+  public static final String STUDY_BROAD = "study-broad";
+
+  /**
+   * A study that is not public, created by the admin, whose data custodian is {@link
+   * #STUDY_CREATOR}: a study that its custodian did not create and sees only as its custodian.
+   */
+  public static final String STUDY_IN_CUSTODY = "study-in-custody";
+
+  /** The tag and institution name of the "broad" library (SearchLibraries). */
+  public static final String BROAD_INSTITUTE = "The Broad Institute of MIT and Harvard";
 
   /** A user with no role who created {@link #STUDY_PRIVATE}. */
   public static final String STUDY_CREATOR = "study-creator";
@@ -62,6 +85,12 @@ public final class SearchCorpusCore {
    * case only. The custodian rule compares with regard to case, so this user is no custodian.
    */
   public static final String CUSTODIAN_IN_ANOTHER_CASE = "custodian-in-another-case";
+
+  /**
+   * A Chairperson of DAC A who created a dataset of the public study, so a chair has data of their
+   * own (the submissions pairs of the search pair catalog).
+   */
+  public static final String CHAIR_DATASET_CREATOR = "chair-dataset-creator";
 
   /** A Member whose only DAC reviews no dataset, so no hidden study is theirs to see. */
   public static final String MEMBER_OF_DAC_WITHOUT_DATASETS = "member-of-dac-without-datasets";
@@ -110,6 +139,8 @@ public final class SearchCorpusCore {
         List.of(STUDY_CREATOR, DATASET_CREATOR, CUSTODIAN, CUSTODIAN_IN_ANOTHER_CASE)) {
       users.add(user(key, Set.of(), true));
     }
+    users.add(user(CHAIR_DATASET_CREATOR, Set.of(UserRoles.CHAIRPERSON), true));
+    chairsOfA.add(CHAIR_DATASET_CREATOR);
     users.add(user(MEMBER_OF_DAC_WITHOUT_DATASETS, Set.of(UserRoles.MEMBER), true));
     users.add(user(NO_INSTITUTION, Set.of(UserRoles.RESEARCHER), false));
     for (DarState state : DarState.values()) {
@@ -124,7 +155,9 @@ public final class SearchCorpusCore {
                 DAC_WITHOUT_DATASETS,
                 "Corpus DAC without datasets",
                 Set.of(),
-                Set.of(MEMBER_OF_DAC_WITHOUT_DATASETS)));
+                Set.of(MEMBER_OF_DAC_WITHOUT_DATASETS)),
+            new DacRow(
+                DAC_BROAD, "Broad DAC", Set.of(), Set.of(), Set.of(DACAutomationRuleType.GRU_V1)));
 
     String admin = roleUserKey(Set.of(UserRoles.ADMIN));
     List<StudyRow> studies =
@@ -158,7 +191,23 @@ public final class SearchCorpusCore {
                 "A public study with no dataset.",
                 true,
                 admin,
-                List.of()));
+                List.of()),
+            new StudyRow(
+                STUDY_IN_CUSTODY,
+                "Corpus study in custody",
+                "A study that is not public, kept by a custodian who did not create it.",
+                false,
+                admin,
+                List.of("corpus-%s@%s".formatted(STUDY_CREATOR, SearchCorpus.EMAIL_DOMAIN))),
+            new StudyRow(
+                STUDY_BROAD,
+                "Corpus branded study",
+                "A public study of a branded library.",
+                true,
+                admin,
+                List.of(),
+                List.of("WGS"),
+                List.of(BROAD_INSTITUTE)));
 
     List<DatasetRow> datasets = new ArrayList<>();
     // A published, approved, controlled dataset of each study in each DAC.
@@ -189,6 +238,39 @@ public final class SearchCorpusCore {
             Publication.DATES_WITHOUT_DOCUMENT)) {
       add(datasets, STUDY_PUBLIC, DAC_A, admin, CONTROLLED, true, difference);
     }
+    add(
+        datasets,
+        STUDY_PUBLIC,
+        DAC_A,
+        CHAIR_DATASET_CREATOR,
+        CONTROLLED,
+        true,
+        Publication.PUBLISHED);
+    // The branded study: a general research use dataset with a participant count inside the
+    // range of the catalog's participant count filter, which the DAC's rule makes eligible for
+    // instant approval, and one whose data use has the NPU modifier and whose count is outside it.
+    add(
+        datasets,
+        STUDY_BROAD,
+        DAC_BROAD,
+        admin,
+        CONTROLLED,
+        true,
+        Publication.PUBLISHED,
+        1000,
+        null);
+    add(
+        datasets,
+        STUDY_BROAD,
+        DAC_BROAD,
+        admin,
+        CONTROLLED,
+        true,
+        Publication.PUBLISHED,
+        50,
+        "{\"generalUse\":true,\"nonProfitUse\":true}");
+    // The study in custody: its custodian sees this dataset only as the custodian.
+    add(datasets, STUDY_IN_CUSTODY, DAC_A, admin, CONTROLLED, true, Publication.PUBLISHED);
     return new SearchCorpus(
         List.copyOf(users),
         dacs,
@@ -368,7 +450,9 @@ public final class SearchCorpusCore {
           "pubmedId": "90000001", "authors": [{"name": "Corpus Author", "orcId": "0000-0000"}]},
          {"title": "Corpus publication B", "journal": "Corpus Reviews", "access": "Restricted",
           "publishedDate": "2024-02-29"},
-         {"title": "Corpus publication without filtered fields"}]
+         {"title": "Corpus publication without filtered fields"},
+         {"title": "Corpus publication C", "journal": "Nature Genetics", "access": "Open",
+          "publishedDate": "2023-08-21"}]
         """);
     add(
         assets,
@@ -463,10 +547,41 @@ public final class SearchCorpusCore {
       String accessManagement,
       Boolean dacApproval,
       Publication publication) {
+    add(
+        datasets,
+        studyKey,
+        dacKey,
+        creatorKey,
+        accessManagement,
+        dacApproval,
+        publication,
+        null,
+        null);
+  }
+
+  private static void add(
+      List<DatasetRow> datasets,
+      String studyKey,
+      String dacKey,
+      String creatorKey,
+      String accessManagement,
+      Boolean dacApproval,
+      Publication publication,
+      Integer participantCount,
+      String dataUse) {
     int alias = FIRST_ALIAS + datasets.size();
     String name = "Corpus dataset " + alias;
     datasets.add(
         new DatasetRow(
-            alias, name, studyKey, dacKey, creatorKey, accessManagement, dacApproval, publication));
+            alias,
+            name,
+            studyKey,
+            dacKey,
+            creatorKey,
+            accessManagement,
+            dacApproval,
+            publication,
+            participantCount,
+            dataUse));
   }
 }

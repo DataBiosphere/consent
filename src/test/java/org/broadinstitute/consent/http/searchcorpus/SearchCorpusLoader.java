@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.broadinstitute.consent.http.db.CounterDAO;
+import org.broadinstitute.consent.http.db.DACAutomationRuleDAO;
 import org.broadinstitute.consent.http.db.DacDAO;
 import org.broadinstitute.consent.http.db.DarCollectionDAO;
 import org.broadinstitute.consent.http.db.DataAccessRequestDAO;
@@ -40,6 +41,7 @@ import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.DatasetProperty;
 import org.broadinstitute.consent.http.models.UserRole;
 import org.broadinstitute.consent.http.models.dataset_registration_v1.builder.DatasetRegistrationSchemaV1Builder;
+import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -59,11 +61,12 @@ import org.jdbi.v3.core.statement.PreparedBatch;
  * SearchCorpus#aliasesWithDocument()} instead.
  *
  * <p>This loader writes the users, their roles, one institution, the DACs, the studies with their
- * custodian emails and asset lists, the datasets with their access management property and
- * publication dates, and the data access requests with their collections and datasets, and a
- * library card for each researcher. Each dataset date that the search reads is a fixed value, so
- * two loads give equal dataset rows apart from the ids. The DAR dates are relative to the load, as
- * {@link DarRow#submittedDaysAgo()} says.
+ * custodian emails, data types, data tags and asset lists, the datasets with their access
+ * management and participant count properties, data use and publication dates, the DAC automation
+ * rules, and the data access requests with their collections and datasets, and a library card for
+ * each researcher. Each dataset date that the search reads is a fixed value, so two loads give
+ * equal dataset rows apart from the ids. The DAR dates are relative to the load, as {@link
+ * DarRow#submittedDaysAgo()} says.
  */
 public final class SearchCorpusLoader {
 
@@ -86,6 +89,14 @@ public final class SearchCorpusLoader {
 
   /** The dictionary key under which registration stores the access management property. */
   static final String ACCESS_MANAGEMENT_KEY = "Access Management";
+
+  /** The dictionary key and schema property under which registration stores participant counts. */
+  static final String PARTICIPANT_COUNT_KEY = "# of participants";
+
+  static final String PARTICIPANT_COUNT_SCHEMA_PROPERTY = "numberOfParticipants";
+
+  /** The field of a study's {@code data} property that holds its tags. */
+  static final String DATA_TAGS = "tags";
 
   /**
    * The reason of each closeout; the app needs one (DataAccessRequest.validateCloseoutSupplement).
@@ -179,6 +190,7 @@ public final class SearchCorpusLoader {
     UserDAO userDAO = handle.attach(UserDAO.class);
     UserRoleDAO userRoleDAO = handle.attach(UserRoleDAO.class);
     DacDAO dacDAO = handle.attach(DacDAO.class);
+    DACAutomationRuleDAO ruleDAO = handle.attach(DACAutomationRuleDAO.class);
     StudyDAO studyDAO = handle.attach(StudyDAO.class);
 
     // No batch insert of users exists, so each user is one insert. The roles of a user are one
@@ -208,7 +220,7 @@ public final class SearchCorpusLoader {
         handle
             .attach(InstitutionDAO.class)
             .insertInstitution(
-                INSTITUTION_NAME,
+                corpus.institutionName() != null ? corpus.institutionName() : INSTITUTION_NAME,
                 "Corpus IT director",
                 "corpus-it-director@" + SearchCorpus.EMAIL_DOMAIN,
                 null,
@@ -234,6 +246,9 @@ public final class SearchCorpusLoader {
         Integer userId = require(userIds, member, "user");
         dacDAO.addDacMember(UserRoles.MEMBER.getRoleId(), userId, id, actor);
       }
+      for (DACAutomationRuleType rule : dac.automationRules()) {
+        ruleDAO.auditedInsertDACRuleSetting(id, automationRuleId(handle, rule), actor);
+      }
     }
 
     Map<String, Integer> studyIds = new HashMap<>();
@@ -246,7 +261,7 @@ public final class SearchCorpusLoader {
               study.description(),
               PI_NAME,
               null,
-              List.of(),
+              study.dataTypes(),
               study.publicVisibility(),
               require(userIds, study.creatorKey(), "user"),
               UUID.nameUUIDFromBytes(study.key().getBytes(StandardCharsets.UTF_8)));
@@ -259,27 +274,51 @@ public final class SearchCorpusLoader {
             PropertyType.Json.toString(),
             GsonUtil.getInstance().toJson(study.custodianEmails()));
       }
+      // The branded libraries read the tags of the study's data property (SearchLibraries).
+      if (!study.dataTags().isEmpty()) {
+        studyDAO.insertStudyProperty(
+            id,
+            DatasetRegistrationSchemaV1Builder.data,
+            PropertyType.Json.toString(),
+            GsonUtil.getInstance().toJson(Map.of(DATA_TAGS, study.dataTags())));
+      }
     }
 
     Map<String, Integer> assetRowIds = insertAssets(handle, corpus, studyIds);
     Map<Integer, Integer> datasetIds = insertDatasets(handle, corpus, userIds, dacIds, studyIds);
 
     // insertDatasetProperties writes create_date as NOW(): the one date that differs per load.
-    Integer accessManagementKey = accessManagementKey(handle);
+    Integer accessManagementKey = dictionaryKey(handle, ACCESS_MANAGEMENT_KEY);
     Date propertyDate = Date.from(DATASET_DATE);
-    List<DatasetProperty> properties =
-        corpus.datasets().stream()
-            .filter(d -> d.accessManagement() != null)
-            .map(
-                d ->
-                    new DatasetProperty(
-                        datasetIds.get(d.alias()),
-                        accessManagementKey,
-                        Dataset.ACCESS_MANAGEMENT_SCHEMA_PROPERTY,
-                        d.accessManagement(),
-                        PropertyType.String,
-                        propertyDate))
-            .toList();
+    List<DatasetProperty> properties = new ArrayList<>();
+    corpus.datasets().stream()
+        .filter(d -> d.accessManagement() != null)
+        .map(
+            d ->
+                new DatasetProperty(
+                    datasetIds.get(d.alias()),
+                    accessManagementKey,
+                    Dataset.ACCESS_MANAGEMENT_SCHEMA_PROPERTY,
+                    d.accessManagement(),
+                    PropertyType.String,
+                    propertyDate))
+        .forEach(properties::add);
+    // Registration stores the participant count as a number property under this dictionary key.
+    if (corpus.datasets().stream().anyMatch(d -> d.participantCount() != null)) {
+      Integer participantKey = dictionaryKey(handle, PARTICIPANT_COUNT_KEY);
+      corpus.datasets().stream()
+          .filter(d -> d.participantCount() != null)
+          .map(
+              d ->
+                  new DatasetProperty(
+                      datasetIds.get(d.alias()),
+                      participantKey,
+                      PARTICIPANT_COUNT_SCHEMA_PROPERTY,
+                      d.participantCount().toString(),
+                      PropertyType.Number,
+                      propertyDate))
+          .forEach(properties::add);
+    }
     if (!properties.isEmpty()) {
       handle.attach(DatasetDAO.class).insertDatasetProperties(properties);
     }
@@ -689,7 +728,7 @@ public final class SearchCorpusLoader {
           .bind("dacId", optional(dacIds, dataset.dacKey(), "DAC"))
           .bind("creatorId", require(userIds, dataset.creatorKey(), "user"))
           .bind("date", DATASET_DATE)
-          .bind("dataUse", DATA_USE)
+          .bind("dataUse", dataset.dataUse() != null ? dataset.dataUse() : DATA_USE)
           .bind("dacApproval", dataset.dacApproval())
           .bind("dacApprovalDate", dataset.dacApproval() == null ? null : DATASET_DATE)
           .bind("indexedDate", indexed.contains(dataset.alias()) ? INDEXED_DATE : null)
@@ -708,11 +747,20 @@ public final class SearchCorpusLoader {
     return datasetIds;
   }
 
+  /** The id of a DAC automation rule, which a migration writes ({@code dac_automation_rules}). */
+  private static Integer automationRuleId(Handle handle, DACAutomationRuleType rule) {
+    return handle
+        .createQuery("SELECT id FROM dac_automation_rules WHERE rule::text = :rule")
+        .bind("rule", rule.name())
+        .mapTo(Integer.class)
+        .one();
+  }
+
   /**
-   * The dictionary key of the access management property, added as registration adds a missing key.
-   * The dictionary survives the truncate between tests, so the insert runs only when absent.
+   * The id of a dictionary key, added as registration adds a missing key. The dictionary survives
+   * the truncate between tests, so the insert runs only when absent.
    */
-  private static Integer accessManagementKey(Handle handle) {
+  private static Integer dictionaryKey(Handle handle, String key) {
     handle
         .createUpdate(
             """
@@ -720,11 +768,11 @@ public final class SearchCorpusLoader {
             SELECT :key, FALSE
             WHERE NOT EXISTS (SELECT 1 FROM dictionary WHERE LOWER(key) = LOWER(:key))
             """)
-        .bind("key", ACCESS_MANAGEMENT_KEY)
+        .bind("key", key)
         .execute();
     return handle
         .createQuery("SELECT MIN(key_id) FROM dictionary WHERE LOWER(key) = LOWER(:key)")
-        .bind("key", ACCESS_MANAGEMENT_KEY)
+        .bind("key", key)
         .mapTo(Integer.class)
         .one();
   }

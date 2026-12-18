@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,7 @@ import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
 import org.broadinstitute.consent.http.models.StudyAssets;
+import org.broadinstitute.consent.http.rules.DACAutomationRuleType;
 
 /**
  * Synthetic data for the search parity tests (DT-4509; design section 9.4 of
@@ -21,6 +23,9 @@ import org.broadinstitute.consent.http.models.StudyAssets;
  * ids, and its rows name each other by key, so the same corpus loads into any empty database.
  *
  * <p>A dataset keeps its alias, so its identifier ({@code DUOS-900001}) is the same in each run.
+ *
+ * @param institutionName the name of the one institution that each user with an institution shares,
+ *     or null for the loader's default ({@link SearchCorpusLoader#INSTITUTION_NAME})
  */
 public record SearchCorpus(
     List<UserRow> users,
@@ -28,7 +33,22 @@ public record SearchCorpus(
     List<StudyRow> studies,
     List<DatasetRow> datasets,
     List<AssetRow> assets,
-    List<DarRow> dars) {
+    List<DarRow> dars,
+    String institutionName) {
+
+  /**
+   * A corpus whose one institution has the loader's default name ({@link
+   * SearchCorpusLoader#INSTITUTION_NAME}).
+   */
+  public SearchCorpus(
+      List<UserRow> users,
+      List<DacRow> dacs,
+      List<StudyRow> studies,
+      List<DatasetRow> datasets,
+      List<AssetRow> assets,
+      List<DarRow> dars) {
+    this(users, dacs, studies, datasets, assets, dars, null);
+  }
 
   /** A corpus without data access requests, for tests that load none. */
   public SearchCorpus(
@@ -46,7 +66,10 @@ public record SearchCorpus(
     this(users, dacs, studies, datasets, List.of(), List.of());
   }
 
-  /** This corpus, then another: each list holds the rows of this one, then those of the other. */
+  /**
+   * This corpus, then another: each list holds the rows of this one, then those of the other. The
+   * institution name is this one's, or the other's when this one has none.
+   */
   public SearchCorpus plus(SearchCorpus other) {
     return new SearchCorpus(
         concat(users, other.users),
@@ -54,7 +77,8 @@ public record SearchCorpus(
         concat(studies, other.studies),
         concat(datasets, other.datasets),
         concat(assets, other.assets),
-        concat(dars, other.dars));
+        concat(dars, other.dars),
+        institutionName != null ? institutionName : other.institutionName);
   }
 
   private static <T> List<T> concat(List<T> first, List<T> second) {
@@ -136,17 +160,39 @@ public record SearchCorpus(
   public record UserRow(
       String key, String email, String displayName, Set<UserRoles> roles, boolean hasInstitution) {}
 
-  public record DacRow(String key, String name, Set<String> chairKeys, Set<String> memberKeys) {
+  /**
+   * @param automationRules the DAC automation rules that the DAC has turned on ({@code
+   *     dac_rule_settings}); a rule such as {@link DACAutomationRuleType#GRU_V1} makes a dataset of
+   *     the DAC eligible for instant approval when its data use qualifies
+   */
+  public record DacRow(
+      String key,
+      String name,
+      Set<String> chairKeys,
+      Set<String> memberKeys,
+      Set<DACAutomationRuleType> automationRules) {
     /** Read-only copies that keep their order, so a cached corpus cannot change between tests. */
     public DacRow {
       chairKeys = Collections.unmodifiableSet(new LinkedHashSet<>(chairKeys));
       memberKeys = Collections.unmodifiableSet(new LinkedHashSet<>(memberKeys));
+      automationRules =
+          automationRules.isEmpty()
+              ? Set.of()
+              : Collections.unmodifiableSet(EnumSet.copyOf(automationRules));
+    }
+
+    /** A DAC with no automation rule. */
+    public DacRow(String key, String name, Set<String> chairKeys, Set<String> memberKeys) {
+      this(key, name, chairKeys, memberKeys, Set.of());
     }
   }
 
   /**
    * @param publicVisibility never null: {@code study.public_visibility} is {@code NOT NULL}
    * @param custodianEmails the data custodian emails, as a submitter typed them
+   * @param dataTypes the data types of the study ({@code study.data_types})
+   * @param dataTags the tags of the study's {@code data} property, which the branded libraries read
+   *     (SearchLibraries); empty for a study without the property
    */
   public record StudyRow(
       String key,
@@ -154,7 +200,34 @@ public record SearchCorpus(
       String description,
       boolean publicVisibility,
       String creatorKey,
-      List<String> custodianEmails) {}
+      List<String> custodianEmails,
+      List<String> dataTypes,
+      List<String> dataTags) {
+
+    public StudyRow {
+      dataTypes = List.copyOf(dataTypes);
+      dataTags = List.copyOf(dataTags);
+    }
+
+    /** A study without data types and without data tags. */
+    public StudyRow(
+        String key,
+        String name,
+        String description,
+        boolean publicVisibility,
+        String creatorKey,
+        List<String> custodianEmails) {
+      this(
+          key,
+          name,
+          description,
+          publicVisibility,
+          creatorKey,
+          custodianEmails,
+          List.of(),
+          List.of());
+    }
+  }
 
   /**
    * @param studyKey null for a dataset without a study
@@ -162,6 +235,10 @@ public record SearchCorpus(
    * @param accessManagement {@code controlled}, {@code open}, {@code external}, or null for a
    *     dataset without the property
    * @param dacApproval true, false, or null for a dataset that no DAC has decided
+   * @param participantCount the {@code # of participants} property, or null for a dataset without
+   *     it
+   * @param dataUse the {@code data_use} JSON, or null for the loader's default ({@link
+   *     SearchCorpusLoader#DATA_USE})
    */
   public record DatasetRow(
       int alias,
@@ -171,7 +248,32 @@ public record SearchCorpus(
       String creatorKey,
       String accessManagement,
       Boolean dacApproval,
-      Publication publication) {
+      Publication publication,
+      Integer participantCount,
+      String dataUse) {
+
+    /** A dataset without a participant count, with the default data use. */
+    public DatasetRow(
+        int alias,
+        String name,
+        String studyKey,
+        String dacKey,
+        String creatorKey,
+        String accessManagement,
+        Boolean dacApproval,
+        Publication publication) {
+      this(
+          alias,
+          name,
+          studyKey,
+          dacKey,
+          creatorKey,
+          accessManagement,
+          dacApproval,
+          publication,
+          null,
+          null);
+    }
 
     public String identifier() {
       return Dataset.parseAliasToIdentifier(alias);
