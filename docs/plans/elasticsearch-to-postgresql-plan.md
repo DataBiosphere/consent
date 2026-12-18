@@ -1533,7 +1533,7 @@ one time in 30 days does not show.
 | Two Ops scripts that use `broadinstitute/pyops-service-toolkit` (confirmed by the owner, 2026-12-18) | v2 | 1,984. 1,961 with status 200, and 23 with status 429. | In the toolkit: `size: 0` with a `terms` aggregation on `study.studyId` (size 10000) and `top_hits` of `study.*`. Also `wildcard` on `study.phsId.keyword`. | `aggregations`: the study fields and `study.assets.workspaces` |
 | Notebooks in `broadinstitute/anvil_tdr_ingest`, fixed query | v1 | Not seen in the 30 days | `size: 2000`, `match_phrase` on `study.data.tags` = `Platform: AnVIL` | `study.studyId` |
 | Notebooks in `broadinstitute/anvil_tdr_ingest`, the `search_datasets` helper in `utility_duos_scripts.ipynb` | v1 | Not seen in the 30 days | Not fixed. `size: 2000` with a query that the user gives, or a `wildcard` or a `match_phrase` on a field that the user gives. | `datasetId`, `datasetIdentifier`, `datasetName`, `dacId`, `accessManagement`, `dataUse`, and more fields that the user names |
-| `repository-scoping-script` of one user at an external company | v2 | 2, with status 200 | Not known | Not known |
+| `repository-scoping-script` of one user at an external company (confirmed by the owner, 2026-12-18) | v2 | 2, with status 200 | `match_all`, `size: 10000`, `track_total_hits`, sorted by `datasetId`. No filter. | `hits.total.value`, `_id`, and many dataset and study fields (see below) |
 
 - **TDR UI.** The call is `getDuosDatasets` in `src/sagas/repository.ts` of
   `DataBiosphere/jade-data-repo-ui`. It fills the "DUOS Dataset" selector on the Snapshot Overview
@@ -1564,6 +1564,16 @@ one time in 30 days does not show.
 
   People run both scripts by hand. No scheduled job uses them. Both use public studies only. Ops can
   test the replacement.
+- **`repository-scoping-script`.** The owner used it one time, for a survey of the single-cell and
+  spatial datasets in DUOS. It made one live request on 2 December 2026, and later runs read a
+  local copy. The owner has no plan to run it again, but can repeat the survey later. The request
+  gets all datasets in one call and filters the result locally. The script reads these fields from
+  `_source`: `datasetId`, `datasetIdentifier`, `datasetName`, `url`, `dataLocation`,
+  `accessManagement`, `participantCount`, `dataUse.primary[].code` and `.description`,
+  `dataUse.secondary[].code`, `data.tags`, `dac.dacName`, `study.studyId`, `study.studyName`,
+  `study.description`, `study.dataTypes`, `study.phsId`, `study.species`, and `study.phenotype`.
+  The owner maintains the script and can test the replacement. The log shows 2 requests with
+  status 200, and the owner reports one live request. The difference is not important here.
 - **Requests that are not from a caller.** 21 requests had no user email in the log and got status
   401. One of them had the user agent `repository-scoping-script`. A DUOS team member made 11
   manual test requests. These need no migration.
@@ -1612,12 +1622,39 @@ one time in 30 days does not show.
      the value is missing or is not one of its three values. Decide which value the replacement
      gives this caller, and what it gives for an older entry. The owner wants all registered
      workspaces. Low priority: the script ran one time.
+   - `repository-scoping-script`: the paging rules give all datasets with no filter
+     (`page.limit` is 10,000 at most, and `page.offset` has no limit). No dataset projection has
+     all of its fields. The `library` projection has no `data.tags`, `study.description`,
+     `study.dataTypes`, `study.phsId`, `study.species`, or `study.phenotype`.
    - The contract says that no current caller loses a request that works now (contract section
      6). That statement must include these callers, or name them as exceptions.
 
-A caller that is not duos-ui gets the server-owned visibility rules too, and its result changes:
+   **Proposal (DT-4503, 2026-12-18): fields that no projection gives.** If a caller that is not
+   duos-ui needs more fields than a dataset projection gives, do not add a projection for that
+   caller. Do these steps:
 
-- The toolkit and the notebooks send no visibility clause, so they read studies that are not
+   1. Give the caller the paging rules.
+   2. Tell the caller to get the study fields with a second request to the `studies` view, joined
+      on `studyId`. Its `library` projection gives `studyDescription`, `dataTypes`, `species`, and
+      `phenotype` (`typed-search-studies.md`, section 5).
+   3. For `phsId` and the tags, tell the caller to use the existing routes. These routes use the
+      access rule of the study page:
+      - `phsId` is the study property `dbGaPPhsID`. `GET /api/dataset/study/{studyId}` returns it.
+      - The study tags are in the study property `data`. The same route returns it.
+      - The dataset tags are in the dataset property `data`.
+        `GET /api/dataset/study/{studyId}/datasets` returns it.
+
+   Add a projection only if a caller runs again and this workaround is not sufficient. The PHS ID
+   and tag filters are a separate change (DT-4739).
+
+A caller that is not duos-ui gets the server-owned visibility rules too, and its result changes.
+
+**Decision (DT-4503, 2026-12-18): visibility.** Each caller that is not duos-ui follows the
+proposed access rules of the typed search for studies that are not public. No caller gets an
+exception. If a caller needs studies that are not public, the user of that caller must get a grant
+that those rules accept.
+
+- The toolkit, the notebooks, and `repository-scoping-script` send no visibility clause, so they read studies that are not
   public today. With the typed request they lose those results, unless the user has a grant. The
   two toolkit scripts need public studies only (DT-4725). If the user who runs a script has a grant,
   the result can also include studies that are not public. For `get_dbgap_publications.py`, an
