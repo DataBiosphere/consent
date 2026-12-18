@@ -34,9 +34,17 @@ class ParityComparisonTest {
     final Set<Integer> owned = new HashSet<>();
     final Map<Integer, Set<Integer>> studies = new HashMap<>();
     boolean hidden;
+    final List<JsonNode> grantRequests = new java.util.ArrayList<>();
 
     @Override
     public Set<Integer> nonPublicStudiesWithGrant(SearchCaller c, Collection<Integer> datasetIds) {
+      throw new AssertionError("The grant check must read the typed request");
+    }
+
+    @Override
+    public Set<Integer> nonPublicStudiesWithGrant(
+        SearchCaller c, JsonNode typed, Collection<Integer> datasetIds) {
+      grantRequests.add(typed);
       return datasetIds.stream().filter(granted::contains).collect(Collectors.toSet());
     }
 
@@ -232,6 +240,8 @@ class ParityComparisonTest {
             rows(List.of("10", "20"), 2L));
 
     assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+    // The grants depend on the view, so the check gets the typed request of the pair.
+    assertEquals("studies", ctx.grantRequests.getFirst().path("view").asText());
   }
 
   @Test
