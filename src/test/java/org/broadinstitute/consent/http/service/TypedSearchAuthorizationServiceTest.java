@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.SearchCaller;
@@ -225,5 +226,26 @@ class TypedSearchAuthorizationServiceTest extends VisibleDatasetTestHelper {
         "datasetIdentifiers", identifiersBody(publicIdentifier, "DUOS-9999999999"), researcher);
     assertNotFound("datasetIdentifiers", identifiersBody(identifierOf(privateDataset)), researcher);
     assertNotFound("datasetIdentifiers", identifiersBody("DUOS-9999999999"), researcher);
+  }
+
+  @Test
+  void theBudgetIsSpentBeforeEachQueryOfTheCheck() {
+    User researcher = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
+    Integer datasetId = published(study(true));
+    SearchCaller caller = SearchCaller.of(userDAO.findUserById(researcher.getUserId()));
+    AtomicInteger spent = new AtomicInteger();
+
+    for (String body :
+        List.of(
+            datasetIdsBody("datasets", "", datasetId),
+            identifiersBody(identifierOf(datasetId)),
+            studyBody("datasets", study(true)))) {
+      spent.set(0);
+      service.authorize(
+          parser.parse(body.getBytes(StandardCharsets.UTF_8), caller),
+          caller,
+          spent::incrementAndGet);
+      assertEquals(body.contains("datasetIdentifiers") ? 2 : 1, spent.get(), body);
+    }
   }
 }

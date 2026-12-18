@@ -356,6 +356,20 @@ public interface DatasetSearchDocumentDAO {
       """)
   List<Integer> lockStudySearchWithoutRows();
 
+  /** The studies that were indexed but have no search row left, in id order. */
+  @SqlQuery(
+      """
+      SELECT ss.study_id
+      FROM study_search ss
+      WHERE NOT EXISTS (
+          SELECT 1
+          FROM dataset d
+          JOIN dataset_search_document sd ON sd.dataset_id = d.dataset_id
+          WHERE d.study_id = ss.study_id)
+      ORDER BY ss.study_id
+      """)
+  List<Integer> findStudySearchWithoutRows();
+
   @SqlUpdate(
       """
       DELETE FROM study_search ss

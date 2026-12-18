@@ -13,15 +13,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.UserRole;
+import org.broadinstitute.consent.http.service.TypedSearchQueries.QueryBudget;
 import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
 import org.broadinstitute.consent.http.service.search.TypedSearchException;
+import org.broadinstitute.consent.http.service.search.TypedSearchRequest;
 import org.broadinstitute.consent.http.service.search.TypedSearchResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +39,8 @@ class TypedSearchServiceTest {
 
   private User user;
   private TypedSearchAuthorizationService authorizationService;
+  private TypedDatasetService typedDatasetService;
+  private TypedSearchQueries queries;
   private TypedSearchService service;
 
   @BeforeEach
@@ -45,23 +51,94 @@ class TypedSearchServiceTest {
     UserRoles role = UserRoles.DATASUBMITTER;
     user.setRoles(List.of(new UserRole(null, 3, role.getRoleId(), role.getRoleName(), null)));
     authorizationService = mock(TypedSearchAuthorizationService.class);
-    service = new TypedSearchService(authorizationService, new TypedSearchConfiguration());
+    typedDatasetService = mock(TypedDatasetService.class);
+    queries = mock(TypedSearchQueries.class);
+    QueryBudget budget = mock(QueryBudget.class);
+    when(queries.run(any()))
+        .thenAnswer(
+            invocation -> invocation.<Function<QueryBudget, ?>>getArgument(0).apply(budget));
+    service =
+        new TypedSearchService(
+            authorizationService, typedDatasetService, queries, new TypedSearchConfiguration());
   }
 
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "{\"view\":\"datasets\",\"scope\":{\"library\":null}}",
         "{\"view\":\"studies\",\"scope\":{\"ownedByMe\":true}}",
         "{\"view\":\"assets\",\"assetType\":\"models\",\"scope\":{\"library\":\"broad\"}}",
         "{\"view\":\"counts\",\"scope\":{\"ownedByMe\":true}}"
       })
-  void eachViewFailsClosedUntilItHasAReader(String body) {
+  void eachViewButDatasetsFailsClosedUntilItHasAReader(String body) {
     authorizeEachRequest();
     TypedSearchException e = assertThrows(TypedSearchException.class, () -> search(body));
 
     assertEquals(501, e.status());
     assertEquals("View not available: " + body.substring(9, body.indexOf('"', 9)), e.getMessage());
+  }
+
+  @Test
+  void theDatasetsViewHasAReader() {
+    authorizeEachRequest();
+    TypedSearchResponse.Rows rows =
+        new TypedSearchResponse.Rows(
+            "datasets", 0, new TypedSearchRequest.Page(0, 25), List.of(), Map.of());
+    when(typedDatasetService.search(any(), any())).thenReturn(rows);
+
+    assertSame(
+        rows, service.search(user, bytes("{\"view\":\"datasets\",\"scope\":{\"library\":null}}")));
+  }
+
+  @Test
+  void aSearchTextFailsClosedUntilAReaderAppliesIt() {
+    authorizeEachRequest();
+
+    TypedSearchException e =
+        assertThrows(
+            TypedSearchException.class,
+            () -> search("{\"view\":\"datasets\",\"scope\":{\"library\":null},\"search\":\"a\"}"));
+
+    assertEquals(501, e.status());
+    assertEquals("Search text not available", e.getMessage());
+    verify(typedDatasetService, never()).search(any(), any());
+  }
+
+  @Test
+  void anEmptySearchTextIsNoTextMatch() {
+    authorizeEachRequest();
+    search("{\"view\":\"datasets\",\"scope\":{\"library\":null},\"search\":\"\"}");
+
+    verify(typedDatasetService).search(any(), any());
+  }
+
+  @Test
+  void aCancelledQueryIsATimeout() {
+    authorizeEachRequest();
+    when(typedDatasetService.search(any(), any()))
+        .thenThrow(
+            new IllegalStateException(
+                new SQLException("canceling statement due to statement timeout", "57014")));
+
+    TypedSearchException e =
+        assertThrows(
+            TypedSearchException.class,
+            () -> search("{\"view\":\"datasets\",\"scope\":{\"library\":null}}"));
+
+    assertEquals(504, e.status());
+    assertEquals("Search timed out", e.getMessage());
+  }
+
+  @Test
+  void aBudgetSpentBetweenTwoQueriesIsATimeout() {
+    authorizeEachRequest();
+    when(typedDatasetService.search(any(), any())).thenThrow(new QueryBudget.Exhausted());
+
+    TypedSearchException e =
+        assertThrows(
+            TypedSearchException.class,
+            () -> search("{\"view\":\"datasets\",\"scope\":{\"library\":null}}"));
+
+    assertEquals(504, e.status());
   }
 
   @Test
@@ -75,13 +152,13 @@ class TypedSearchServiceTest {
                 checked.search(user, bytes("{\"view\":\"datasets\",\"scope\":{\"dacIds\":[1]}}")));
 
     assertEquals(403, e.status());
-    verify(checked, never()).dispatch(any());
+    verify(checked, never()).dispatch(any(), any());
   }
 
   @Test
   void aRefusedTargetStopsTheRequestBeforeDispatch() {
     TypedSearchService checked = spy(service);
-    when(authorizationService.authorize(any(), any()))
+    when(authorizationService.authorize(any(), any(), any()))
         .thenThrow(TypedSearchException.notFound("datasetIds"));
 
     TypedSearchException e =
@@ -89,12 +166,12 @@ class TypedSearchServiceTest {
 
     assertEquals(404, e.status());
     assertEquals("Not found: datasetIds", e.getMessage());
-    verify(checked, never()).dispatch(any());
+    verify(checked, never()).dispatch(any(), any());
   }
 
   @Test
   void aFailureOfTheTargetCheckIsAServerErrorWithAFixedMessage() {
-    when(authorizationService.authorize(any(), any()))
+    when(authorizationService.authorize(any(), any(), any()))
         .thenThrow(new IllegalStateException("SELECT 'secret'"));
 
     TypedSearchException e =
@@ -109,7 +186,7 @@ class TypedSearchServiceTest {
     authorizeEachRequest();
     TypedSearchService reading = spy(service);
     TypedSearchResponse response = new TypedSearchResponse.Counts("counts", Map.of());
-    doReturn(response).when(reading).dispatch(any(AuthorizedSearch.class));
+    doReturn(response).when(reading).dispatch(any(AuthorizedSearch.class), any());
 
     assertSame(
         response,
@@ -122,7 +199,7 @@ class TypedSearchServiceTest {
     TypedSearchService failing = spy(service);
     doThrow(new IllegalStateException("SELECT 'secret'"))
         .when(failing)
-        .dispatch(any(AuthorizedSearch.class));
+        .dispatch(any(AuthorizedSearch.class), any());
 
     TypedSearchException e =
         assertThrows(
@@ -141,11 +218,14 @@ class TypedSearchServiceTest {
     configuration.setMaxBodyBytes(2048);
 
     assertEquals(1_048_576, service.maxBodyBytes());
-    assertEquals(2048, new TypedSearchService(authorizationService, configuration).maxBodyBytes());
+    assertEquals(
+        2048,
+        new TypedSearchService(authorizationService, typedDatasetService, queries, configuration)
+            .maxBodyBytes());
   }
 
   private void authorizeEachRequest() {
-    when(authorizationService.authorize(any(), any()))
+    when(authorizationService.authorize(any(), any(), any()))
         .thenAnswer(
             invocation ->
                 new AuthorizedSearch(

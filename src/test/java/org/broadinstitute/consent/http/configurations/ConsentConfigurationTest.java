@@ -92,6 +92,17 @@ class ConsentConfigurationTest {
   }
 
   @Test
+  void testTypedSearchNeedsSearchRowWrites() {
+    ConsentConfiguration config = new ConsentConfiguration();
+    config.getTypedSearchConfiguration().setEnabled(true);
+
+    assertTrue(violatedRules(config).contains("typedSearchEnabledOnlyWithSearchRowWrites"));
+
+    config.getSearchRowsConfiguration().setWrites(true);
+    assertFalse(violatedRules(config).contains("typedSearchEnabledOnlyWithSearchRowWrites"));
+  }
+
+  @Test
   void testDisabledSearchesNeedThePostgresqlDashboard() {
     ConsentConfiguration config = new ConsentConfiguration();
     config.getElasticSearchConfiguration().setSearchesDisabled(true);

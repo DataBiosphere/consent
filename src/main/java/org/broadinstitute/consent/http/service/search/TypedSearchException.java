@@ -38,6 +38,16 @@ public class TypedSearchException extends RuntimeException {
     return new TypedSearchException(501, "View not available: " + view);
   }
 
+  /** A search text, which no reader applies yet: the request gets no rows. */
+  public static TypedSearchException searchNotAvailable() {
+    return new TypedSearchException(501, "Search text not available");
+  }
+
+  /** The queries of the request ran past its time budget. */
+  public static TypedSearchException timedOut() {
+    return new TypedSearchException(504, "Search timed out");
+  }
+
   /** A failure of the server. The message is fixed, so no exception text reaches the caller. */
   public static TypedSearchException failed() {
     return new TypedSearchException(500, "Search failed");

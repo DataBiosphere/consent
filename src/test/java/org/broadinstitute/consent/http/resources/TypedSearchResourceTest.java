@@ -18,13 +18,17 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.models.DuosUser;
 import org.broadinstitute.consent.http.models.Error;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.UserRole;
+import org.broadinstitute.consent.http.service.TypedDatasetService;
 import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
+import org.broadinstitute.consent.http.service.TypedSearchQueries;
+import org.broadinstitute.consent.http.service.TypedSearchQueries.QueryBudget;
 import org.broadinstitute.consent.http.service.TypedSearchService;
 import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
 import org.broadinstitute.consent.http.service.search.TypedSearchException;
@@ -43,6 +47,8 @@ class TypedSearchResourceTest {
 
   @Mock private DuosUser duosUser;
   @Mock private TypedSearchAuthorizationService authorizationService;
+  @Mock private TypedDatasetService typedDatasetService;
+  @Mock private TypedSearchQueries queries;
 
   private User user;
   private TypedSearchResource resource;
@@ -54,7 +60,11 @@ class TypedSearchResourceTest {
     user.setEmail("researcher@example.com");
     resource =
         new TypedSearchResource(
-            new TypedSearchService(authorizationService, new TypedSearchConfiguration()));
+            new TypedSearchService(
+                authorizationService,
+                typedDatasetService,
+                queries,
+                new TypedSearchConfiguration()));
   }
 
   @Test
@@ -70,8 +80,8 @@ class TypedSearchResourceTest {
     signedIn(UserRoles.RESEARCHER);
     authorizeEachRequest();
 
-    try (Response response = post("{\"view\":\"datasets\",\"scope\":{\"library\":null}}")) {
-      assertError(response, 501, "View not available: datasets");
+    try (Response response = post("{\"view\":\"studies\",\"scope\":{\"library\":null}}")) {
+      assertError(response, 501, "View not available: studies");
     }
   }
 
@@ -98,7 +108,8 @@ class TypedSearchResourceTest {
   @Test
   void aTargetThatTheUserCannotSeeIsNotFound() {
     signedIn(UserRoles.RESEARCHER);
-    when(authorizationService.authorize(any(), any()))
+    runQueries();
+    when(authorizationService.authorize(any(), any(), any()))
         .thenThrow(TypedSearchException.notFound("datasetIds"));
 
     try (Response response = post("{\"view\":\"datasets\",\"scope\":{\"datasetIds\":[101]}}")) {
@@ -134,7 +145,9 @@ class TypedSearchResourceTest {
     TypedSearchConfiguration configuration = new TypedSearchConfiguration();
     configuration.setMaxBodyBytes(10);
     TypedSearchResource small =
-        new TypedSearchResource(new TypedSearchService(authorizationService, configuration));
+        new TypedSearchResource(
+            new TypedSearchService(
+                authorizationService, typedDatasetService, queries, configuration));
 
     try (Response response = small.search(duosUser, null, stream("{\"view\":\"datasets\"}"))) {
       assertError(response, 413, "Request body is larger than 10 bytes");
@@ -189,16 +202,18 @@ class TypedSearchResourceTest {
   void aBodyOfExactlyTheLimitIsRead() {
     signedIn(UserRoles.RESEARCHER);
     authorizeEachRequest();
-    String body = "{\"view\":\"datasets\",\"scope\":{\"library\":null}}";
+    String body = "{\"view\":\"studies\",\"scope\":{\"library\":null}}";
     TypedSearchConfiguration configuration = new TypedSearchConfiguration();
     configuration.setMaxBodyBytes(body.getBytes(StandardCharsets.UTF_8).length);
     TypedSearchResource exact =
-        new TypedSearchResource(new TypedSearchService(authorizationService, configuration));
+        new TypedSearchResource(
+            new TypedSearchService(
+                authorizationService, typedDatasetService, queries, configuration));
 
     try (Response response =
         exact.search(
             duosUser, String.valueOf(configuration.limits().maxBodyBytes()), stream(body))) {
-      assertError(response, 501, "View not available: datasets");
+      assertError(response, 501, "View not available: studies");
     }
   }
 
@@ -219,8 +234,17 @@ class TypedSearchResourceTest {
     verify(service).search(user, "{}".getBytes(StandardCharsets.UTF_8));
   }
 
+  /** The queries run with a budget that never runs out. */
+  private void runQueries() {
+    when(queries.run(any()))
+        .thenAnswer(
+            invocation ->
+                invocation.<Function<QueryBudget, ?>>getArgument(0).apply(mock(QueryBudget.class)));
+  }
+
   private void authorizeEachRequest() {
-    when(authorizationService.authorize(any(), any()))
+    runQueries();
+    when(authorizationService.authorize(any(), any(), any()))
         .thenAnswer(
             invocation ->
                 new AuthorizedSearch(

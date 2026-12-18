@@ -31,6 +31,15 @@ public class TypedSearchAuthorizationService {
    * @throws TypedSearchException with 404 for a target that the caller cannot see
    */
   public AuthorizedSearch authorize(TypedSearchRequest request, SearchCaller caller) {
+    return authorize(request, caller, () -> {});
+  }
+
+  /**
+   * @param beforeEachQuery Runs before each query of the check, to spend the time budget
+   * @throws TypedSearchException with 404 for a target that the caller cannot see
+   */
+  public AuthorizedSearch authorize(
+      TypedSearchRequest request, SearchCaller caller, Runnable beforeEachQuery) {
     SearchScope scope = request.scope();
     switch (scope) {
       case SearchScope.Library ignored -> {}
@@ -43,20 +52,24 @@ public class TypedSearchAuthorizationService {
       }
       case SearchScope.Study study -> {
         boolean datasetCreatorGrant = request.view() == SearchView.DATASETS;
+        beforeEachQuery.run();
         if (!visibleDatasetService.isStudyVisible(caller, study.studyId(), datasetCreatorGrant)) {
           throw TypedSearchException.notFound(scope.scopeName());
         }
       }
       case SearchScope.Datasets datasets -> {
-        return authorizeDatasets(request, caller, Set.copyOf(datasets.datasetIds()));
+        return authorizeDatasets(
+            request, caller, Set.copyOf(datasets.datasetIds()), beforeEachQuery);
       }
       case SearchScope.DatasetIdentifiers identifiers -> {
+        beforeEachQuery.run();
         Map<String, Integer> idsByIdentifier =
             visibleDatasetService.findDatasetIdsByIdentifier(identifiers.identifiers());
         // The visibility query runs for a missing identifier too: a faster 404 would show that a
         // hidden dataset exists.
         AuthorizedSearch search =
-            authorizeDatasets(request, caller, Set.copyOf(idsByIdentifier.values()));
+            authorizeDatasets(
+                request, caller, Set.copyOf(idsByIdentifier.values()), beforeEachQuery);
         if (!idsByIdentifier.keySet().containsAll(identifiers.identifiers())) {
           throw TypedSearchException.notFound(scope.scopeName());
         }
@@ -68,8 +81,12 @@ public class TypedSearchAuthorizationService {
 
   /** Every dataset must be visible to the caller under the rules of the request. */
   private AuthorizedSearch authorizeDatasets(
-      TypedSearchRequest request, SearchCaller caller, Set<Integer> datasetIds) {
+      TypedSearchRequest request,
+      SearchCaller caller,
+      Set<Integer> datasetIds,
+      Runnable beforeEachQuery) {
     AuthorizedSearch search = new AuthorizedSearch(request, caller, datasetIds);
+    beforeEachQuery.run();
     List<Integer> visible =
         visibleDatasetService.findVisibleDatasetIds(search, SearchView.DATASETS);
     if (!Set.copyOf(visible).containsAll(datasetIds)) {

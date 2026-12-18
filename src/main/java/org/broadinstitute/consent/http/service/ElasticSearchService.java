@@ -26,6 +26,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.http.entity.ContentType;
 import org.apache.http.nio.entity.NStringEntity;
@@ -53,6 +56,11 @@ import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.JdbiException;
 
 public class ElasticSearchService implements ConsentLogger {
+
+  private static final String BULK_ERROR = "error";
+  private static final Pattern ERROR_TYPE = Pattern.compile("[a-z_]{1,100}");
+  private static final Pattern FAILED_FIELD =
+      Pattern.compile("(?:\\[\\d+:\\d+] )?failed to parse field \\[([A-Za-z0-9_.]{1,200})] ");
 
   private final RestClient esClient;
   private final ElasticSearchConfiguration esConfig;
@@ -209,7 +217,8 @@ public class ElasticSearchService implements ConsentLogger {
     datasets.forEach(
         dsTerm -> {
           bulkApiCall.add(BULK_HEADER.formatted(getIndexKey(), dsTerm.getDatasetId()));
-          bulkApiCall.add(GsonUtil.getInstance().toJson(dsTerm) + "\n");
+          JsonElement document = GsonUtil.getInstance().toJsonTree(dsTerm);
+          bulkApiCall.add(GsonUtil.getInstance().toJson(AssetDates.normalize(document)) + "\n");
         });
 
     Request bulkRequest =
@@ -233,7 +242,9 @@ public class ElasticSearchService implements ConsentLogger {
           sent.stream().filter(id -> !rejected.get().contains(id)).collect(Collectors.toSet()));
     }
     if (rejected.map(ids -> !ids.isEmpty()).orElse(true)) {
-      logWarn("Elasticsearch rejected datasets %s".formatted(rejected.orElse(sent)));
+      logWarn(
+          "Elasticsearch rejected datasets %s%s"
+              .formatted(rejected.orElse(sent), rejectionCauses(body)));
       return Response.status(Status.INTERNAL_SERVER_ERROR).entity(response.getEntity()).build();
     }
     return response;
@@ -250,7 +261,7 @@ public class ElasticSearchService implements ConsentLogger {
   private static Optional<Set<Integer>> rejectedIds(JsonObject body) {
     Set<Integer> ids = new HashSet<>();
     for (JsonObject item : bulkItems(body)) {
-      if (item.has("error")) {
+      if (item.has(BULK_ERROR)) {
         JsonElement id = item.get("_id");
         if (id == null || !id.isJsonPrimitive()) {
           return Optional.empty();
@@ -263,6 +274,41 @@ public class ElasticSearchService implements ConsentLogger {
       }
     }
     return ids.isEmpty() && flagsErrors(body) ? Optional.empty() : Optional.of(ids);
+  }
+
+  /**
+   * The error type and field of each rejection, with a count. The reason text is left out because
+   * it can quote the document's values.
+   */
+  static String rejectionCauses(JsonObject body) {
+    Map<String, Integer> causes = new TreeMap<>();
+    for (JsonObject item : bulkItems(body)) {
+      if (item.get(BULK_ERROR) instanceof JsonObject error) {
+        causes.merge(rejectionCause(error), 1, Integer::sum);
+      }
+    }
+    return causes.isEmpty()
+        ? ""
+        : causes.entrySet().stream()
+            .map(cause -> "%s (%d)".formatted(cause.getKey(), cause.getValue()))
+            .collect(Collectors.joining(", ", "; causes: ", ""));
+  }
+
+  private static String rejectionCause(JsonObject error) {
+    String type = safeText(error.get("type"), ERROR_TYPE);
+    if (!(error.get("reason") instanceof JsonPrimitive reason) || !reason.isString()) {
+      return type;
+    }
+    Matcher field = FAILED_FIELD.matcher(reason.getAsString());
+    return field.lookingAt() ? "%s at %s".formatted(type, field.group(1)) : type;
+  }
+
+  private static String safeText(JsonElement element, Pattern allowed) {
+    return element instanceof JsonPrimitive primitive
+            && primitive.isString()
+            && allowed.matcher(primitive.getAsString()).matches()
+        ? primitive.getAsString()
+        : "unknown";
   }
 
   private static JsonObject bulkBody(Response response) {
@@ -754,7 +800,7 @@ public class ElasticSearchService implements ConsentLogger {
   static Set<Integer> acknowledgedIds(JsonObject body) {
     Set<Integer> ids = new HashSet<>();
     for (JsonObject item : bulkItems(body)) {
-      if (!item.has("error") && item.get("_id") instanceof JsonPrimitive id) {
+      if (!item.has(BULK_ERROR) && item.get("_id") instanceof JsonPrimitive id) {
         try {
           ids.add(Integer.valueOf(id.getAsString()));
         } catch (NumberFormatException e) {

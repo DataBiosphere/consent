@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.configurations;
 
 import jakarta.validation.constraints.Min;
+import java.time.Duration;
 import org.broadinstitute.consent.http.service.search.TypedSearchLimits;
 
 /**
@@ -35,6 +36,10 @@ public class TypedSearchConfiguration {
   @Min(1)
   private int maxFacetSize = DEFAULTS.maxFacetSize();
 
+  /** The time for all the queries of one request (typed search contract, section 8). */
+  @Min(1)
+  private int timeoutSeconds = 30;
+
   public TypedSearchLimits limits() {
     return new TypedSearchLimits(
         maxBodyBytes,
@@ -44,6 +49,14 @@ public class TypedSearchConfiguration {
         maxFilterValues,
         maxTextLength,
         maxFacetSize);
+  }
+
+  public Duration timeout() {
+    return Duration.ofSeconds(timeoutSeconds);
+  }
+
+  public void setTimeoutSeconds(int timeoutSeconds) {
+    this.timeoutSeconds = timeoutSeconds;
   }
 
   public boolean isEnabled() {
