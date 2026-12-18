@@ -2,7 +2,9 @@ package org.broadinstitute.consent.http.service.search.parity;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -12,6 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import org.broadinstitute.consent.http.models.SearchCaller;
+import org.broadinstitute.consent.http.service.search.DatasetSearchKey;
 import org.broadinstitute.consent.http.service.search.parity.BoundPair.Bound;
 
 /**
@@ -33,6 +36,15 @@ public final class ParityComparison {
   private static final String STUDIES = "studies";
   private static final String PROPOSED = "proposed";
   private static final String DECIDED = "decided";
+
+  /** The rules whose condition holds for each extra row, so that they can explain its counts. */
+  private static final List<ParityRule> ROW_RULES =
+      List.of(ParityRule.NON_PUBLIC_GRANT, ParityRule.CUSTODIAN_OWNER);
+
+  private static final String SUBMISSION_COUNT = "getDataSubmissionCount";
+
+  /** The name of a dashboard value that is one number ({@link SideResult#dashboard}). */
+  private static final String SUBMISSION_COUNT_KEY = "count";
 
   private ParityComparison() {}
 
@@ -228,6 +240,9 @@ public final class ParityComparison {
     private final Set<ParityRule> used = new HashSet<>();
     private Set<ParityRule> idRules;
 
+    /** The single-valued check of each facet key and number of extra rows, made once. */
+    private final Map<String, Boolean> singleValuedWithin = new HashMap<>();
+
     Explainer(
         Bound pair,
         SearchCaller caller,
@@ -250,6 +265,7 @@ public final class ParityComparison {
         case "ids" -> explainsIds(d);
         case "total" -> explainsTotal(d);
         case "totals", "counts" -> explainsCount(d);
+        case "facets" -> explainsFacet(d);
         default -> false;
       };
     }
@@ -361,13 +377,143 @@ public final class ParityComparison {
     }
 
     /**
+     * A facet difference, by a rule that explains each extra row: {@code non-public-grant} or
+     * {@code custodian-owner} (design section 8.1, "each count difference comes from such rows").
+     * The rule must explain every id that only the typed side has, alone, on pages that hold every
+     * row of both sides, with no id that only ES has; those rows are E. Then each bucket that
+     * differs must have a typed count at least the ES count and at most |E| above it, a bucket that
+     * only the typed side has counting as 0 on the ES side. For a key that is not a list ({@link
+     * DatasetSearchKey#list()} false, or a key that is not a dataset key), each row is in one
+     * bucket, so the sum of those differences over all buckets of the key must also be at most |E|.
+     * The replay does not read the facet values of the rows of E, so this is a bound, not an exact
+     * account. A bucket that only ES has, or with more on the ES side, is never explained.
+     */
+    private boolean explainsFacet(Difference d) {
+      for (ParityRule rule : ROW_RULES) {
+        if (!rules.contains(rule)) {
+          continue;
+        }
+        int extra = extraRowsOf(rule);
+        if (extra > 0 && facetWithin(d, extra)) {
+          used.add(rule);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private boolean facetWithin(Difference d, int extra) {
+      if (d.key() == null) {
+        return false;
+      }
+      if (d.es() != null && d.typed() != null) {
+        if (d.typed() < d.es() || d.typed() - d.es() > extra) {
+          return false;
+        }
+      } else {
+        if (!d.onlyEs().isEmpty()) {
+          return false;
+        }
+        Map<String, Long> esBuckets = es.facets().getOrDefault(d.key(), Map.of());
+        boolean each =
+            typed.facets().getOrDefault(d.key(), Map.of()).entrySet().stream()
+                .filter(b -> !esBuckets.containsKey(b.getKey()))
+                .allMatch(b -> b.getValue() <= extra);
+        if (!each) {
+          return false;
+        }
+      }
+      String key = facetKey(d);
+      return isListKey(key)
+          || singleValuedWithin.computeIfAbsent(key + "/" + extra, k -> keyWithin(key, extra));
+    }
+
+    /** The facet key of a facet difference: a count difference has the key "facet/value". */
+    private static String facetKey(Difference d) {
+      int slash = d.key().indexOf('/');
+      return slash < 0 ? d.key() : d.key().substring(0, slash);
+    }
+
+    private static boolean isListKey(String key) {
+      return Arrays.stream(DatasetSearchKey.values())
+          .anyMatch(k -> k.key().equals(key) && k.list());
+    }
+
+    /**
+     * Over all facet differences of a key whose rows are each in one bucket: no bucket has more on
+     * the ES side or exists only on the ES side, and the typed side has at most {@code extra} more
+     * in all. Buckets whose counts the pair does not compare (browser options) are not differences.
+     */
+    private boolean keyWithin(String key, int extra) {
+      Map<String, Long> esBuckets = es.facets().getOrDefault(key, Map.of());
+      Map<String, Long> typedBuckets = typed.facets().getOrDefault(key, Map.of());
+      boolean options = pair.pair().node().path("browser").path("options").asBoolean(false);
+      long sum = 0;
+      for (Map.Entry<String, Long> bucket : esBuckets.entrySet()) {
+        Long t = typedBuckets.get(bucket.getKey());
+        if (t == null) {
+          return false;
+        }
+        if (!options) {
+          if (bucket.getValue() > t) {
+            return false;
+          }
+          sum += t - bucket.getValue();
+        }
+      }
+      for (Map.Entry<String, Long> bucket : typedBuckets.entrySet()) {
+        if (!esBuckets.containsKey(bucket.getKey())) {
+          sum += bucket.getValue();
+        }
+      }
+      return sum <= extra;
+    }
+
+    /**
+     * The number of rows that only the typed side has when the rule alone explains each of them, on
+     * pages that hold every row of both sides, and ES has no row of its own; else 0.
+     */
+    private int extraRowsOf(ParityRule rule) {
+      if (es.total() == null
+          || typed.total() == null
+          || es.ids().size() != es.total()
+          || typed.ids().size() != typed.total()) {
+        return 0;
+      }
+      Difference ids = idsDifference(es, typed);
+      if (ids == null || !ids.onlyEs().isEmpty()) {
+        return 0;
+      }
+      Set<String> extra = new LinkedHashSet<>(ids.onlyTyped());
+      Set<String> accepted =
+          switch (rule) {
+            case NON_PUBLIC_GRANT -> matching(extra, i -> ctx.nonPublicStudiesWithGrant(caller, i));
+            case CUSTODIAN_OWNER ->
+                matching(extra, i -> ctx.datasetsOfCustodianOrCreator(caller, i));
+            default -> Set.of();
+          };
+      return accepted.containsAll(extra) ? extra.size() : 0;
+    }
+
+    /**
      * A total of the {@code counts} view, or a dashboard count. The cardinality of ES explains a
-     * study count. No other rule explains a count: the data cannot tie it to the rows that another
-     * rule names.
+     * study count. {@code custodian-owner} explains the count of My Data Submissions (the {@code
+     * getDataSubmissionCount} dashboard method) when the typed count is above the ES count by
+     * exactly the part of it that the caller's rows kept only as a data custodian give: the rows
+     * that the ES ownership clause, by creator and study submitter ids, does not find. No other
+     * rule explains a count: the data cannot tie it to the rows that another rule names.
      */
     private boolean explainsCount(Difference d) {
       if (d.es() == null || d.typed() == null) {
         return false;
+      }
+      if (rules.contains(ParityRule.CUSTODIAN_OWNER)
+          && SUBMISSION_COUNT.equals(pair.typed().path("method").asText())
+          && SUBMISSION_COUNT_KEY.equals(d.key())
+          && d.typed() > d.es()
+          && d.typed() - d.es() == ctx.submissionTotalOnlyAsCustodian(caller)) {
+        used.add(ParityRule.CUSTODIAN_OWNER);
+        return true;
       }
       String name = d.key().substring(d.key().lastIndexOf('.') + 1);
       if (rules.contains(ParityRule.ES_CARDINALITY)

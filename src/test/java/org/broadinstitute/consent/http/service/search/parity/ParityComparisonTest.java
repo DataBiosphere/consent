@@ -34,6 +34,7 @@ class ParityComparisonTest {
     final Set<Integer> owned = new HashSet<>();
     final Map<Integer, Set<Integer>> studies = new HashMap<>();
     boolean hidden;
+    long custodianOnlyTotal;
 
     @Override
     public Set<Integer> nonPublicStudiesWithGrant(SearchCaller c, Collection<Integer> datasetIds) {
@@ -50,6 +51,11 @@ class ParityComparisonTest {
     public boolean isNonPublicWithoutGrant(
         SearchCaller c, String view, String projection, JsonNode scope) {
       return hidden;
+    }
+
+    @Override
+    public long submissionTotalOnlyAsCustodian(SearchCaller c) {
+      return custodianOnlyTotal;
     }
 
     @Override
@@ -506,5 +512,138 @@ class ParityComparisonTest {
   void statusIsWrittenInKebabCase() {
     assertEquals("expected-change", PairStatus.EXPECTED_CHANGE.value());
     assertEquals("not-available", PairStatus.NOT_AVAILABLE.value());
+  }
+
+  private static final String DAC_FACET = "{\"view\":\"datasets\",\"facets\":[{\"key\":\"dac\"}]}";
+
+  private static SideResult rowsWithFacets(List<String> ids, Map<String, Long> dacBuckets) {
+    return new SideResult(ids, (long) ids.size(), Map.of("dac", dacBuckets), Map.of(), false);
+  }
+
+  private static final String DATA_USE_FACET =
+      "{\"view\":\"datasets\",\"facets\":[{\"key\":\"dataUse\"}]}";
+
+  private static SideResult rowsWithFacets(
+      List<String> ids, String key, Map<String, Long> buckets) {
+    return new SideResult(ids, (long) ids.size(), Map.of(key, buckets), Map.of(), false);
+  }
+
+  @Test
+  void facetCountsOfTheExtraRowsAreExplainedByTheRuleOfTheRows() {
+    ctx.owned.add(2);
+
+    // dataUse is a list key: the one extra row can hold both codes.
+    PairResult result =
+        compare(
+            pair(
+                List.of("ids", "total", "facets"),
+                List.of("custodian-owner"),
+                DATA_USE_FACET,
+                "{}"),
+            rowsWithFacets(List.of("1"), "dataUse", Map.of("A", 1L)),
+            rowsWithFacets(List.of("1", "2"), "dataUse", Map.of("A", 2L, "B", 1L)));
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+    assertEquals(List.of("custodian-owner"), result.rules());
+    assertEquals(
+        List.of("ids", "total", "facets", "facets"),
+        result.differences().stream().map(Difference::field).toList());
+  }
+
+  @Test
+  void aSingleValuedFacetKeyCountsEachExtraRowInOneBucket() {
+    ctx.owned.add(2);
+    Bound owner =
+        pair(List.of("ids", "total", "facets"), List.of("custodian-owner"), DAC_FACET, "{}");
+
+    // One extra row adds one to one bucket of dac.
+    assertEquals(
+        PairStatus.EXPECTED_CHANGE,
+        compare(
+                owner,
+                rowsWithFacets(List.of("1"), Map.of("A", 1L)),
+                rowsWithFacets(List.of("1", "2"), Map.of("A", 1L, "B", 1L)))
+            .status());
+    // One extra row cannot add one to two buckets of dac.
+    PairResult twoBuckets =
+        compare(
+            owner,
+            rowsWithFacets(List.of("1"), Map.of("A", 1L)),
+            rowsWithFacets(List.of("1", "2"), Map.of("A", 2L, "B", 1L)));
+    assertEquals(PairStatus.DIFFERENT, twoBuckets.status());
+    assertEquals(null, twoBuckets.changeStatus());
+    // A bucket with less on the typed side, offset by another, is not explained either.
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(
+                owner,
+                rowsWithFacets(List.of("1"), Map.of("A", 1L, "C", 1L)),
+                rowsWithFacets(List.of("1", "2"), Map.of("A", 2L, "B", 1L)))
+            .status());
+  }
+
+  @Test
+  void aFacetCountAboveTheExtraRowsOrLowerOnTheTypedSideStaysDifferent() {
+    ctx.granted.add(2);
+    Bound grant =
+        pair(List.of("ids", "total", "facets"), List.of("non-public-grant"), DAC_FACET, "{}");
+
+    // ES has more in a bucket.
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(
+                grant,
+                rowsWithFacets(List.of("1"), Map.of("A", 1L, "B", 2L)),
+                rowsWithFacets(List.of("1", "2"), Map.of("A", 2L, "B", 1L)))
+            .status());
+    // One extra row cannot add two to a bucket.
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(
+                grant,
+                rowsWithFacets(List.of("1"), Map.of("A", 1L)),
+                rowsWithFacets(List.of("1", "2"), Map.of("A", 3L)))
+            .status());
+    // A rule that does not hold for the extra row explains no bucket.
+    ctx.granted.clear();
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(
+                grant,
+                rowsWithFacets(List.of("1"), Map.of("A", 1L)),
+                rowsWithFacets(List.of("1", "2"), Map.of("A", 2L)))
+            .status());
+  }
+
+  private static SideResult submissionCount(long count) {
+    return new SideResult(List.of(), null, Map.of(), Map.of("count", count), false);
+  }
+
+  private static Bound submissions(String rule) {
+    return pair(List.of("counts"), List.of(rule), "{\"method\":\"getDataSubmissionCount\"}", "{}");
+  }
+
+  @Test
+  void aSubmissionCountAboveByTheCustodianRowsIsExplained() {
+    ctx.custodianOnlyTotal = 2;
+
+    PairResult result =
+        compare(submissions("custodian-owner"), submissionCount(6), submissionCount(8));
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+    assertEquals(List.of("custodian-owner"), result.rules());
+  }
+
+  @Test
+  void aSubmissionCountOffByOneOrUnderAnotherRuleStaysDifferent() {
+    ctx.custodianOnlyTotal = 1;
+
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(submissions("custodian-owner"), submissionCount(6), submissionCount(8)).status());
+    ctx.custodianOnlyTotal = 2;
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(submissions("non-public-grant"), submissionCount(6), submissionCount(8)).status());
   }
 }

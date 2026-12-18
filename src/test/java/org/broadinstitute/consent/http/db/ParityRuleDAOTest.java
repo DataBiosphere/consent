@@ -127,6 +127,26 @@ class ParityRuleDAOTest extends DAOTestHelper {
   }
 
   @Test
+  void submissionTotalOnlyAsCustodian() {
+    User caller = createUser();
+    Integer kept = study(false, owner);
+    custodian(kept, caller);
+    published(kept, owner);
+    published(kept, owner);
+    published(study(true, caller), owner);
+    // A study the caller keeps and also has a dataset in: its study counts on the ES side too.
+    Integer shared = study(false, owner);
+    custodian(shared, caller);
+    published(shared, caller);
+    published(shared, owner);
+
+    // Two datasets and their study, and the one dataset of the shared study the caller did not
+    // create.
+    assertEquals(4, rules.submissionTotalOnlyAsCustodian(researcher(caller)));
+    assertEquals(0, rules.submissionTotalOnlyAsCustodian(researcher(createUser())));
+  }
+
+  @Test
   void isNonPublicWithoutGrant() throws Exception {
     User caller = createUser();
     Integer hiddenStudy = study(false, owner);

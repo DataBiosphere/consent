@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.broadinstitute.consent.http.db.DashboardSearchCountDAO;
 import org.broadinstitute.consent.http.db.ParityRuleDAO;
 import org.broadinstitute.consent.http.db.ParityRuleDAO.StudyDataset;
 import org.broadinstitute.consent.http.models.SearchCaller;
@@ -33,11 +34,13 @@ public class ParityRuleService implements RuleContext {
       new VisibleDatasetRules(false, false, false, false, new OwnedByCaller());
 
   private final ParityRuleDAO parityRuleDAO;
+  private final DashboardSearchCountDAO dashboardSearchCountDAO;
   private final VisibleDatasetService visibleDatasetService;
 
   @Inject
   public ParityRuleService(Jdbi jdbi, VisibleDatasetService visibleDatasetService) {
     this.parityRuleDAO = jdbi.onDemand(ParityRuleDAO.class);
+    this.dashboardSearchCountDAO = jdbi.onDemand(DashboardSearchCountDAO.class);
     this.visibleDatasetService = visibleDatasetService;
   }
 
@@ -102,6 +105,24 @@ public class ParityRuleService implements RuleContext {
         .forEach(hidden::remove);
     return !hidden.isEmpty()
         && parityRuleDAO.findDatasetIdsOfNonPublicStudies(List.copyOf(hidden)).containsAll(hidden);
+  }
+
+  @Override
+  public long submissionTotalOnlyAsCustodian(SearchCaller c) {
+    List<Integer> owned = visibleDatasetService.findVisibleDatasetIds(c, OWNED);
+    if (owned.isEmpty()) {
+      return 0;
+    }
+    List<Integer> created = parityRuleDAO.findDatasetIdsCreatedBy(c.userId(), owned);
+    if (created.size() == owned.size()) {
+      return 0;
+    }
+    return submissionTotal(owned) - submissionTotal(created);
+  }
+
+  /** As PostgresDashboardSearchService.getDataSubmissionCount: its rules have no public rule. */
+  private long submissionTotal(List<Integer> datasetIds) {
+    return dashboardSearchCountDAO.countDatasets(datasetIds, datasetIds).submissionTotal();
   }
 
   @Override

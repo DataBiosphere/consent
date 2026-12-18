@@ -34,6 +34,17 @@ public interface RuleContext {
    */
   boolean isNonPublicWithoutGrant(SearchCaller c, String view, String projection, JsonNode scope);
 
+  /**
+   * The part of the caller's My Data Submissions total that the datasets the caller keeps only as a
+   * data custodian give: those whose study the caller keeps as a custodian, when the caller created
+   * neither the dataset nor its study. It is the total of the caller's owned datasets less the
+   * total without these, counted as PostgresDashboardSearchService.getDataSubmissionCount counts
+   * (DashboardSearchCounts.submissionTotal: studies, datasets and the assets of the studies). ES
+   * finds the caller's rows by creator and study submitter ids, so these are the owned rows that
+   * only its custodian email clause can find.
+   */
+  long submissionTotalOnlyAsCustodian(SearchCaller c);
+
   /** The published datasets of each study, so that a rule on datasets can check a study id. */
   Map<Integer, Set<Integer>> publishedDatasetsOfStudies(Collection<Integer> studyIds);
 }

@@ -24,6 +24,23 @@ public interface ParityRuleDAO {
       """)
   List<Integer> findDatasetIdsOfNonPublicStudies(@Bind("datasetIds") List<Integer> datasetIds);
 
+  /**
+   * Of the datasets, those the user created or whose study the user created, in id order. The ES
+   * ownership clause of My Data Submissions finds these by {@code createUserId} and {@code
+   * study.dataSubmitterId}.
+   */
+  @SqlQuery(
+      """
+      SELECT d.dataset_id
+      FROM dataset d
+      LEFT JOIN study s ON s.study_id = d.study_id
+      WHERE d.dataset_id = ANY(CAST(:datasetIds AS int[]))
+        AND (d.create_user_id = :userId OR s.create_user_id = :userId)
+      ORDER BY d.dataset_id
+      """)
+  List<Integer> findDatasetIdsCreatedBy(
+      @Bind("userId") int userId, @Bind("datasetIds") List<Integer> datasetIds);
+
   /** Whether the study exists and is not public. */
   @SqlQuery(
       """
