@@ -193,7 +193,9 @@ class ParityRuleDAOTest extends DAOTestHelper {
     JsonNode scope = json("{\"datasetIds\":[%d]}".formatted(requested));
     SearchCaller c = researcher(caller);
 
-    assertTrue(rules.isNonPublicWithoutGrant(c, "datasets", null, scope));
+    // Without a projection, the typed search takes dataUse, the default of the dataset scope.
+    assertFalse(rules.isNonPublicWithoutGrant(c, "datasets", null, scope));
+    assertTrue(rules.isNonPublicWithoutGrant(c, "datasets", "detail", scope));
     assertTrue(rules.isNonPublicWithoutGrant(c, "studies", "dataUse", scope));
     assertFalse(rules.isNonPublicWithoutGrant(c, "datasets", "dataUse", scope));
   }
@@ -283,6 +285,39 @@ class ParityRuleDAOTest extends DAOTestHelper {
                 .bind("assets", assets)
                 .execute());
     return datasetId;
+  }
+
+  @Test
+  void theGrantsOfALibraryRequestFollowItsView() throws Exception {
+    User caller = createUser();
+    Integer created = published(study(false, owner), caller);
+    Integer requested = published(study(false, owner), owner);
+    submittedDar(caller, requested);
+    Integer ownStudy = published(study(false, caller), owner);
+    List<Integer> all = List.of(created, requested, ownStudy);
+    SearchCaller c = researcher(caller);
+
+    // The library scope applies no submitted DAR grant. The datasets view applies the creator
+    // grant; the studies view does not.
+    assertEquals(
+        Set.of(created, ownStudy),
+        rules.nonPublicStudiesWithGrant(
+            c, json("{\"view\":\"datasets\",\"scope\":{\"library\":null}}"), all));
+    assertEquals(
+        Set.of(ownStudy),
+        rules.nonPublicStudiesWithGrant(
+            c, json("{\"view\":\"studies\",\"scope\":{\"library\":null}}"), all));
+  }
+
+  @Test
+  void aRequestThatTheTypedSearchRefusesGivesNoGrant() throws Exception {
+    User caller = createUser();
+    Integer ownStudy = published(study(false, caller), owner);
+
+    assertEquals(
+        Set.of(),
+        rules.nonPublicStudiesWithGrant(
+            researcher(caller), json("{\"view\":\"nope\"}"), List.of(ownStudy)));
   }
 
   @Test

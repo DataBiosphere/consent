@@ -44,7 +44,7 @@ public final class ParityComparison {
   private static final String SUBMISSION_COUNT = "getDataSubmissionCount";
 
   /** The name of a dashboard value that is one number ({@link SideResult#dashboard}). */
-  private static final String SUBMISSION_COUNT_KEY = "count";
+  private static final String SUBMISSION_COUNT_FIELD = "count";
 
   private ParityComparison() {}
 
@@ -289,7 +289,8 @@ public final class ParityComparison {
         Set<String> removed =
             switch (rule) {
               case NON_PUBLIC_GRANT ->
-                  matching(typedLeft, ids -> ctx.nonPublicStudiesWithGrant(caller, ids));
+                  matching(
+                      typedLeft, ids -> ctx.nonPublicStudiesWithGrant(caller, pair.typed(), ids));
               case CUSTODIAN_OWNER ->
                   matching(typedLeft, ids -> ctx.datasetsOfCustodianOrCreator(caller, ids));
               case WHOLE_VALUE_FILTER -> matching(esLeft, this::matchingOnlyAsWords);
@@ -512,7 +513,8 @@ public final class ParityComparison {
       Set<String> extra = new LinkedHashSet<>(ids.onlyTyped());
       Set<String> accepted =
           switch (rule) {
-            case NON_PUBLIC_GRANT -> matching(extra, i -> ctx.nonPublicStudiesWithGrant(caller, i));
+            case NON_PUBLIC_GRANT ->
+                matching(extra, i -> ctx.nonPublicStudiesWithGrant(caller, pair.typed(), i));
             case CUSTODIAN_OWNER ->
                 matching(extra, i -> ctx.datasetsOfCustodianOrCreator(caller, i));
             default -> Set.of();
@@ -534,7 +536,7 @@ public final class ParityComparison {
       }
       if (rules.contains(ParityRule.CUSTODIAN_OWNER)
           && SUBMISSION_COUNT.equals(pair.typed().path("method").asText())
-          && SUBMISSION_COUNT_KEY.equals(d.key())
+          && SUBMISSION_COUNT_FIELD.equals(d.key())
           && d.typed() > d.es()
           && d.typed() - d.es() == ctx.submissionTotalOnlyAsCustodian(caller)) {
         used.add(ParityRule.CUSTODIAN_OWNER);
