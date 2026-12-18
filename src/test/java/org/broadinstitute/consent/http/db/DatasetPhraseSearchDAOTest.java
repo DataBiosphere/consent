@@ -109,6 +109,16 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
   }
 
   @Test
+  void measuresTheLastLexemeNotTheTypedLastWord() throws SQLException {
+    // The parser splits 2e5ce into 2e5 and ce, and a short prefix is the slow search.
+    insert(4, "{\"datasetName\":\"sample 2e5cells\"}");
+
+    assertEquals(List.of(), matchWithMinPrefix(3, "sample 2e5ce"));
+    assertEquals(List.of(4), matchWithMinPrefix(2, "sample 2e5ce"));
+    assertEquals(List.of(4), matchWithMinPrefix(3, "sample 2e5cel"));
+  }
+
+  @Test
   void handlesIdentifiersUrlsAndQueryPunctuation() {
     assertEquals(List.of(1), match(FULL, "DUOS-000"));
     assertEquals(List.of(1), match(FULL, "researcher@example.or"));

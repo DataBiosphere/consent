@@ -3,8 +3,8 @@
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
   <!-- A short last word matches as a prefix of most words, which makes the slowest search. Below
-       the minimum length it matches only a whole word. The lexemes hold only letters and digits,
-       so the last quoted lexeme of the query text is the last word. -->
+       the minimum length it matches only a whole word. The length is of the last lexeme, which
+       takes the prefix: the parser splits a word such as 2e5ce into 2e5 and ce, so ce is short. -->
   <changeSet id="changelog-consent-2026-12-18-dataset-phrase-min-prefix" author="kmarete">
     <sql splitStatements="false">
       CREATE FUNCTION dataset_phrase_query(value text, min_prefix_length integer) RETURNS tsquery

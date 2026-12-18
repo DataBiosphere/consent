@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
 import org.broadinstitute.consent.http.db.DatasetPhraseSearchDAO;
 import org.broadinstitute.consent.http.db.DatasetPhraseSearchDAO.PhraseSearch;
@@ -18,14 +19,13 @@ import org.junit.jupiter.api.Test;
 /** The search of the stored text gives the datasets that a scan of their documents gives. */
 class PhraseSearchParityTest extends DAOTestHelper {
 
-  // The document scan matches each last word as a prefix.
-  private static final int ANY_PREFIX = 1;
+  private static final int MIN_PREFIX = new TypedSearchConfiguration().minPrefixLength();
 
   /** Reads each permitted value from the document itself, with no stored text. */
   private static final String DOCUMENT_SCAN =
       """
       WITH query AS MATERIALIZED (
-        SELECT dataset_phrase_prefix_query(:text) AS phrase
+        SELECT dataset_phrase_query(:text, :minPrefixLength) AS phrase
       )
       SELECT sd.dataset_id
       FROM dataset_search_document sd
@@ -110,7 +110,7 @@ class PhraseSearchParityTest extends DAOTestHelper {
     for (DatasetRowClass rowClass : DatasetRowClass.values()) {
       boolean matched = false;
       for (String term : terms) {
-        PhraseSearch search = new PhraseSearch(visible, rowClass, term, ANY_PREFIX);
+        PhraseSearch search = new PhraseSearch(visible, rowClass, term, MIN_PREFIX);
         List<Integer> found = search(search);
         assertEquals(scan(search), found, rowClass + ": " + term);
         matched |= !found.isEmpty();
@@ -124,12 +124,12 @@ class PhraseSearchParityTest extends DAOTestHelper {
     String name = SearchCorpusLoader.PI_NAME;
 
     assertFalse(
-        search(new PhraseSearch(datasetIds, DatasetRowClass.FULL, name, ANY_PREFIX)).isEmpty());
+        search(new PhraseSearch(datasetIds, DatasetRowClass.FULL, name, MIN_PREFIX)).isEmpty());
     assertEquals(
         List.of(),
-        search(new PhraseSearch(datasetIds, DatasetRowClass.DAC_MEMBER_ONLY, name, ANY_PREFIX)));
+        search(new PhraseSearch(datasetIds, DatasetRowClass.DAC_MEMBER_ONLY, name, MIN_PREFIX)));
     assertEquals(
         List.of(),
-        search(new PhraseSearch(datasetIds, DatasetRowClass.SUBMITTED_DAR_ONLY, name, ANY_PREFIX)));
+        search(new PhraseSearch(datasetIds, DatasetRowClass.SUBMITTED_DAR_ONLY, name, MIN_PREFIX)));
   }
 }
