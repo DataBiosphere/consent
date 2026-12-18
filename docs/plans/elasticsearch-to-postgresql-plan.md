@@ -1622,8 +1622,10 @@ one time in 30 days does not show.
      the value is missing or is not one of its three values. Decide which value the replacement
      gives this caller, and what it gives for an older entry. The owner wants all registered
      workspaces. Low priority: the script ran one time.
-   - `repository-scoping-script`: the paging rules give all datasets with no filter
-     (`page.limit` is 10,000 at most, and `page.offset` has no limit). No dataset projection has
+   - `repository-scoping-script`: the paging rules give every dataset of the `library` scope with
+     no filter (`page.limit` is 10,000 at most, and `page.offset` has no limit). That scope leaves
+     out a controlled dataset without DAC approval and a dataset with no study, so the script loses
+     those rows too, in addition to the visibility change below. No dataset projection has
      all of its fields. The `library` projection has no `data.tags`, `study.description`,
      `study.dataTypes`, `study.phsId`, `study.species`, or `study.phenotype`.
    - The contract says that no current caller loses a request that works now (contract section
@@ -1644,6 +1646,12 @@ one time in 30 days does not show.
       - The dataset tags are in the dataset property `data`.
         `GET /api/dataset/study/{studyId}/datasets` returns it.
 
+   The workaround does not give study fields for every dataset that the caller sees. The creator
+   of a dataset in a study that is not public sees that dataset, but not the study
+   (`typed-search-contract.md`). The `studies` view leaves out that study, and both routes in step
+   3 return 404, because the study page access rule gives no access to the creator of a dataset
+   only. Those rows get no study fields, unless the caller runs as a user who can see the study.
+
    Add a projection only if a caller runs again and this workaround is not sufficient. The PHS ID
    and tag filters are a separate change (DT-4739).
 
@@ -1654,12 +1662,15 @@ proposed access rules of the typed search for studies that are not public. No ca
 exception. If a caller needs studies that are not public, the user of that caller must get a grant
 that those rules accept.
 
-- The toolkit, the notebooks, and `repository-scoping-script` send no visibility clause, so they read studies that are not
-  public today. With the typed request they lose those results, unless the user has a grant. The
+- The toolkit, the notebooks, and `repository-scoping-script` send no visibility clause, so they
+  read studies that are not public today. With the typed request they lose those results, unless
+  the user has a grant. The
   two toolkit scripts need public studies only (DT-4725). If the user who runs a script has a grant,
   the result can also include studies that are not public. For `get_dbgap_publications.py`, an
   extra match on an accession makes the script skip that accession, so its output can change. Run
-  the scripts as a user with no grant, or add a condition that returns public studies only.
+  the scripts as a user with no grant. The typed contract has no filter on public visibility today.
+  Any other option needs a new filter on the server (for example in DT-4739), or a filter in the
+  script that runs before the script counts the matches for an accession.
 - The TDR query asks only for studies that are public. In the `library` scope the result still
   changes: a user with a grant (for example the Chairperson, Data Submitter, Admin, or Signing
   Official role) also gets studies that are not public, and a controlled dataset appears only with
