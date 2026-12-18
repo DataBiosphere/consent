@@ -1,37 +1,46 @@
-package org.broadinstitute.consent.http.typedsearch;
+package org.broadinstitute.consent.http.service.search.parity;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
-import java.net.URISyntaxException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Stream;
 
 /**
  * Reads the search pair catalog: in each file, the raw ES requests that duos-ui and the dashboards
  * send today, and the pairs that match each request with its typed search request or its dashboard
  * method.
  */
-final class SearchPairs {
+public final class SearchPairCatalog {
 
-  private static final String ROOT = "fixtures/search-pairs";
+  private static final String ROOT = "search-pairs";
+  private static final List<String> FILES =
+      List.of(
+          "asset-tabs.json",
+          "dashboards.json",
+          "datasets-tab.json",
+          "option-corpus.json",
+          "studies-tab.json",
+          "study-page.json",
+          "submissions.json",
+          "tab-counts.json",
+          "v1-callers.json");
+  private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final Set<String> CLAUSES = Set.of("term", "terms", "match", "match_phrase");
 
-  private SearchPairs() {}
+  private SearchPairCatalog() {}
 
   /** One pair, with {@code eachSort} expanded: the file, the ES request it names, and the pair. */
-  record Pair(String file, String id, JsonNode request, JsonNode node) {
+  public record Pair(String file, String id, JsonNode request, JsonNode node) {
 
-    JsonNode typed() {
+    public JsonNode typed() {
       return node.get("typed");
     }
 
@@ -41,17 +50,15 @@ final class SearchPairs {
     }
   }
 
-  /** The catalog files, by name. */
-  static Map<String, JsonNode> files() throws IOException, URISyntaxException {
-    Path root =
-        Path.of(
-            Objects.requireNonNull(SearchPairs.class.getClassLoader().getResource(ROOT)).toURI());
+  /** The catalog files, by name, read from the class path. */
+  public static Map<String, JsonNode> files() throws IOException {
     Map<String, JsonNode> files = new LinkedHashMap<>();
-    try (Stream<Path> paths = Files.list(root)) {
-      for (Path file : paths.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
-        files.put(
-            file.getFileName().toString(),
-            TypedSearchFixtures.MAPPER.readTree(Files.readString(file)));
+    for (String name : FILES) {
+      try (InputStream in = SearchPairCatalog.class.getResourceAsStream("/" + ROOT + "/" + name)) {
+        if (in == null) {
+          throw new IOException("Search pair file is missing: " + name);
+        }
+        files.put(name, MAPPER.readTree(in));
       }
     }
     return files;
@@ -61,7 +68,7 @@ final class SearchPairs {
    * The pairs of every file. A pair with {@code eachSort} becomes one pair for each key, which
    * sorts ascending by it in the typed request and in the browser.
    */
-  static List<Pair> pairs() throws IOException, URISyntaxException {
+  public static List<Pair> pairs() throws IOException {
     List<Pair> pairs = new ArrayList<>();
     for (Map.Entry<String, JsonNode> file : files().entrySet()) {
       for (JsonNode node : file.getValue().path("pairs")) {
@@ -91,7 +98,7 @@ final class SearchPairs {
   }
 
   /** The texts of every {@code multi_match} clause in an ES body: the search box of duos-ui. */
-  static List<String> searchTexts(JsonNode body) {
+  public static List<String> searchTexts(JsonNode body) {
     List<String> texts = new ArrayList<>();
     collect(body, texts);
     return texts;
@@ -114,7 +121,7 @@ final class SearchPairs {
   }
 
   /** The values that the term, terms, match and match_phrase clauses of an ES body give a field. */
-  static Set<String> clauseValues(JsonNode body, String field) {
+  public static Set<String> clauseValues(JsonNode body, String field) {
     Set<String> values = new HashSet<>();
     collect(body, field, values);
     return values;

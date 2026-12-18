@@ -44,7 +44,7 @@
       "es": "library-studies-no-sort",
       "typed": {"view": "studies", "scope": {"library": null}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "sort-study-name",
@@ -53,7 +53,7 @@
       "es": "library-studies-sort-study-name",
       "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "studyName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed", "rule": "nameless-study"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "sort-total-participants",
@@ -62,7 +62,7 @@
       "es": "library-studies-sort-total-participants",
       "typed": {"view": "studies", "scope": {"library": null}, "filters": [{"key": "dataType", "values": ["WGS"]}], "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "totalParticipants", "order": "desc"}, "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-datasets-registry.md#1-keys", "expect": "a dataType, dataUse or dac filter matches a whole value; ES matches words inside the value", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}, {"source": "docs/plans/typed-search-datasets-registry.md#1-keys", "expect": "a dataType, dataUse or dac filter matches a whole value; ES matches words inside the value", "status": "proposed", "rule": "whole-value-filter"}]
     },
     {
       "id": "sort-dataset-count-admin",
@@ -71,7 +71,7 @@
       "es": "library-studies-sort-dataset-count-admin",
       "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "datasetCount", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "sort-phenotype",
@@ -80,7 +80,7 @@
       "es": "library-studies-no-sort",
       "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "phenotype", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by phenotype; ES ignores this sort and returns the default order", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by phenotype; ES ignores this sort and returns the default order", "status": "proposed", "rule": "es-ignores-sort"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "sort-species",
@@ -89,7 +89,7 @@
       "es": "library-studies-no-sort",
       "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "species", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by species; ES ignores this sort and returns the default order", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by species; ES ignores this sort and returns the default order", "status": "proposed", "rule": "es-ignores-sort"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "sort-piname",
@@ -98,7 +98,7 @@
       "es": "library-studies-no-sort",
       "typed": {"view": "studies", "scope": {"library": null}, "sort": {"key": "piName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by piName; ES ignores this sort and returns the default order", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by piName; ES ignores this sort and returns the default order", "status": "proposed", "rule": "es-ignores-sort"}, {"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "search-email",
@@ -107,7 +107,7 @@
       "es": "library-studies-search-email",
       "typed": {"view": "studies", "scope": {"library": null}, "search": "pi@example.org", "sort": {"key": "studyName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed", "rule": "nameless-study"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "search-url",
@@ -116,7 +116,7 @@
       "es": "library-studies-search-url",
       "typed": {"view": "studies", "scope": {"library": null}, "search": "https://example.org/study", "sort": {"key": "studyName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed", "rule": "nameless-study"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "two-model-filters",
@@ -125,7 +125,7 @@
       "es": "library-studies-two-model-filters",
       "typed": {"view": "studies", "scope": {"library": null}, "filters": [{"key": "modelFormat", "values": ["onnx"]}, {"key": "modelLicense", "values": ["mit"]}], "sort": {"key": "studyName", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#11-the-library", "expect": "a study that is not public, with its datasets and assets, is in the results for its creator and custodians", "status": "decided", "rule": "non-public-grant"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a study without a name comes last; the ES composite leaves it out", "status": "proposed", "rule": "nameless-study"}, {"source": "docs/plans/typed-search-assets-registry.md#4-filter-keys", "expect": "a filter value matches part of an asset value; ES matches the whole phrase", "status": "proposed", "rule": "partial-asset-filter"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     }
   ]
 }

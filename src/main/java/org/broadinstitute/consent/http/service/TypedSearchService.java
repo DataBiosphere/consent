@@ -52,7 +52,11 @@ public class TypedSearchService implements ConsentLogger {
    *     time budget (504)
    */
   public TypedSearchResponse search(User user, byte[] body) {
-    SearchCaller caller = SearchCaller.of(user);
+    return search(SearchCaller.of(user), body);
+  }
+
+  /** The same search as {@link #search(User, byte[])}, for a caller that is already resolved. */
+  public TypedSearchResponse search(SearchCaller caller, byte[] body) {
     TypedSearchRequest request = parser.parse(body, caller);
     try {
       return queries.run(

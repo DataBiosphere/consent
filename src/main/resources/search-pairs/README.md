@@ -63,8 +63,9 @@ One file for each group of callers:
   view), or `counts` (a dashboard). A `studies` request against an ES body of dataset hits takes
   its study id from the `study_details` aggregation, not the hits.
 - `changes` (optional): a difference from today, with the design document section that records it
-  (`source`), the difference to expect, and `status`: `decided`, or `proposed` while that document
-  is a proposal. A pair without `changes` expects the same result.
+  (`source`), the difference to expect, `status`: `decided`, or `proposed` while that document
+  is a proposal, and `rule`: the kebab-case name of the `ParityRule` that the replay reports for it
+  (for example `es-hit-cap`). A pair without `changes` expects the same result.
 - The replay breaks ties on the ES side as the typed search does (contract section 5), so that the
   pages of the two sides can agree: `datasetId` for dataset hits, `studyId` for study buckets, and
   `studyId` then the asset key for asset rows, in the browser step where the browser sorts. Where

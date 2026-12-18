@@ -5,6 +5,8 @@ import static org.broadinstitute.consent.http.typedsearch.TypedSearchFixtures.st
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.lang.reflect.Method;
@@ -26,6 +28,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
 import org.broadinstitute.consent.http.service.DashboardSearchService;
+import org.broadinstitute.consent.http.service.search.parity.ParityRule;
+import org.broadinstitute.consent.http.service.search.parity.SearchPairCatalog;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -85,21 +89,21 @@ class SearchPairCatalogTest {
           "datasetIds", List.of("_id", "datasetId"),
           "datasetIdentifiers", List.of("datasetIdentifier"));
 
-  static Stream<SearchPairs.Pair> pairs() throws Exception {
-    return SearchPairs.pairs().stream();
+  static Stream<SearchPairCatalog.Pair> pairs() throws Exception {
+    return SearchPairCatalog.pairs().stream();
   }
 
-  static Stream<SearchPairs.Pair> typedPairs() throws Exception {
+  static Stream<SearchPairCatalog.Pair> typedPairs() throws Exception {
     return pairs().filter(p -> p.node().has("typed"));
   }
 
-  static Stream<SearchPairs.Pair> dashboardPairs() throws Exception {
+  static Stream<SearchPairCatalog.Pair> dashboardPairs() throws Exception {
     return pairs().filter(p -> p.node().has("dashboard"));
   }
 
   @Test
   void eachFileHasRequestsThatItsPairsUse() throws Exception {
-    Map<String, JsonNode> files = SearchPairs.files();
+    Map<String, JsonNode> files = SearchPairCatalog.files();
     assertFalse(files.isEmpty());
     Set<String> names = new HashSet<>();
     for (Map.Entry<String, JsonNode> file : files.entrySet()) {
@@ -147,14 +151,37 @@ class SearchPairCatalogTest {
   }
 
   @Test
+  void everyChangeNamesAKnownRule() throws Exception {
+    List<String> errors = new ArrayList<>();
+    for (SearchPairCatalog.Pair pair : pairs().toList()) {
+      for (JsonNode change : pair.node().path("changes")) {
+        JsonNode rule = change.path("rule");
+        try {
+          assertTrue(rule.isTextual());
+          ParityRule.fromName(rule.asText());
+        } catch (AssertionError | IllegalArgumentException e) {
+          errors.add(pair + ": " + change.path("expect").asText());
+        }
+      }
+    }
+    assertEquals(List.of(), errors);
+  }
+
+  @Test
+  void ruleNamesAreKebabCase() {
+    assertEquals(ParityRule.ES_HIT_CAP, ParityRule.fromName("es-hit-cap"));
+    assertThrows(IllegalArgumentException.class, () -> ParityRule.fromName("ES_HIT_CAP"));
+  }
+
+  @Test
   void pairIdsAreUnique() throws Exception {
-    List<String> ids = pairs().map(SearchPairs.Pair::id).toList();
+    List<String> ids = pairs().map(SearchPairCatalog.Pair::id).toList();
     assertEquals(ids.size(), new HashSet<>(ids).size(), "duplicate pair ids");
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("pairs")
-  void pairHasTheFormat(SearchPairs.Pair pair) throws Exception {
+  void pairHasTheFormat(SearchPairCatalog.Pair pair) throws Exception {
     JsonNode node = pair.node();
     List<String> errors = new ArrayList<>();
     fields(node, PAIR_FIELDS, Set.of("id", "caller", "user", "es", "compare"), "pair", errors);
@@ -215,7 +242,7 @@ class SearchPairCatalogTest {
       errors.add("changes must be a list of one or more changes");
     }
     for (JsonNode change : node.path("changes")) {
-      Set<String> changeFields = Set.of("source", "expect", "status");
+      Set<String> changeFields = Set.of("source", "expect", "status", "rule");
       fields(change, changeFields, changeFields, "change", errors);
       checkChangeSource(change, errors);
     }
@@ -299,7 +326,7 @@ class SearchPairCatalogTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("typedPairs")
-  void typedRequestIsValidForItsUser(SearchPairs.Pair pair) throws Exception {
+  void typedRequestIsValidForItsUser(SearchPairCatalog.Pair pair) throws Exception {
     List<String> shape = new ArrayList<>();
     List<String> access = new ArrayList<>();
     TypedSearchRequestCheck.checkRequest(
@@ -318,7 +345,7 @@ class SearchPairCatalogTest {
    */
   @ParameterizedTest(name = "{0}")
   @MethodSource("typedPairs")
-  void typedScopeIsTheTargetOfTheRequest(SearchPairs.Pair pair) {
+  void typedScopeIsTheTargetOfTheRequest(SearchPairCatalog.Pair pair) {
     assertNotNull(pair.request(), pair.toString());
     JsonNode scope = pair.typed().path("scope");
     List<String> errors = new ArrayList<>();
@@ -327,7 +354,7 @@ class SearchPairCatalogTest {
       Set<String> es = new HashSet<>();
       target
           .getValue()
-          .forEach(f -> es.addAll(SearchPairs.clauseValues(pair.request().path("body"), f)));
+          .forEach(f -> es.addAll(SearchPairCatalog.clauseValues(pair.request().path("body"), f)));
       if (ids.isMissingNode()
           ? !es.isEmpty()
           : !(ids.isArray() ? strings(ids) : Set.of(ids.asText())).equals(es)) {
@@ -343,9 +370,10 @@ class SearchPairCatalogTest {
     }
     JsonNode user = pair.node().path("user");
     if (scope.has("ownedByMe")
-        && (!SearchPairs.clauseValues(pair.request().path("body"), "createUserId")
+        && (!SearchPairCatalog.clauseValues(pair.request().path("body"), "createUserId")
                 .equals(Set.of(user.path("userId").asText()))
-            || !SearchPairs.clauseValues(pair.request().path("body"), "study.dataCustodianEmail")
+            || !SearchPairCatalog.clauseValues(
+                    pair.request().path("body"), "study.dataCustodianEmail")
                 .equals(user.has("email") ? Set.of(user.get("email").asText()) : Set.of()))) {
       errors.add("an ownedByMe request names the id and email of the user");
     }
@@ -355,7 +383,7 @@ class SearchPairCatalogTest {
   /** Each user id, email, institution, and DAC that the ES body names is one of the user. */
   @ParameterizedTest(name = "{0}")
   @MethodSource("pairs")
-  void requestNamesOnlyTheUser(SearchPairs.Pair pair) {
+  void requestNamesOnlyTheUser(SearchPairCatalog.Pair pair) {
     assertNotNull(pair.request(), pair.toString());
     JsonNode body = pair.request().path("body");
     JsonNode user = pair.node().path("user");
@@ -373,13 +401,14 @@ class SearchPairCatalogTest {
     List<String> errors = new ArrayList<>();
     own.forEach(
         (field, values) -> {
-          if (!values.containsAll(SearchPairs.clauseValues(body, field))) {
+          if (!values.containsAll(SearchPairCatalog.clauseValues(body, field))) {
             errors.add("the ES body names a " + field + " that is not of the user");
           }
         });
     boolean admin = TypedSearchFixtures.roles(pair.node()).contains(UserRoles.ADMIN.name());
     if (!admin
-        && !strings(user.path("dacIds")).containsAll(SearchPairs.clauseValues(body, "dacId"))) {
+        && !strings(user.path("dacIds"))
+            .containsAll(SearchPairCatalog.clauseValues(body, "dacId"))) {
       errors.add("the ES body names a DAC that is not a DAC of the user");
     }
     assertEquals(List.of(), errors, pair.toString());
@@ -387,10 +416,10 @@ class SearchPairCatalogTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("typedPairs")
-  void typedSearchIsTheSearchBoxOfTheRequest(SearchPairs.Pair pair) {
+  void typedSearchIsTheSearchBoxOfTheRequest(SearchPairCatalog.Pair pair) {
     assertNotNull(pair.request(), pair.toString());
     JsonNode search = pair.typed().path("search");
-    List<String> texts = SearchPairs.searchTexts(pair.request().path("body"));
+    List<String> texts = SearchPairCatalog.searchTexts(pair.request().path("body"));
     assertEquals(
         search.isMissingNode() ? List.of() : List.of(search.asText()), texts, pair.toString());
   }
@@ -398,7 +427,7 @@ class SearchPairCatalogTest {
   /** The method is the one of the request source, with the role and DACs of the user. */
   @ParameterizedTest(name = "{0}")
   @MethodSource("dashboardPairs")
-  void dashboardPairNamesTheMethodOfItsRequest(SearchPairs.Pair pair) {
+  void dashboardPairNamesTheMethodOfItsRequest(SearchPairCatalog.Pair pair) {
     JsonNode dashboard = pair.node().path("dashboard");
     String method = dashboard.path("method").asText();
     List<String> errors = new ArrayList<>();
@@ -475,7 +504,7 @@ class SearchPairCatalogTest {
     expected.add("studies library sort none");
 
     Set<String> used = new TreeSet<>();
-    for (SearchPairs.Pair pair : typedPairs().toList()) {
+    for (SearchPairCatalog.Pair pair : typedPairs().toList()) {
       JsonNode typed = pair.typed();
       String name = typed.path("view").asText();
       String prefix = typed.has("assetType") ? name + " " + typed.get("assetType").asText() : name;

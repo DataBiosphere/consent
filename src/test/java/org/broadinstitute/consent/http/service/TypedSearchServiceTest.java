@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -20,6 +21,7 @@ import java.util.Set;
 import java.util.function.Function;
 import org.broadinstitute.consent.http.configurations.TypedSearchConfiguration;
 import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.models.UserRole;
 import org.broadinstitute.consent.http.service.TypedSearchQueries.QueryBudget;
@@ -109,6 +111,17 @@ class TypedSearchServiceTest {
     search("{\"view\":\"datasets\",\"scope\":{\"library\":null},\"search\":\"\"}");
 
     verify(typedDatasetService).search(any(), any());
+  }
+
+  @Test
+  void searchAsCallerUsesTheGivenCaller() {
+    authorizeEachRequest();
+    SearchCaller caller =
+        new SearchCaller(0, null, Set.of(UserRoles.RESEARCHER), Set.of(), Set.of(), null);
+
+    service.search(caller, bytes("{\"view\":\"datasets\",\"scope\":{\"library\":null}}"));
+
+    verify(authorizationService).authorize(any(), same(caller), any());
   }
 
   @Test

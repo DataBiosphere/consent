@@ -170,7 +170,8 @@ class TypedSearchResourceTest {
     TypedSearchService service = mock(TypedSearchService.class);
     when(service.maxBodyBytes()).thenReturn(100);
     when(duosUser.getUser()).thenReturn(user);
-    when(service.search(any(), any())).thenThrow(new IllegalStateException("SELECT 'secret'"));
+    when(service.search(any(User.class), any()))
+        .thenThrow(new IllegalStateException("SELECT 'secret'"));
 
     try (Response response =
         new TypedSearchResource(service).search(duosUser, null, stream("{}"))) {
@@ -183,7 +184,7 @@ class TypedSearchResourceTest {
     TypedSearchService service = mock(TypedSearchService.class);
     when(service.maxBodyBytes()).thenReturn(100);
     when(duosUser.getUser()).thenReturn(user);
-    when(service.search(any(), any()))
+    when(service.search(any(User.class), any()))
         .thenReturn(
             new TypedSearchResponse.Rows(
                 "datasets", 0, new TypedSearchRequest.Page(0, 25), List.of(), null));
@@ -222,7 +223,7 @@ class TypedSearchResourceTest {
     TypedSearchService service = mock(TypedSearchService.class);
     when(service.maxBodyBytes()).thenReturn(Integer.MAX_VALUE);
     when(duosUser.getUser()).thenReturn(user);
-    when(service.search(any(), any()))
+    when(service.search(any(User.class), any()))
         .thenReturn(
             new TypedSearchResponse.Rows(
                 "datasets", 0, new TypedSearchRequest.Page(0, 25), List.of(), null));

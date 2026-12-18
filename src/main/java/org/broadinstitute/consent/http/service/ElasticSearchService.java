@@ -673,6 +673,25 @@ public class ElasticSearchService implements ConsentLogger {
     return response.getEntity().getContent();
   }
 
+  /**
+   * Runs the search body as written and returns Elasticsearch's whole response (hits, total and
+   * aggregations). It does not validate the query first. The parity replay reads it. A refusal is
+   * thrown unchanged and not logged: its message holds Elasticsearch's error body, which can quote
+   * the query, and the replay reports only the exception class.
+   */
+  public String searchDatasetsRaw(String body) throws IOException {
+    requireSearches();
+    Request searchRequest =
+        new Request(HttpMethod.GET, "/" + esConfig.getDatasetIndexName() + "/_search");
+    searchRequest.setEntity(new NStringEntity(body, ContentType.APPLICATION_JSON));
+    var response = send(searchRequest, false);
+    var status = response.getStatusLine().getStatusCode();
+    if (status != 200) {
+      throw new IOException("Elasticsearch search failed: " + status);
+    }
+    return new String(response.getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+  }
+
   private void requireSearches() {
     if (searchesDisabled) {
       throw new ServiceUnavailableException("Elasticsearch searches are disabled");
