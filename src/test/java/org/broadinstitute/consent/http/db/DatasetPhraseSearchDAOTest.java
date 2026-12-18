@@ -11,6 +11,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.broadinstitute.consent.http.db.DatasetPhraseSearchDAO.PhraseSearch;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
 
   private DatasetPhraseSearchDAO dao;
+  private static DatasetSearchDocumentDAO documentDAO;
 
   @Override
   protected String changelog() {
@@ -32,15 +34,19 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
   @Override
   protected void createPreMigrationSchema() throws SQLException {
     execute("CREATE TABLE dataset_search_document (dataset_id int PRIMARY KEY, document jsonb)");
+    execute("CREATE TABLE dataset (dataset_id int PRIMARY KEY, study_id int)");
   }
 
   @BeforeEach
   void setUp() throws Exception {
+    update("changesets/changelog-consent-2026-12-16-dataset-search-text.xml");
+    update("changesets/changelog-consent-2026-12-16-study-search-text.xml");
     update();
     Jdbi jdbi = Jdbi.create(MigrationTestHelper::connection).installPlugin(new SqlObjectPlugin());
     jdbi.registerArrayType(Integer.class, "integer");
     jdbi.registerArrayType(String.class, "text");
     dao = jdbi.onDemand(DatasetPhraseSearchDAO.class);
+    documentDAO = jdbi.onDemand(DatasetSearchDocumentDAO.class);
     insert(
         1,
         """
@@ -193,6 +199,7 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
     return dao.findMatchingDatasetIds(new PhraseSearch(List.of(1, 2), rowClass, text));
   }
 
+  /** Each dataset is in its own study. The text is written as a publish writes it. */
   private static void insert(int datasetId, String document) throws SQLException {
     try (Connection connection = connection();
         PreparedStatement statement =
@@ -202,5 +209,18 @@ class DatasetPhraseSearchDAOTest extends MigrationTestHelper {
       statement.setString(2, document);
       statement.executeUpdate();
     }
+    try (Connection connection = connection();
+        PreparedStatement statement =
+            connection.prepareStatement("INSERT INTO dataset VALUES (?, ?)")) {
+      statement.setInt(1, datasetId);
+      statement.setInt(2, 100 + datasetId);
+      statement.executeUpdate();
+    }
+    Map<Boolean, List<String>> paths =
+        new PhraseSearch(List.of(), FULL, "")
+            .fieldPaths().stream()
+                .collect(Collectors.partitioningBy(path -> path.startsWith("study.")));
+    documentDAO.writeSearchText(List.of(datasetId), paths.get(false));
+    documentDAO.writeStudySearchText(List.of(datasetId), paths.get(true));
   }
 }
