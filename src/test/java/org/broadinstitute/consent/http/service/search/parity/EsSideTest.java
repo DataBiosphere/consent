@@ -35,6 +35,16 @@ class EsSideTest {
     assertEquals(List.of("7", "9"), r.ids());
     assertEquals(2L, r.total());
     assertEquals(Map.of("dac", Map.of("Broad DAC", 2L)), r.facets());
+    assertEquals(false, r.totalIsLowerBound());
+  }
+
+  @Test
+  void readsTheRelationOfTheTotal() throws Exception {
+    String capped = "{\"hits\":{\"total\":{\"value\":10000,\"relation\":\"gte\"},\"hits\":[]}}";
+    String exact = "{\"hits\":{\"total\":{\"value\":10000,\"relation\":\"eq\"},\"hits\":[]}}";
+
+    assertEquals(true, EsSide.read(capped, json(DATASETS), json("{}")).totalIsLowerBound());
+    assertEquals(false, EsSide.read(exact, json(DATASETS), json("{}")).totalIsLowerBound());
   }
 
   @Test

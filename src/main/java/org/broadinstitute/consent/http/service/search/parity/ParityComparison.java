@@ -263,6 +263,7 @@ public final class ParityComparison {
         return false;
       }
       if (rules.contains(ParityRule.ES_HIT_CAP)
+          && es.totalIsLowerBound()
           && d.es() == ES_HIT_CAP
           && d.typed() >= ES_HIT_CAP) {
         used.add(ParityRule.ES_HIT_CAP);
@@ -314,7 +315,7 @@ public final class ParityComparison {
      * returns no study after the 10,000th, so then each study that only the typed side has is one.
      */
     private boolean bucketCapReached() {
-      return studyIds && es.ids().size() >= ES_BUCKET_CAP;
+      return studyIds && es.ids().size() == ES_BUCKET_CAP;
     }
 
     /** Whether the ES body counts studies with a {@code cardinality} aggregation. */
