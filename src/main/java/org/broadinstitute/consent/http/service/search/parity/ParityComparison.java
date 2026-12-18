@@ -44,7 +44,7 @@ public final class ParityComparison {
   private static final String SUBMISSION_COUNT = "getDataSubmissionCount";
 
   /** The name of a dashboard value that is one number ({@link SideResult#dashboard}). */
-  private static final String SUBMISSION_COUNT_KEY = "count";
+  private static final String SUBMISSION_COUNT_FIELD = "count";
 
   private ParityComparison() {}
 
@@ -509,7 +509,7 @@ public final class ParityComparison {
       }
       if (rules.contains(ParityRule.CUSTODIAN_OWNER)
           && SUBMISSION_COUNT.equals(pair.typed().path("method").asText())
-          && SUBMISSION_COUNT_KEY.equals(d.key())
+          && SUBMISSION_COUNT_FIELD.equals(d.key())
           && d.typed() > d.es()
           && d.typed() - d.es() == ctx.submissionTotalOnlyAsCustodian(caller)) {
         used.add(ParityRule.CUSTODIAN_OWNER);
