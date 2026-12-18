@@ -74,18 +74,20 @@ class SearchRowServiceTest extends DAOTestHelper {
     executeSql("UPDATE dataset SET indexed_date = NULL WHERE dataset_id = " + extra);
     dataset();
 
-    assertEquals(new SearchRowCheck(List.of(missing), List.of(extra)), service(true).check());
+    assertEquals(
+        new SearchRowCheck(List.of(missing), List.of(extra), List.of()), service(true).check());
   }
 
   @Test
   void theCheckListsARowWithoutSearchText() {
     Integer withoutText = dataset();
     publish(withoutText);
-    assertEquals(new SearchRowCheck(List.of(), List.of()), service(true).check());
+    assertEquals(new SearchRowCheck(List.of(), List.of(), List.of()), service(true).check());
     executeSql("DELETE FROM dataset_search_text WHERE dataset_id = " + withoutText);
     assertNotNull(document(withoutText));
 
-    assertEquals(new SearchRowCheck(List.of(withoutText), List.of()), service(true).check());
+    assertEquals(
+        new SearchRowCheck(List.of(withoutText), List.of(), List.of()), service(true).check());
   }
 
   @Test
@@ -96,17 +98,18 @@ class SearchRowServiceTest extends DAOTestHelper {
             "study", "text", "pi", null, List.of(), true, admin.getUserId(), UUID.randomUUID());
     datasetDAO.updateStudyId(withoutText, studyId);
     publish(withoutText);
-    assertEquals(new SearchRowCheck(List.of(), List.of()), service(true).check());
+    assertEquals(new SearchRowCheck(List.of(), List.of(), List.of()), service(true).check());
     executeSql("DELETE FROM study_search");
 
-    assertEquals(new SearchRowCheck(List.of(withoutText), List.of()), service(true).check());
+    assertEquals(
+        new SearchRowCheck(List.of(withoutText), List.of(), List.of()), service(true).check());
   }
 
   @Test
   void theCheckOfAnEmptyTableIsEmpty() {
     dataset();
 
-    assertEquals(new SearchRowCheck(List.of(), List.of()), service(true).check());
+    assertEquals(new SearchRowCheck(List.of(), List.of(), List.of()), service(true).check());
   }
 
   @Test
@@ -124,7 +127,30 @@ class SearchRowServiceTest extends DAOTestHelper {
     assertTrue(document(stale).contains("renamed"));
     assertNull(document(unpublished));
     assertNull(datasetDAO.findDatasetById(unpublished).getIndexedDate());
-    assertEquals(new SearchRowCheck(List.of(), List.of()), service(true).check());
+    assertEquals(new SearchRowCheck(List.of(), List.of(), List.of()), service(true).check());
+  }
+
+  @Test
+  void aRebuildDeletesTheTextOfAStudyWithoutRows() {
+    Integer datasetId = dataset();
+    Integer studyId =
+        studyDAO.insertStudy(
+            "study", "text", "pi", null, List.of(), true, admin.getUserId(), UUID.randomUUID());
+    datasetDAO.updateStudyId(datasetId, studyId);
+    publish(datasetId);
+    assertTrue(countRows("SELECT count(*) FROM study_search_text") > 0);
+    executeSql("DELETE FROM dataset_search_document");
+    executeSql("UPDATE dataset SET indexed_date = NULL");
+    assertEquals(new SearchRowCheck(List.of(), List.of(), List.of(studyId)), service(true).check());
+
+    service(true).rebuild(admin, 0, 10);
+
+    assertEquals(0, countRows("SELECT count(*) FROM study_search_text"));
+    assertEquals(new SearchRowCheck(List.of(), List.of(), List.of()), service(true).check());
+  }
+
+  private int countRows(String sql) {
+    return jdbi.withHandle(h -> h.createQuery(sql).mapTo(Integer.class).one());
   }
 
   @Test

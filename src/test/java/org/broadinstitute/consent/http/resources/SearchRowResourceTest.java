@@ -44,7 +44,7 @@ class SearchRowResourceTest extends AbstractTestHelper {
 
   @Test
   void theCheckReturnsTheServiceResult() {
-    SearchRowCheck check = new SearchRowCheck(List.of(1), List.of(2));
+    SearchRowCheck check = new SearchRowCheck(List.of(1), List.of(2), List.of(3));
     when(service.check()).thenReturn(check);
 
     try (var response = resource.check(duosUser)) {
