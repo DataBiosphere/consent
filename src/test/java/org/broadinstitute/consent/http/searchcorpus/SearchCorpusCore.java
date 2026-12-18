@@ -96,9 +96,11 @@ public final class SearchCorpusCore {
   public static final int REPEATED_WORD_PHRASE_AT = 256;
 
   /**
-   * The word of 2,047 bytes. It is ASCII, so its length in bytes equals its length in characters.
+   * A word of 2,100 bytes. PostgreSQL skips a word of more than 2,047 bytes (2,046 on 18.6), so
+   * only a word above both limits shows the skip on every version. It is ASCII, so its length in
+   * bytes equals its length in characters.
    */
-  public static final String LONG_WORD = "w".repeat(2047);
+  public static final String LONG_WORD = "w".repeat(2100);
 
   /** The tag and institution name of the "broad" library (SearchLibraries). */
   public static final String BROAD_INSTITUTE = "The Broad Institute of MIT and Harvard";
