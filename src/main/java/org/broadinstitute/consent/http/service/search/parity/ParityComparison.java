@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.service.search.parity.BoundPair.Bound;
 
 /**
@@ -38,8 +39,10 @@ public final class ParityComparison {
   /**
    * @param pair The bound pair: its {@code typed} node and ES body hold the values of the
    *     environment, which the rule checks read
+   * @param caller The synthetic caller of the typed side
    */
-  public static PairResult compare(Bound pair, SideResult es, SideResult typed) {
+  public static PairResult compare(
+      Bound pair, SearchCaller caller, SideResult es, SideResult typed, RuleContext ctx) {
     String id = pair.pair().id();
     if (!es.refused() && !typed.refused() && es.isEmpty() && typed.isEmpty()) {
       return new PairResult(id, PairStatus.EMPTY, null, List.of(), List.of(), null);
@@ -47,6 +50,22 @@ public final class ParityComparison {
     Set<ParityRule> rules = rules(pair.pair().node());
     String view = pair.typed().path("view").asText("datasets");
     if (typed.refused() || es.refused()) {
+      if (typed.refused()
+          && !es.refused()
+          && rules.contains(ParityRule.REFUSED_404)
+          && ctx.isNonPublicWithoutGrant(
+              caller,
+              view,
+              pair.typed().path("projection").asText(null),
+              pair.typed().path("scope"))) {
+        return new PairResult(
+            id,
+            PairStatus.REFUSED,
+            null,
+            List.of(),
+            List.of(ParityRule.REFUSED_404.ruleName()),
+            changeStatus(pair.pair().node(), Set.of(ParityRule.REFUSED_404)));
+      }
       return new PairResult(
           id, PairStatus.DIFFERENT, null, List.of(Difference.marker("refused")), List.of(), null);
     }
@@ -54,7 +73,7 @@ public final class ParityComparison {
     if (differences.isEmpty()) {
       return new PairResult(id, PairStatus.SAME, null, List.of(), List.of(), null);
     }
-    Explainer explainer = new Explainer(pair, es, typed, rules, view);
+    Explainer explainer = new Explainer(pair, caller, es, typed, ctx, rules, view);
     boolean explained = true;
     for (Difference difference : differences) {
       explained &= explainer.explains(difference);
@@ -200,17 +219,28 @@ public final class ParityComparison {
   /** Checks the rules of one pair against its differences, and records the rules that explained. */
   private static final class Explainer {
     private final Bound pair;
+    private final SearchCaller caller;
     private final SideResult es;
     private final SideResult typed;
+    private final RuleContext ctx;
     private final Set<ParityRule> rules;
     private final boolean studyIds;
     private final Set<ParityRule> used = new HashSet<>();
     private Set<ParityRule> idRules;
 
-    Explainer(Bound pair, SideResult es, SideResult typed, Set<ParityRule> rules, String view) {
+    Explainer(
+        Bound pair,
+        SearchCaller caller,
+        SideResult es,
+        SideResult typed,
+        RuleContext ctx,
+        Set<ParityRule> rules,
+        String view) {
       this.pair = pair;
+      this.caller = caller;
       this.es = es;
       this.typed = typed;
+      this.ctx = ctx;
       this.rules = rules;
       this.studyIds = STUDIES.equals(view);
     }
@@ -242,6 +272,10 @@ public final class ParityComparison {
       for (ParityRule rule : rules) {
         Set<String> removed =
             switch (rule) {
+              case NON_PUBLIC_GRANT ->
+                  matching(typedLeft, ids -> ctx.nonPublicStudiesWithGrant(caller, ids));
+              case CUSTODIAN_OWNER ->
+                  matching(typedLeft, ids -> ctx.datasetsOfCustodianOrCreator(caller, ids));
               case ES_BUCKET_CAP -> bucketCapReached() ? Set.copyOf(typedLeft) : Set.of();
               default -> Set.of();
             };
@@ -252,6 +286,43 @@ public final class ParityComparison {
         }
       }
       return esLeft.isEmpty() && typedLeft.isEmpty() ? explaining : null;
+    }
+
+    /**
+     * The ids that a dataset check holds for. In the {@code studies} view an id is a study, which
+     * holds when the check holds for one of its published datasets. An id that is not a number
+     * never holds.
+     */
+    private Set<String> matching(
+        Set<String> ids, Function<Collection<Integer>, Set<Integer>> datasetCheck) {
+      Set<Integer> numbers = new HashSet<>();
+      for (String id : ids) {
+        try {
+          numbers.add(Integer.valueOf(id));
+        } catch (NumberFormatException e) {
+          // Not a row id the rules can read.
+        }
+      }
+      if (numbers.isEmpty()) {
+        return Set.of();
+      }
+      Set<String> result = new HashSet<>();
+      if (studyIds) {
+        Map<Integer, Set<Integer>> datasets = ctx.publishedDatasetsOfStudies(numbers);
+        Set<Integer> all = new HashSet<>();
+        datasets.values().forEach(all::addAll);
+        Set<Integer> passing = all.isEmpty() ? Set.of() : datasetCheck.apply(all);
+        datasets.forEach(
+            (study, ofStudy) -> {
+              if (ofStudy.stream().anyMatch(passing::contains)) {
+                result.add(String.valueOf(study));
+              }
+            });
+      } else {
+        datasetCheck.apply(numbers).forEach(n -> result.add(String.valueOf(n)));
+      }
+      result.retainAll(ids);
+      return result;
     }
 
     /**
