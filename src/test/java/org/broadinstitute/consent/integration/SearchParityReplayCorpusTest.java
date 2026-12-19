@@ -343,8 +343,11 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
         assertTextLimit(key(pair), result, loaded);
         continue;
       }
-      if (FAILING.contains(result.status())
-          || (result.status() == PairStatus.REFUSED && !expectsRefusal(pair))) {
+      // A compared pair that declares refused-404 must be refused, and only such a pair may be.
+      boolean refusalMismatch =
+          COMPARED.contains(result.status())
+              && (result.status() == PairStatus.REFUSED) != expectsRefusal(pair);
+      if (FAILING.contains(result.status()) || refusalMismatch) {
         failing.add(key(pair) + " " + result.status().value());
       }
       if (result.status() == PairStatus.NOT_AVAILABLE && !servedLater(pair)) {
