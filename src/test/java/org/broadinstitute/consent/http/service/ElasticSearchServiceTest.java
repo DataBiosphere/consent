@@ -2104,6 +2104,25 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
   }
 
   @Test
+  void searchDatasetsRawThrowsOnATimedOutSearch() throws IOException {
+    mockElasticSearchResponse(
+        "{\"timed_out\":true,\"hits\":{\"total\":{\"value\":1},\"hits\":[{\"_id\":\"7\"}]}}");
+
+    IOException thrown = assertThrows(IOException.class, () -> service.searchDatasetsRaw(QUERY));
+    assertEquals("An Elasticsearch request timed out", thrown.getMessage());
+  }
+
+  @Test
+  void searchDatasetsRawThrowsOnAFailedShard() throws IOException {
+    mockElasticSearchResponse(
+        "{\"timed_out\":false,\"_shards\":{\"total\":2,\"failed\":1},"
+            + "\"hits\":{\"total\":{\"value\":1},\"hits\":[{\"_id\":\"7\"}]}}");
+
+    IOException thrown = assertThrows(IOException.class, () -> service.searchDatasetsRaw(QUERY));
+    assertEquals("An Elasticsearch shard failed", thrown.getMessage());
+  }
+
+  @Test
   void searchDatasetsRawThrowsOnAnErrorStatus() throws IOException {
     Response response = mock(Response.class);
     when(response.getStatusLine())

@@ -114,6 +114,21 @@ class ParityBindingsTest {
           null);
 
   @Test
+  void identifiersThatDifferOnlyInCaseAreRefused() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ParityBindings(
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of("DUOS-000101", "DUOS-009001", "duos-000101", "DUOS-009002"),
+                null));
+  }
+
+  @Test
   void bindsTheValueOfATermObject() throws IOException {
     Bound bound =
         (Bound)

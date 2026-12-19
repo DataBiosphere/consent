@@ -72,7 +72,9 @@ operation, so this ticket must give an operation that is safe to run in producti
   `studies` pair reads study IDs from the `study_details` aggregation.
 - **Current server state** (2026-12-18, `develop` at `d754f1944`):
   - `TypedSearchService.dispatch` serves only the `datasets` view and refuses a request with
-    search text (`searchNotAvailable`).
+    search text (`searchNotAvailable`). Later, `develop` serves search text in the `datasets`
+    view (#3544, #3545). After the stack merges that `develop`, the search-text pairs are
+    compared, not `not-available`.
   - The two ES routes (`/api/dataset/search/index` and `.../v2`) do not use the caller.
   - `ElasticSearchService.searchDatasets` (the v1 route) returns only the `_source` of each hit,
     without `hits.total` and aggregations. 37 of the 50 catalog requests are v2 bodies, whose
@@ -176,22 +178,25 @@ The ES side runs with no caller, as the ES routes do today.
 ### 5.3 Steps for each pair
 
 1. Expand `eachSort` (as `SearchPairs.pairs()` does today).
-2. Apply the bindings. If one is missing, the status is `not-bound`.
-3. If the typed side throws a `TypedSearchException` with status 501, the status is
-   `not-available`, with the message (for example, `View not available: studies`). The service
-   does not keep its own list, so a pair runs as soon as its view is served.
-4. Send the ES body to ES with the tie-break sort that the catalog README requires, and read the
-   whole response: hits, `hits.total` and aggregations. Add a method to `ElasticSearchService`
-   that returns the raw response and has no `_validate/query` step, for v1 and v2 bodies. Do not
-   use `searchDatasets`, which drops the total and the aggregations.
-5. If the pair has a `browser` step, the status is `not-available` (`browser step`), until the
-   step is built (section 2, non-goals).
-6. Send the typed request to `TypedSearchService` as the synthetic caller. Add a `search`
-   overload that takes a `SearchCaller` in place of a `User`, and use it only from the replay. A
-   404 from `authorize` is a typed result, `refused`, which a `changes` entry can match. Any other
-   status (400, 403, 500, 504) is `error`. Or call the
-   `PostgresDashboardSearchService` method for a dashboard pair (and the
-   `ElasticSearchDashboardSearchService` method for its ES side).
+2. If the pair has a `browser` step, the status is `not-available` (`browser step`), until the
+   step is built (section 2, non-goals). This check comes before any call, so the replay sends
+   no query whose result it would discard, and an ES failure cannot hide the status.
+3. Apply the bindings. If one is missing, the status is `not-bound`.
+4. Send the typed request to `TypedSearchService` as the synthetic caller. Add a `search`
+   overload that takes a `SearchCaller` in place of a `User`, and use it only from the replay. Or
+   call the `PostgresDashboardSearchService` method for a dashboard pair.
+   - A `TypedSearchException` with status 501 gives `not-available`, with the message (for
+     example, `View not available: studies`). The service does not keep its own list, so a pair
+     runs as soon as its view is served. ES gets no request.
+   - A 404 from `authorize` is a typed result, `refused`, which a `changes` entry can match.
+   - Any other status (400, 403, 500, 504) is `error`, and ES gets no request.
+5. Send the ES body to ES with the tie-break sort that the catalog README requires, and read the
+   whole response: hits, `hits.total` (with its `relation`) and aggregations. Add a method to
+   `ElasticSearchService` that returns the raw response and has no `_validate/query` step, for v1
+   and v2 bodies. Do not use `searchDatasets`, which drops the total and the aggregations. A
+   response with `timed_out` true or a `_shards.failed` count above 0 holds only part of the
+   result: the status is `error`. For a dashboard pair, call the
+   `ElasticSearchDashboardSearchService` method.
 7. Compare each field in `compare`.
 8. If a difference agrees with a `changes` entry, the status is `expected-change`, with the
    `status` of the entry (`decided` or `proposed`). Any other difference is `different`. How a
@@ -295,11 +300,11 @@ that no rule of the pair explains is `different`.
 
 | Rule | Entries | Condition that the replay checks |
 | --- | --- | --- |
-| `non-public-grant` | 48 | Each ID that only the typed side returns belongs to a study that is not public, and the caller is its creator or custodian, created the dataset, or has a submitted DAR on it. Each count difference comes from such rows. |
-| `custodian-owner` | 11 | Each ID or count that only the typed side has comes from a study where the caller is a data custodian or the creator, or from a dataset that the caller created. The study can be public. |
+| `non-public-grant` | 48 | Each ID that only the typed side returns belongs to a study that is not public, and the caller sees it only by a grant that the typed search applies in the view and scope of the request (`AuthorizedSearch.rulesFor`): creator or custodian of the study, creator of the dataset (`datasets` view), or a submitted DAR (dataset scope with the `dataUse` projection). Each count difference is within the bound below. |
+| `custodian-owner` | 11 | Each ID or count that only the typed side has comes from a study where the caller is a data custodian or the creator, or from a dataset that the caller created. The study can be public. Each count difference is within the bound below. |
 | `refused-404` | 8 | The typed side is `refused`. The target is a study that is not public, or a dataset of one, and no grant of the caller applies. |
-| `es-hit-cap` | 14 | The ES total is 10,000, and the typed total is 10,000 or more. |
-| `es-bucket-cap` | 35 | ES read 10,000 study buckets, and each extra typed ID, row, option or count comes from a study after the first 10,000. |
+| `es-hit-cap` | 14 | The ES total is 10,000 with `relation: gte` (a lower bound), and the typed total is 10,000 or more. An exact ES total of 10,000 (`relation: eq`) is not capped. |
+| `es-bucket-cap` | 35 | ES read exactly 10,000 study buckets, and each extra typed ID, row, option or count comes from a study after the first 10,000. The replay builds this rule only for the `studies` view, where it has the study IDs. A dashboard count or an option list has no study IDs, so the rule explains nothing there, and the difference stays `different`. |
 | `es-cardinality` | 23 | The ES count comes from a `cardinality` aggregation, and the difference is within its precision. Below the precision threshold, the counts must be equal. |
 | `facet-value-cap` | 9 | The facet has 10,000 values on the typed side, and the missing values are after the 10,000th. |
 | `case-sort` | 11 | The two orders are the same after a sort without regard to case. |
@@ -308,6 +313,14 @@ that no rule of the pair explains is `different`.
 | `es-ignores-sort` | 5 | `ids` and `total` agree. The replay checks that the typed rows are in the order of the sort key, and does not compare `order`. |
 | `label-sort` | 2 | The two orders are the same after the replay sorts both by the stored value. |
 | `page-sort` | 1 | The typed page holds the first rows of the whole sorted set. The ES page holds the same rows as the browser sorted them. |
+
+**The count bound of `non-public-grant` and `custodian-owner`.** The replay first checks that the
+same rule explains each ID difference of the pair. E is the set of extra typed rows that the rule
+accepts. A total difference must equal |E|. Each facet bucket must rise by 0 to |E| on the typed
+side. For a facet key with one value for each row, the rises of all buckets must sum to at most
+|E|, and no bucket can be only on the ES side. The submission count must match exactly. The
+replay does not check that each rise comes from the values of the rows in E. This bound can
+accept a rise in the wrong bucket when the totals agree (a known gap).
 | `whole-value-filter` | 5 | The typed IDs are a subset of the ES IDs. Each extra ES ID matches the filter value only as words inside a longer value. |
 | `partial-asset-filter` | 7 | The ES IDs are a subset of the typed IDs. Each extra typed row holds the filter value as part of a longer value. |
 | `biospecimen-range` | 1 | Each extra ES row has no post-mortem interval or no collection date. |
