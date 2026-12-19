@@ -105,6 +105,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
           "datasets-tab.json/cross-asset-filters",
           "datasets-tab.json/signing-official",
           "datasets-tab.json/facet-metadata",
+          "datasets-tab.json/search-identifier",
           "study-page.json/grid",
           "study-page.json/header",
           "study-page.json/selectable-datasets",
