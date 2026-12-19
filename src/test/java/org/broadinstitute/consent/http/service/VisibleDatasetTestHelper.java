@@ -1,10 +1,15 @@
 package org.broadinstitute.consent.http.service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.broadinstitute.consent.http.db.DAOTestHelper;
+import org.broadinstitute.consent.http.db.DatasetSearchDocumentDAO;
 import org.broadinstitute.consent.http.models.DataAccessRequestData;
 import org.broadinstitute.consent.http.models.User;
+import org.broadinstitute.consent.http.service.search.DatasetRowClass;
+import org.broadinstitute.consent.http.service.search.SearchTextField;
 import org.junit.jupiter.api.BeforeEach;
 
 /**
@@ -52,6 +57,17 @@ abstract class VisibleDatasetTestHelper extends DAOTestHelper {
     executeSql(
         "INSERT INTO dataset_search_document (dataset_id, document) VALUES (%d, '{}')"
             .formatted(datasetId));
+  }
+
+  /** Stores the search text of the dataset's document and of its study, as a publish does. */
+  protected void indexText(Integer datasetId) {
+    Map<Boolean, List<String>> paths =
+        DatasetRowClass.FULL.searchFields().stream()
+            .map(SearchTextField::path)
+            .collect(Collectors.partitioningBy(path -> path.startsWith("study.")));
+    DatasetSearchDocumentDAO dao = jdbi.onDemand(DatasetSearchDocumentDAO.class);
+    dao.writeSearchText(List.of(datasetId), paths.get(false));
+    dao.writeStudySearchText(List.of(datasetId), paths.get(true));
   }
 
   protected void studyProperty(Integer studyId, String key, String json) {
