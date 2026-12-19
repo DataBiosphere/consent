@@ -41,7 +41,7 @@ public class SearchRowService implements ConsentLogger {
         handle -> {
           DatasetSearchDocumentDAO dao = handle.attach(DatasetSearchDocumentDAO.class);
           return new SearchRowCheck(
-              dao.findPublishedWithoutRow(),
+              dao.findPublishedWithoutRowOrText(),
               dao.findRowsWithoutPublication(),
               dao.findStudySearchWithoutRows());
         });
