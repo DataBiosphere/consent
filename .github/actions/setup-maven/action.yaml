@@ -5,7 +5,9 @@ inputs:
     description: Exact distribution cache key verified by Prepare Maven.
     required: true
   dependency-cache-read-only:
-    description: Restore dependencies without saving them at the end of the job.
+    description: >-
+      Restore dependencies without saving them at the end of the job. The caller can then save
+      them with the dependency-cache-key and dependency-cache-path outputs.
     required: false
     default: 'false'
 outputs:
@@ -14,6 +16,12 @@ outputs:
       'true' when the exact dependency cache was restored. Any other value means that a job
       which can save will save a new dependency cache when it succeeds.
     value: ${{ steps.dependency-cache.outputs.cache-hit || steps.dependency-restore.outputs.cache-hit }}
+  dependency-cache-key:
+    description: Exact dependency cache key for this pom.xml.
+    value: ${{ steps.dependencies.outputs.key }}
+  dependency-cache-path:
+    description: Absolute path of the Maven repository that the dependency cache holds.
+    value: ${{ steps.dependencies.outputs.path }}
 runs:
   using: composite
   steps:
@@ -35,7 +43,7 @@ runs:
       env:
         DEPENDENCY_HASH: ${{ hashFiles('**/pom.xml', '**/.mvn/wrapper/maven-wrapper.properties', '**/.mvn/extensions.xml') }}
       # "v2" caches also hold the artifacts that Spotless resolves when it runs, because the
-      # Coverage job now resolves them before it saves. The caches under the earlier key do not,
+      # Coverage job saves only after it resolved them. The caches under the earlier key do not,
       # so use one only as the start point of the first "v2" cache for the same pom.xml.
       # Keep setup-java's absolute path so that the earlier caches restore to the same place.
       run: |
