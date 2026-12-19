@@ -1,0 +1,32 @@
+{
+  "userIds": {
+    "21": "study-creator",
+    "31": "chair-dataset-creator",
+    "32": "roles-none",
+    "33": "roles-chairperson-member",
+    "41": "roles-member",
+    "51": "roles-signingofficial"
+  },
+  "emails": {
+    "dana@example.org": "study-creator",
+    "cleo@example.org": "chair-dataset-creator"
+  },
+  "dacIds": {
+    "3": "dac-a",
+    "8": "dac-b"
+  },
+  "institutionIds": {
+    "7": "Corpus institution"
+  },
+  "datasetIds": {
+    "101": 900003,
+    "105": 900004
+  },
+  "datasetIdentifiers": {
+    "DUOS-000101": 900003,
+    "DUOS-000102": 900001
+  },
+  "studyIds": {
+    "7": "study-private"
+  }
+}
