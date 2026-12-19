@@ -45,6 +45,23 @@ class TypedSearchQueriesTest extends DAOTestHelper {
   }
 
   @Test
+  void aQueryPastItsOwnLimitIsCancelledWithinTheBudget() {
+    TypedSearchQueries queries = new TypedSearchQueries(jdbi, Duration.ofSeconds(30));
+
+    UnableToExecuteStatementException e =
+        assertThrows(
+            UnableToExecuteStatementException.class,
+            () ->
+                queries.run(
+                    budget -> {
+                      budget.next(Duration.ofMillis(200));
+                      return jdbi.withHandle(h -> h.execute("SELECT pg_sleep(2)"));
+                    }));
+
+    assertEquals("57014", ((SQLException) e.getCause()).getSQLState());
+  }
+
+  @Test
   void theDaosOfTheServicesReadOnly() {
     Integer userId = createUser().getUserId();
     TypedSearchQueries queries = new TypedSearchQueries(jdbi, Duration.ofSeconds(30));

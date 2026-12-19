@@ -193,7 +193,9 @@ class ParityRuleDAOTest extends DAOTestHelper {
     JsonNode scope = json("{\"datasetIds\":[%d]}".formatted(requested));
     SearchCaller c = researcher(caller);
 
-    assertTrue(rules.isNonPublicWithoutGrant(c, "datasets", null, scope));
+    // Without a projection, the typed search takes dataUse, the default of the dataset scope.
+    assertFalse(rules.isNonPublicWithoutGrant(c, "datasets", null, scope));
+    assertTrue(rules.isNonPublicWithoutGrant(c, "datasets", "detail", scope));
     assertTrue(rules.isNonPublicWithoutGrant(c, "studies", "dataUse", scope));
     assertFalse(rules.isNonPublicWithoutGrant(c, "datasets", "dataUse", scope));
   }
@@ -236,15 +238,22 @@ class ParityRuleDAOTest extends DAOTestHelper {
 
   @Test
   void datasetsMatchingAssetValuePartly() throws Exception {
-    Integer longer = asset("{\"models\":[{\"modelId\":1,\"license\":\"MIT License\"}]}");
+    Integer words = asset("{\"models\":[{\"modelId\":1,\"license\":\"MIT License\"}]}");
+    Integer longer = asset("{\"models\":[{\"modelId\":6,\"license\":\"Submitted\"}]}");
+    Integer wordsAndPart =
+        asset(
+            "{\"models\":[{\"modelId\":7,\"license\":\"MIT-0\"},"
+                + "{\"modelId\":8,\"license\":\"submit\"}]}");
     Integer equal = asset("{\"models\":[{\"modelId\":2,\"license\":\" mit \"}]}");
     Integer other = asset("{\"models\":[{\"modelId\":3,\"license\":\"Apache\"}]}");
     Integer mixed =
         asset(
             "{\"models\":[{\"modelId\":4,\"license\":\"MIT\"},"
                 + "{\"modelId\":5,\"license\":\"submit\"}]}");
-    List<Integer> all = List.of(longer, equal, other, mixed);
+    List<Integer> all = List.of(words, longer, equal, other, mixed, wordsAndPart);
 
+    // ES match_phrase matches the filter value as whole words, so only a match inside a word is
+    // partial: "Submitted", not "MIT License" or "MIT-0".
     assertEquals(
         Set.of(longer),
         rules.datasetsMatchingAssetValuePartly(
@@ -276,6 +285,39 @@ class ParityRuleDAOTest extends DAOTestHelper {
                 .bind("assets", assets)
                 .execute());
     return datasetId;
+  }
+
+  @Test
+  void theGrantsOfALibraryRequestFollowItsView() throws Exception {
+    User caller = createUser();
+    Integer created = published(study(false, owner), caller);
+    Integer requested = published(study(false, owner), owner);
+    submittedDar(caller, requested);
+    Integer ownStudy = published(study(false, caller), owner);
+    List<Integer> all = List.of(created, requested, ownStudy);
+    SearchCaller c = researcher(caller);
+
+    // The library scope applies no submitted DAR grant. The datasets view applies the creator
+    // grant; the studies view does not.
+    assertEquals(
+        Set.of(created, ownStudy),
+        rules.nonPublicStudiesWithGrant(
+            c, json("{\"view\":\"datasets\",\"scope\":{\"library\":null}}"), all));
+    assertEquals(
+        Set.of(ownStudy),
+        rules.nonPublicStudiesWithGrant(
+            c, json("{\"view\":\"studies\",\"scope\":{\"library\":null}}"), all));
+  }
+
+  @Test
+  void aRequestThatTheTypedSearchRefusesGivesNoGrant() throws Exception {
+    User caller = createUser();
+    Integer ownStudy = published(study(false, caller), owner);
+
+    assertEquals(
+        Set.of(),
+        rules.nonPublicStudiesWithGrant(
+            researcher(caller), json("{\"view\":\"nope\"}"), List.of(ownStudy)));
   }
 
   @Test

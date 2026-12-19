@@ -689,7 +689,14 @@ public class ElasticSearchService implements ConsentLogger {
     if (status != 200) {
       throw new IOException("Elasticsearch search failed: " + status);
     }
-    return new String(response.getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+    String raw =
+        new String(response.getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+    // A 200 can still hold only part of the result: the search timed out, or a shard failed.
+    String problem = pageProblem(GsonUtil.getInstance().fromJson(raw, JsonObject.class));
+    if (problem != null) {
+      throw new IOException(problem);
+    }
+    return raw;
   }
 
   private void requireSearches() {
