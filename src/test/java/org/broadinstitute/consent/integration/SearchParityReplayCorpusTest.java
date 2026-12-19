@@ -42,6 +42,7 @@ import org.broadinstitute.consent.http.service.TypedSearchTextService;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
 import org.broadinstitute.consent.http.service.dao.DatasetPublication;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
+import org.broadinstitute.consent.http.service.search.parity.Difference;
 import org.broadinstitute.consent.http.service.search.parity.PairResult;
 import org.broadinstitute.consent.http.service.search.parity.PairStatus;
 import org.broadinstitute.consent.http.service.search.parity.ParityBindings;
@@ -82,6 +83,31 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
   private static final List<String> CUSTODIAN_PAIRS =
       List.of("submissions.json/datasets", "dashboards.json/data-submissions");
 
+  /**
+   * The search text pairs that show a limit of the PostgreSQL text index, with the side that alone
+   * finds the one dataset of the pair. No rule explains them yet: the field length measurement of
+   * PR #3562 decides between a fix and an accepted change. Until then each must keep this shape.
+   */
+  private static final Map<String, TextLimit> TEXT_LIMIT_PAIRS =
+      Map.of(
+          "datasets-tab.json/search-text-long-value",
+          new TextLimit(true, SearchCorpusCore.STUDY_LONG_VALUE),
+          "datasets-tab.json/search-text-repeated-word",
+          new TextLimit(true, SearchCorpusCore.STUDY_REPEATED_WORD),
+          "datasets-tab.json/search-text-long-word",
+          new TextLimit(false, SearchCorpusCore.STUDY_LONG_WORD),
+          "datasets-tab.json/search-text-scientific-notation",
+          new TextLimit(false, SearchCorpusCore.STUDY_SCIENTIFIC_NOTATION));
+
+  /**
+   * @param esAlone Whether ES alone finds the dataset, or the typed search alone
+   * @param study The corpus study whose one dataset the pair finds
+   */
+  private record TextLimit(boolean esAlone, String study) {}
+
+  /** The replay, and the corpus that it ran on. */
+  private record Replay(ReplayReport report, LoadedCorpus loaded) {}
+
   /** The views that the typed search does not serve yet, which give not-available. */
   private static final Set<String> LATER_VIEWS = Set.of("studies", "counts");
 
@@ -106,6 +132,8 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
           "datasets-tab.json/signing-official",
           "datasets-tab.json/facet-metadata",
           "datasets-tab.json/search-identifier",
+          "datasets-tab.json/search-text-accent-plain",
+          "datasets-tab.json/search-text-accent-accented",
           "study-page.json/grid",
           "study-page.json/header",
           "study-page.json/selectable-datasets",
@@ -146,9 +174,9 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
                     .one());
     Throwable failure = null;
     try {
-      ReplayReport report = replay(jdbi, SearchParityCorpusFixture.read());
-      print(report);
-      assertReplayPasses(report);
+      Replay replay = replay(jdbi, SearchParityCorpusFixture.read());
+      print(replay.report());
+      assertReplayPasses(replay.report(), replay.loaded());
     } catch (Throwable t) {
       failure = t;
       throw t;
@@ -191,8 +219,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
     return SearchParityCorpusFixture.institutionName(CORPUS);
   }
 
-  private static ReplayReport replay(Jdbi jdbi, SearchParityCorpusFixture fixture)
-      throws Exception {
+  private static Replay replay(Jdbi jdbi, SearchParityCorpusFixture fixture) throws Exception {
     LoadedCorpus loaded = jdbi.withHandle(h -> SearchCorpusLoader.load(h, CORPUS));
     Set<Integer> published =
         CORPUS.aliasesWithIndexedDate().stream()
@@ -246,7 +273,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
             required(loaded.datasetIds()),
             required(identifiers),
             required(loaded.studyIds()));
-    return service.replay(new ReplayRequest(List.of(), bindings), true);
+    return new Replay(service.replay(new ReplayRequest(List.of(), bindings), true), loaded);
   }
 
   private static <K, V> Function<K, V> required(Map<K, V> values) {
@@ -297,7 +324,8 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
     System.out.print(out);
   }
 
-  private static void assertReplayPasses(ReplayReport report) throws IOException {
+  private static void assertReplayPasses(ReplayReport report, LoadedCorpus loaded)
+      throws IOException {
     // Pair ids repeat across files, so a result finds its pair by its position in catalog order.
     List<Pair> pairs = SearchPairCatalog.pairs();
     assertEquals(pairs.size(), report.pairs().size());
@@ -311,6 +339,10 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
       PairResult result = report.pairs().get(i);
       assertEquals(pair.id(), result.id());
       results.put(key(pair), result);
+      if (TEXT_LIMIT_PAIRS.containsKey(key(pair))) {
+        assertTextLimit(key(pair), result, loaded);
+        continue;
+      }
       // A compared pair that declares refused-404 must be refused, and only such a pair may be.
       boolean refusalMismatch =
           COMPARED.contains(result.status())
@@ -326,6 +358,13 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
       }
     }
     assertEquals(List.of(), failing);
+    // A pinned pair that leaves the catalog must leave this list too.
+    assertEquals(
+        Set.of(),
+        TEXT_LIMIT_PAIRS.keySet().stream()
+            .filter(pair -> !results.containsKey(pair))
+            .collect(Collectors.toSet()),
+        "text-limit pairs missing from the report");
     // The custodian of a study that the caller did not create: the ES ownership clause misses it.
     for (String custodianPair : CUSTODIAN_PAIRS) {
       PairResult result = results.get(custodianPair);
@@ -361,6 +400,24 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
       return false;
     }
     return LATER_VIEWS.contains(typed.path("view").asText());
+  }
+
+  private static void assertTextLimit(String pair, PairResult result, LoadedCorpus loaded) {
+    TextLimit limit = TEXT_LIMIT_PAIRS.get(pair);
+    List<Integer> aliases =
+        CORPUS.datasets().stream()
+            .filter(d -> limit.study().equals(d.studyKey()))
+            .map(DatasetRow::alias)
+            .toList();
+    assertEquals(1, aliases.size(), pair);
+    List<String> expected = List.of(String.valueOf(loaded.datasetIds().get(aliases.get(0))));
+
+    assertEquals(PairStatus.DIFFERENT, result.status(), pair);
+    assertEquals(1, result.differences().size(), pair);
+    Difference difference = result.differences().get(0);
+    assertEquals("ids", difference.field(), pair);
+    assertEquals(expected, limit.esAlone() ? difference.onlyEs() : difference.onlyTyped(), pair);
+    assertEquals(List.of(), limit.esAlone() ? difference.onlyTyped() : difference.onlyEs(), pair);
   }
 
   private static boolean expectsRefusal(Pair pair) {

@@ -3,6 +3,7 @@ package org.broadinstitute.consent.http.searchcorpus;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -67,6 +68,39 @@ public final class SearchCorpusCore {
    * #STUDY_CREATOR}: a study that its custodian did not create and sees only as its custodian.
    */
   public static final String STUDY_IN_CUSTODY = "study-in-custody";
+
+  /**
+   * The studies of the text search cases (DT-3856, comment of 2026-12-16, design section 7), one
+   * for each value that the PostgreSQL text match may treat differently from ES. Each holds its
+   * value in the study description and has one open dataset, so a search text finds the dataset
+   * through the description of its study.
+   */
+  public static final String STUDY_LONG_VALUE = "study-text-long-value";
+
+  public static final String STUDY_REPEATED_WORD = "study-text-repeated-word";
+  public static final String STUDY_LONG_WORD = "study-text-long-word";
+  public static final String STUDY_SCIENTIFIC_NOTATION = "study-text-scientific-notation";
+  public static final String STUDY_WITHOUT_ACCENT = "study-text-without-accent";
+  public static final String STUDY_WITH_ACCENT = "study-text-with-accent";
+
+  /** The number of words in the description of {@link #STUDY_LONG_VALUE}. */
+  public static final int LONG_VALUE_WORDS = 16_400;
+
+  /** The word that ends the description of {@link #STUDY_LONG_VALUE}, and nothing else holds. */
+  public static final String LONG_VALUE_LAST_WORD = "endmarker";
+
+  /** The number of times that the description of {@link #STUDY_REPEATED_WORD} holds the word. */
+  public static final int REPEATED_WORD_TIMES = 300;
+
+  /** The occurrence of the repeated word that the phrase "kidney cortex" starts. */
+  public static final int REPEATED_WORD_PHRASE_AT = 256;
+
+  /**
+   * A word of 2,100 bytes. PostgreSQL skips a word of more than 2,047 bytes (2,046 on 18.6), so
+   * only a word above both limits shows the skip on every version. It is ASCII, so its length in
+   * bytes equals its length in characters.
+   */
+  public static final String LONG_WORD = "w".repeat(2100);
 
   /** The tag and institution name of the "broad" library (SearchLibraries). */
   public static final String BROAD_INSTITUTE = "The Broad Institute of MIT and Harvard";
@@ -207,7 +241,13 @@ public final class SearchCorpusCore {
                 admin,
                 List.of(),
                 List.of("WGS"),
-                List.of(BROAD_INSTITUTE)));
+                List.of(BROAD_INSTITUTE)),
+            textStudy(STUDY_LONG_VALUE, longValue()),
+            textStudy(STUDY_REPEATED_WORD, repeatedWord()),
+            textStudy(STUDY_LONG_WORD, "before " + LONG_WORD + " after"),
+            textStudy(STUDY_SCIENTIFIC_NOTATION, "1e3cell count"),
+            textStudy(STUDY_WITHOUT_ACCENT, "Jose"),
+            textStudy(STUDY_WITH_ACCENT, "Jos\u00e9"));
 
     List<DatasetRow> datasets = new ArrayList<>();
     // A published, approved, controlled dataset of each study in each DAC.
@@ -271,6 +311,17 @@ public final class SearchCorpusCore {
         "{\"generalUse\":true,\"nonProfitUse\":true}");
     // The study in custody: its custodian sees this dataset only as the custodian.
     add(datasets, STUDY_IN_CUSTODY, DAC_A, admin, CONTROLLED, true, Publication.PUBLISHED);
+    // The text search cases: an open dataset for each, without a DAC.
+    for (String study :
+        List.of(
+            STUDY_LONG_VALUE,
+            STUDY_REPEATED_WORD,
+            STUDY_LONG_WORD,
+            STUDY_SCIENTIFIC_NOTATION,
+            STUDY_WITHOUT_ACCENT,
+            STUDY_WITH_ACCENT)) {
+      add(datasets, study, null, admin, "open", null, Publication.PUBLISHED);
+    }
     return new SearchCorpus(
         List.copyOf(users),
         dacs,
@@ -513,6 +564,39 @@ public final class SearchCorpusCore {
         [{"funderName": "Corpus Foundation", "startDate": "2021-01-01"}]
         """);
     return assets;
+  }
+
+  /** A public study of a text search case, whose description is the value. */
+  private static StudyRow textStudy(String key, String description) {
+    return new StudyRow(
+        key,
+        "Corpus " + key.replace('-', ' '),
+        description,
+        true,
+        roleUserKey(Set.of(UserRoles.ADMIN)),
+        List.of());
+  }
+
+  /** {@link #LONG_VALUE_WORDS} words, the last of them {@link #LONG_VALUE_LAST_WORD}. */
+  private static String longValue() {
+    return String.join(" ", Collections.nCopies(LONG_VALUE_WORDS - 1, "filler"))
+        + " "
+        + LONG_VALUE_LAST_WORD;
+  }
+
+  /**
+   * "kidney" {@link #REPEATED_WORD_TIMES} times, with the word "cortex" after the {@link
+   * #REPEATED_WORD_PHRASE_AT}th, so only that one starts the phrase "kidney cortex".
+   */
+  private static String repeatedWord() {
+    List<String> words = new ArrayList<>();
+    for (int i = 1; i <= REPEATED_WORD_TIMES; i++) {
+      words.add("kidney");
+      if (i == REPEATED_WORD_PHRASE_AT) {
+        words.add("cortex");
+      }
+    }
+    return String.join(" ", words);
   }
 
   /** The key of the core user with exactly these roles of {@link #ROLES}. */
