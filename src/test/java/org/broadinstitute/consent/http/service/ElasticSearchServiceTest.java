@@ -2094,6 +2094,61 @@ class ElasticSearchServiceTest extends AbstractTestHelper {
     }
   }
 
+  @Test
+  void searchDatasetsRawReturnsTheWholeResponse() throws IOException {
+    String mockResponse =
+        "{\"hits\":{\"total\":{\"value\":3},\"hits\":[]},\"aggregations\":{\"dac\":{\"buckets\":[]}}}";
+    mockElasticSearchResponse(mockResponse);
+
+    assertEquals(mockResponse, service.searchDatasetsRaw(QUERY));
+  }
+
+  @Test
+  void searchDatasetsRawThrowsOnATimedOutSearch() throws IOException {
+    mockElasticSearchResponse(
+        "{\"timed_out\":true,\"hits\":{\"total\":{\"value\":1},\"hits\":[{\"_id\":\"7\"}]}}");
+
+    IOException thrown = assertThrows(IOException.class, () -> service.searchDatasetsRaw(QUERY));
+    assertEquals("An Elasticsearch request timed out", thrown.getMessage());
+  }
+
+  @Test
+  void searchDatasetsRawThrowsOnAFailedShard() throws IOException {
+    mockElasticSearchResponse(
+        "{\"timed_out\":false,\"_shards\":{\"total\":2,\"failed\":1},"
+            + "\"hits\":{\"total\":{\"value\":1},\"hits\":[{\"_id\":\"7\"}]}}");
+
+    IOException thrown = assertThrows(IOException.class, () -> service.searchDatasetsRaw(QUERY));
+    assertEquals("An Elasticsearch shard failed", thrown.getMessage());
+  }
+
+  @Test
+  void searchDatasetsRawThrowsOnAnErrorStatus() throws IOException {
+    Response response = mock(Response.class);
+    when(response.getStatusLine())
+        .thenReturn(new BasicStatusLine(HttpVersion.HTTP_1_1, 400, "Bad Request"));
+    when(esClient.performRequest(any())).thenReturn(response);
+
+    IOException thrown = assertThrows(IOException.class, () -> service.searchDatasetsRaw(QUERY));
+    assertEquals("Elasticsearch search failed: 400", thrown.getMessage());
+  }
+
+  /**
+   * The parity replay's search: a 400 holds Elasticsearch's error body, which can quote the query,
+   * so nothing is logged and Elasticsearch's exception reaches the replay, which reports its class.
+   */
+  @Test
+  void aRejectedRawSearchLogsNothingAndThrowsElasticsearchsError() throws IOException {
+    ResponseException rejected = esError(400);
+    when(esClient.performRequest(any())).thenThrow(rejected);
+    ElasticSearchService logged = spy(service);
+
+    assertSame(
+        rejected, assertThrows(ResponseException.class, () -> logged.searchDatasetsRaw(QUERY)));
+    verify(logged, never()).logWarn(any());
+    verify(logged, never()).logWarn(any(), any());
+  }
+
   /**
    * Elasticsearch's client throws a ResponseException for a 400 whose message names the cluster
    * host and holds Elasticsearch's error body. Both searches answer it with a generic IOException,

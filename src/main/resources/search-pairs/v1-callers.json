@@ -71,7 +71,7 @@
       "es": "v1-dataset-page-identifier",
       "typed": {"view": "datasets", "scope": {"datasetIdentifiers": ["DUOS-000101"]}, "projection": "detail", "page": {"offset": 0, "limit": 1}},
       "compare": ["ids"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided", "rule": "refused-404"}]
     },
     {
       "id": "dataset-page-identifier-lower-case",
@@ -80,7 +80,7 @@
       "es": "v1-dataset-page-identifier-lower-case",
       "typed": {"view": "datasets", "scope": {"datasetIdentifiers": ["duos-000101"]}, "projection": "detail", "page": {"offset": 0, "limit": 1}},
       "compare": ["ids"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided", "rule": "refused-404"}]
     },
     {
       "id": "dataset-page-id",
@@ -89,7 +89,7 @@
       "es": "v1-dataset-page-id",
       "typed": {"view": "datasets", "scope": {"datasetIds": [101]}, "projection": "detail", "page": {"offset": 0, "limit": 1}},
       "compare": ["ids"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided", "rule": "refused-404"}]
     },
     {
       "id": "dar-review",
@@ -98,7 +98,7 @@
       "es": "v1-dar-review",
       "typed": {"view": "datasets", "scope": {"datasetIds": [101, 105]}, "projection": "dataUse", "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies; ES returns its row", "status": "decided", "rule": "refused-404"}]
     },
     {
       "id": "dar-review-member",
@@ -107,7 +107,7 @@
       "es": "v1-dar-review",
       "typed": {"view": "datasets", "scope": {"datasetIds": [101, 105]}, "projection": "dataUse", "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies, such as a DAC of the user; ES returns its row", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#13-dataset-ids", "expect": "404 for a dataset of a study that is not public, unless a grant applies, such as a DAC of the user; ES returns its row", "status": "decided", "rule": "refused-404"}]
     },
     {
       "id": "dar-review-chair",

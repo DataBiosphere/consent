@@ -29,7 +29,7 @@
       "es": "submissions-datasets",
       "typed": {"view": "datasets", "scope": {"ownedByMe": true}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed", "rule": "es-hit-cap"}]
     },
     {
       "id": "studies-sort-custodian-email",
@@ -38,7 +38,7 @@
       "es": "submissions-studies-custodian-sort",
       "typed": {"view": "studies", "scope": {"ownedByMe": true}, "sort": {"key": "dataCustodianEmail", "order": "asc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by dataCustodianEmail; ES ignores this sort", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by dataCustodianEmail; ES ignores this sort", "status": "proposed", "rule": "es-ignores-sort"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "studies-sort-custodian-email-desc",
@@ -47,7 +47,7 @@
       "es": "submissions-studies-custodian-sort",
       "typed": {"view": "studies", "scope": {"ownedByMe": true}, "sort": {"key": "dataCustodianEmail", "order": "desc"}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by dataCustodianEmail; ES ignores this sort", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "sorted by dataCustodianEmail; ES ignores this sort", "status": "proposed", "rule": "es-ignores-sort"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     },
     {
       "id": "counts",
@@ -56,7 +56,7 @@
       "es": "submissions-counts",
       "typed": {"view": "counts", "scope": {"ownedByMe": true}, "search": "kidney"},
       "compare": ["totals"],
-      "changes": [{"source": "docs/plans/typed-search-counts.md#2-response", "expect": "studies is an exact count, not the ES cardinality estimate; asset totals have no 10,000 study limit", "status": "proposed"}, {"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}]
+      "changes": [{"source": "docs/plans/typed-search-counts.md#2-response", "expect": "studies is an exact count, not the ES cardinality estimate; asset totals have no 10,000 study limit", "status": "proposed", "rule": "es-cardinality"}, {"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided", "rule": "custodian-owner"}]
     },
     {
       "id": "models",
@@ -66,7 +66,7 @@
       "browser": {"assetType": "models", "sort": {"field": "name", "order": "asc"}, "page": {"page": 0, "pageSize": 10000}},
       "typed": {"view": "assets", "assetType": "models", "scope": {"ownedByMe": true}, "search": "kidney", "sort": {"key": "name", "order": "asc"}, "page": {"offset": 0, "limit": 10000}},
       "compare": ["ids", "order", "total"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-assets-registry.md#3-sort-keys", "expect": "the server sorts with regard to case; the browser sorts without", "status": "proposed", "rule": "case-sort"}, {"source": "docs/plans/typed-search-contract.md#5-sort-and-page", "expect": "a row without a value for the sort key comes last; the browser sorts it first as empty text", "status": "proposed", "rule": "empty-sort-key"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "the rows come from every matching study; ES reads the first 10,000 study buckets", "status": "proposed", "rule": "es-bucket-cap"}]
     },
     {
       "id": "chair-datasets",
@@ -75,7 +75,7 @@
       "es": "submissions-chair-datasets",
       "typed": {"view": "datasets", "scope": {"ownedByMe": true}, "facets": [{"key": "accessManagement"}, {"key": "dataUse"}, {"key": "dataUseModifiers", "size": 50}, {"key": "dataType"}, {"key": "dac"}], "sort": {"key": "datasetName", "order": "asc"}, "page": {"offset": 0, "limit": 25}},
       "compare": ["ids", "order", "total", "facets"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "rows of a study where the user is only a data custodian are added", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES reports at most 10,000 hits", "status": "proposed", "rule": "es-hit-cap"}]
     }
   ]
 }

@@ -44,7 +44,7 @@
       "es": "dashboard-library-researcher",
       "dashboard": {"method": "getDataLibraryCounts"},
       "compare": ["counts"],
-      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed", "rule": "es-bucket-cap"}]
     },
     {
       "id": "data-library-admin",
@@ -53,7 +53,7 @@
       "es": "dashboard-library-admin",
       "dashboard": {"method": "getDataLibraryCounts"},
       "compare": ["counts"],
-      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed", "rule": "es-bucket-cap"}]
     },
     {
       "id": "data-submissions",
@@ -62,7 +62,7 @@
       "es": "dashboard-submissions",
       "dashboard": {"method": "getDataSubmissionCount"},
       "compare": ["counts"],
-      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "the total adds the studies, datasets and asset entries where the user is only a custodian", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-examples-open-questions.md#4-q15-the-data-custodian-in-the-ownership-rule", "expect": "the total adds the studies, datasets and asset entries where the user is only a custodian", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed", "rule": "es-bucket-cap"}]
     },
     {
       "id": "dac-chair",
@@ -71,7 +71,7 @@
       "es": "dashboard-dac-chair",
       "dashboard": {"method": "getDacSearchCounts", "isChair": true, "dacIds": [3, 8]},
       "compare": ["counts"],
-      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed", "rule": "es-bucket-cap"}]
     },
     {
       "id": "dac-chair-without-dacs",
@@ -80,7 +80,7 @@
       "es": "dashboard-dac-chair-no-dacs",
       "dashboard": {"method": "getDacSearchCounts", "isChair": true, "dacIds": []},
       "compare": ["counts"],
-      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed", "rule": "es-bucket-cap"}]
     },
     {
       "id": "dac-member",
@@ -89,7 +89,7 @@
       "es": "dashboard-dac-member",
       "dashboard": {"method": "getDacSearchCounts", "isChair": false, "dacIds": [8]},
       "compare": ["counts"],
-      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/elasticsearch-to-postgresql-plan.md#74-rule-for-this-migration", "expect": "a study the user created or keeps, and a dataset the user created, add to the counts", "status": "decided", "rule": "custodian-owner"}, {"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}, {"source": "docs/plans/typed-search-counts.md#2-response", "expect": "asset counts cover every matching study; ES reads the first 10,000 study buckets", "status": "proposed", "rule": "es-bucket-cap"}]
     },
     {
       "id": "institution-library",
@@ -98,7 +98,7 @@
       "es": "dashboard-institution",
       "dashboard": {"method": "getInstitutionLibraryCounts"},
       "compare": ["counts"],
-      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed"}]
+      "changes": [{"source": "docs/plans/typed-search-contract.md#7-response", "expect": "the total is exact; ES cardinality is an estimate", "status": "proposed", "rule": "es-cardinality"}]
     }
   ]
 }
