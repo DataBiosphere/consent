@@ -51,9 +51,9 @@ class SearchCorpusBulkTest {
           """
           # preset,   users, DACs, studies, public, datasets, controlled, published, largest DAC,
           #           second-largest DAC, largest study (datasets)
-          SMALL,        120,   13,      23,     16,      218,        170,       199,    80,   41,  45
-          LARGE,       1428,   53,    2003,   1600,    10018,       7942,      9325,  2000, 1116, 176
-          EXTRA_LARGE, 6378,  103,   10003,   8002,    50018,      40050,     46529, 10000, 3920, 392
+          SMALL,        121,   14,      25,     17,      222,        174,       203,    80,   41,  45
+          LARGE,       1429,   54,    2005,   1601,    10022,       7946,      9329,  2000, 1116, 176
+          EXTRA_LARGE, 6379,  104,   10005,   8003,    50022,      40054,     46533, 10000, 3920, 392
           """)
   void eachPresetHasItsSummary(ArgumentsAccessor row) {
     SearchCorpus corpus = SearchCorpusBulk.corpus(row.get(0, Preset.class));
@@ -293,9 +293,9 @@ class SearchCorpusBulkTest {
    */
   @ParameterizedTest
   @CsvSource({
-    "SMALL, 199 12 1 1 2 1 1 1",
-    "LARGE, 9325 616 14 11 12 16 13 11",
-    "EXTRA_LARGE, 46529 3130 75 60 53 53 62 56"
+    "SMALL, 203 12 1 1 2 1 1 1",
+    "LARGE, 9329 616 14 11 12 16 13 11",
+    "EXTRA_LARGE, 46533 3130 75 60 53 53 62 56"
   })
   void eachPresetHasItsPublications(Preset preset, String counts) {
     SearchCorpus corpus = SearchCorpusBulk.corpus(preset);

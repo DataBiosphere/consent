@@ -1,6 +1,7 @@
 package org.broadinstitute.consent.http.searchcorpus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,6 +33,10 @@ import org.broadinstitute.consent.http.models.ApprovedDataset;
 import org.broadinstitute.consent.http.models.PublicationCheck;
 import org.broadinstitute.consent.http.models.PublicationCheck.Disagreement;
 import org.broadinstitute.consent.http.models.PublicationCheck.DocumentScan;
+import org.broadinstitute.consent.http.models.elastic_search.DatasetTerm;
+import org.broadinstitute.consent.http.models.elastic_search.StudyTerm;
+import org.broadinstitute.consent.http.models.ontology.DataUseSummary;
+import org.broadinstitute.consent.http.models.ontology.DataUseTerm;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetKind;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.AssetRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
@@ -43,6 +48,7 @@ import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpusBulk.Preset;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpusLoader.LoadedCorpus;
+import org.broadinstitute.consent.http.service.DatasetDocumentBuilder;
 import org.broadinstitute.consent.http.util.gson.GsonUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -121,9 +127,14 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     assertEquals(1, count("institution"));
     assertEquals(corpus.dacs().size(), count("dac"));
     assertEquals(corpus.studies().size(), count("study"));
-    // A study property for each list of custodian emails, and for each asset list.
+    assertEquals(
+        corpus.dacs().stream().mapToInt(d -> d.automationRules().size()).sum(),
+        count("dac_rule_settings"));
+    // A study property for each list of custodian emails, each list of data tags, and each asset
+    // list.
     assertEquals(
         corpus.studies().stream().filter(s -> !s.custodianEmails().isEmpty()).count()
+            + corpus.studies().stream().filter(s -> !s.dataTags().isEmpty()).count()
             + assetLists(corpus).values().stream().mapToInt(Map::size).sum(),
         count("study_property"));
     // StudyAssetRecordSync gives each row of a kind with a table its DUOS identifier.
@@ -132,7 +143,8 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
         count("asset_catalog"));
     assertEquals(corpus.datasets().size(), count("dataset"));
     assertEquals(
-        corpus.datasets().stream().filter(d -> d.accessManagement() != null).count(),
+        corpus.datasets().stream().filter(d -> d.accessManagement() != null).count()
+            + corpus.datasets().stream().filter(d -> d.participantCount() != null).count(),
         count("dataset_property"));
     assertEquals(0, count("dataset_search_document"));
     assertEquals(corpus.dars().size(), count("data_access_request"));
@@ -788,7 +800,7 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
               emails.get(dataset.creatorKey()),
               approval,
               String.valueOf(dataset.accessManagement()),
-              SearchCorpusLoader.DATA_USE),
+              dataset.dataUse() != null ? dataset.dataUse() : SearchCorpusLoader.DATA_USE),
           datasets.get(String.valueOf(dataset.alias())),
           dataset.identifier());
     }
@@ -1095,5 +1107,98 @@ class SearchCorpusLoaderTest extends DAOTestHelper {
     return names.keySet().stream()
         .map(k -> names.get(k) + "|" + Objects.requireNonNull(ids.get(k)))
         .collect(Collectors.toSet());
+  }
+
+  /** The document that the search row fill and the Elasticsearch reindex build for a dataset. */
+  private static DatasetTerm document(LoadedCorpus loaded, int alias) {
+    Integer datasetId = loaded.datasetIds().get(alias);
+    return jdbi.withHandle(h -> DatasetDocumentBuilder.buildDocuments(h, List.of(datasetId)))
+        .getFirst();
+  }
+
+  /** The alias of the branded study's dataset with this participant count. */
+  private static int brandedDataset(int participantCount) {
+    return CORPUS.datasets().stream()
+        .filter(d -> SearchCorpusCore.STUDY_BROAD.equals(d.studyKey()))
+        .filter(d -> Integer.valueOf(participantCount).equals(d.participantCount()))
+        .findFirst()
+        .orElseThrow()
+        .alias();
+  }
+
+  private static final int IN_RANGE = 1000;
+  private static final int OUT_OF_RANGE = 50;
+
+  @Test
+  void writesTheStudyDataTypesAndDataTags() {
+    LoadedCorpus loaded = load(CORPUS);
+
+    StudyTerm study = document(loaded, brandedDataset(IN_RANGE)).getStudy();
+    assertEquals(List.of("WGS"), study.getDataTypes());
+    assertEquals(List.of(SearchCorpusCore.BROAD_INSTITUTE), study.getData().get("tags"));
+  }
+
+  @Test
+  void writesTheParticipantCount() {
+    LoadedCorpus loaded = load(CORPUS);
+
+    assertEquals(IN_RANGE, document(loaded, brandedDataset(IN_RANGE)).getParticipantCount());
+    assertNull(document(loaded, SearchCorpusCore.FIRST_ALIAS).getParticipantCount());
+  }
+
+  @Test
+  void writesTheDataUseOfADataset() {
+    LoadedCorpus loaded = load(CORPUS);
+
+    DataUseSummary modified = document(loaded, brandedDataset(OUT_OF_RANGE)).getDataUse();
+    assertEquals(List.of("GRU"), modified.getPrimary().stream().map(DataUseTerm::getCode).toList());
+    assertEquals(
+        List.of("NPU"), modified.getSecondary().stream().map(DataUseTerm::getCode).toList());
+    DataUseSummary plain = document(loaded, SearchCorpusCore.FIRST_ALIAS).getDataUse();
+    assertTrue(plain.getSecondary() == null || plain.getSecondary().isEmpty());
+  }
+
+  @Test
+  void writesTheDacName() {
+    LoadedCorpus loaded = load(CORPUS);
+
+    assertEquals("Broad DAC", document(loaded, brandedDataset(IN_RANGE)).getDac().dacName());
+  }
+
+  @Test
+  void writesTheDacAutomationRules() {
+    LoadedCorpus loaded = load(CORPUS);
+
+    assertEquals(
+        List.of("Broad DAC|GRU_V1"),
+        rows(
+            """
+            SELECT dac.name, r.rule FROM dac_rule_settings s
+            JOIN dac ON dac.dac_id = s.dac_id
+            JOIN dac_automation_rules r ON r.id = s.rule_id
+            """));
+    // The rule makes the unmodified general research use dataset eligible, and not the other.
+    assertEquals(
+        Boolean.TRUE, document(loaded, brandedDataset(IN_RANGE)).getInstantApprovalEligible());
+    assertEquals(
+        Boolean.FALSE, document(loaded, brandedDataset(OUT_OF_RANGE)).getInstantApprovalEligible());
+  }
+
+  @Test
+  void writesTheInstitutionName() {
+    SearchCorpus named =
+        new SearchCorpus(
+            CORPUS.users(),
+            CORPUS.dacs(),
+            CORPUS.studies(),
+            CORPUS.datasets(),
+            CORPUS.assets(),
+            CORPUS.dars(),
+            SearchCorpusCore.BROAD_INSTITUTE);
+    LoadedCorpus loaded = load(named);
+
+    assertEquals(
+        SearchCorpusCore.BROAD_INSTITUTE,
+        document(loaded, SearchCorpusCore.FIRST_ALIAS).getSubmitter().institution().name());
   }
 }
