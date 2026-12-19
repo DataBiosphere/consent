@@ -74,6 +74,7 @@ public record ParityBindings(
 
     binder.bindEs(esBody);
     if (typed instanceof ObjectNode node) {
+      binder.identifierText(node, "search");
       binder.field(node, "dacIds", Kind.DAC);
       if (node.get("scope") instanceof ObjectNode scope) {
         binder.field(scope, "dacIds", Kind.DAC);
@@ -153,6 +154,10 @@ public record ParityBindings(
             field(ids, "values", Kind.DATASET);
             continue;
           }
+          if ("multi_match".equals(name) && value instanceof ObjectNode match) {
+            identifierText(match, "query");
+            continue;
+          }
           Kind kind = ES_FIELDS.get(baseField(name));
           if (kind == null) {
             bindEs(value);
@@ -175,6 +180,17 @@ public record ParityBindings(
       return name.endsWith(EXACT_SUBFIELD)
           ? name.substring(0, name.length() - EXACT_SUBFIELD.length())
           : name;
+    }
+
+    /**
+     * Binds a search text that is a whole dataset identifier with a binding, such as the search of
+     * a pair that looks up one dataset. Other search text has no catalog value, so it stays.
+     */
+    void identifierText(ObjectNode parent, String name) {
+      JsonNode value = parent.get(name);
+      if (value != null && value.isTextual() && lookup(Kind.IDENTIFIER, value.asText()) != null) {
+        parent.set(name, replace(value, Kind.IDENTIFIER));
+      }
     }
 
     /** Replaces the value, or each value of the array, of a field. */
