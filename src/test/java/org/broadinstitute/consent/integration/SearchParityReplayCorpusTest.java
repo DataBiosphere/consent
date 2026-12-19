@@ -223,7 +223,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
         new SearchParityReplayService(
             es,
             typed,
-            new ElasticSearchDashboardSearchService(es),
+            ElasticSearchDashboardSearchService.rejectingPartialResults(es),
             new PostgresDashboardSearchService(jdbi, visible),
             new ParityRuleService(jdbi, visible));
 
