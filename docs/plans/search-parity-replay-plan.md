@@ -120,7 +120,9 @@ Mockito (strict stubs), Testcontainers (PostgreSQL, Elasticsearch).
 **Interfaces:**
 - Produces: `public String searchDatasetsRaw(String body) throws IOException` — calls
   `requireSearches()`, sends `GET /<datasetIndex>/_search` with `send(request, false)`, throws
-  `IOException("Elasticsearch search failed: " + status)` on a status other than 200, and returns
+  `IOException("Elasticsearch search failed: " + status)` on a status other than 200, throws an
+  `IOException` with the fixed message of the scan's `pageProblem` check when a 200 body has
+  `timed_out: true` or `_shards.failed` above 0 (design 5.3: such a pair is `error`), and returns
   the whole response body (hits, `hits.total`, `aggregations`). No `_validate/query` step.
   `send(request, true)` logs the message of an ES 400, which can quote query values, so the
   replay uses `false`: no message of a failed request reaches a log, and the replay reports only
@@ -130,7 +132,9 @@ Mockito (strict stubs), Testcontainers (PostgreSQL, Elasticsearch).
   `RestClient` as the other tests use it: `searchDatasetsRawReturnsTheWholeResponse` (the mock
   returns `{"hits":{"total":{"value":3},"hits":[]},"aggregations":{"dac":{"buckets":[]}}}`; the
   method returns that string unchanged) and `searchDatasetsRawThrowsOnAnErrorStatus` (status 400
-  → `IOException`).
+  → `IOException`), `searchDatasetsRawThrowsOnATimedOutSearch` (`timed_out: true` →
+  `IOException`), and `searchDatasetsRawThrowsOnAFailedShard` (`_shards.failed: 1` →
+  `IOException`).
 - [ ] **Step 2:** Run `./mvnw -q test -Dtest=ElasticSearchServiceTest#searchDatasetsRaw*`.
   Expected: FAIL (method not defined).
 - [ ] **Step 3:** Implement the method.
@@ -237,9 +241,8 @@ Mockito (strict stubs), Testcontainers (PostgreSQL, Elasticsearch).
     a `studies` typed view, `ids` come from the keys of the `aggregations.studies` buckets
     (composite or terms), and `total` from `aggregations.total_studies.value`. In the study page
     bodies, `study_details` is a `top_hits` with no buckets: there the study ID is
-    `hits.hits[]._source.study.studyId` of that aggregation. (Not built yet: until it is, the
-    study page `header` pair reads no study ID, and it can be a false `different` once the
-    `studies` view is served.) Otherwise `total` is
+    `hits.hits[]._source.study.studyId` of that aggregation, read when the body has no `studies`
+    aggregation. Otherwise `total` is
     `hits.total.value`, and `totalIsLowerBound` is true when `hits.total.relation` is `gte`.
     `facets` come from each `aggregations.<name>.buckets`. A response has bucket keys and counts
     but not the `terms.field` of the request, so the reader takes the field of each aggregation
