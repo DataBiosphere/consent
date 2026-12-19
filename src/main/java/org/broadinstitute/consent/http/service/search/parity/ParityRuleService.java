@@ -5,11 +5,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.inject.Inject;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.broadinstitute.consent.http.db.DashboardSearchCountDAO;
 import org.broadinstitute.consent.http.db.ParityRuleDAO;
@@ -19,9 +21,13 @@ import org.broadinstitute.consent.http.models.VisibleDatasetRules;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.Datasets;
 import org.broadinstitute.consent.http.models.VisibleDatasetRules.OwnedByCaller;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
+import org.broadinstitute.consent.http.service.search.AssetFilter;
+import org.broadinstitute.consent.http.service.search.AssetFilterConditions;
+import org.broadinstitute.consent.http.service.search.AssetFilterKey;
 import org.broadinstitute.consent.http.service.search.AuthorizedSearch;
 import org.broadinstitute.consent.http.service.search.DatasetProjection;
 import org.broadinstitute.consent.http.service.search.DatasetProjectionPolicy;
+import org.broadinstitute.consent.http.service.search.SearchFilterMatch;
 import org.broadinstitute.consent.http.service.search.SearchScope;
 import org.broadinstitute.consent.http.service.search.SearchView;
 import org.broadinstitute.consent.http.service.search.TypedSearchLimits;
@@ -170,6 +176,38 @@ public class ParityRuleService implements RuleContext {
         .forEach(hidden::remove);
     return !hidden.isEmpty()
         && parityRuleDAO.findDatasetIdsOfNonPublicStudies(List.copyOf(hidden)).containsAll(hidden);
+  }
+
+  @Override
+  public Set<Integer> datasetsMatchingOnlyAsWords(
+      String key, List<String> values, Collection<Integer> datasetIds) {
+    if (values.isEmpty() || datasetIds.isEmpty()) {
+      return Set.of();
+    }
+    return Set.copyOf(
+        parityRuleDAO.findDatasetIdsMatchingOnlyAsWords(
+            key, List.copyOf(values), List.copyOf(datasetIds)));
+  }
+
+  @Override
+  public Set<Integer> datasetsMatchingAssetValuePartly(
+      JsonNode filter, Collection<Integer> datasetIds) {
+    Optional<AssetFilterKey> key =
+        Arrays.stream(AssetFilterKey.values())
+            .filter(k -> k.key().equals(filter.path("key").asText()))
+            .filter(k -> k.filterMatch().orElse(null) == SearchFilterMatch.CONTAINS)
+            .findFirst();
+    if (key.isEmpty() || !filter.path("values").isArray() || datasetIds.isEmpty()) {
+      return Set.of();
+    }
+    List<String> values = new ArrayList<>();
+    filter.get("values").forEach(v -> values.add(v.asText()));
+    String condition =
+        AssetFilterConditions.studyFilters(
+                List.of(AssetFilter.values(key.get(), values.toArray(String[]::new))))
+            .json();
+    return Set.copyOf(
+        parityRuleDAO.findDatasetIdsWithPartialAssetValue(condition, List.copyOf(datasetIds)));
   }
 
   @Override

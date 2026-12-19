@@ -2,6 +2,7 @@ package org.broadinstitute.consent.http.service.search.parity;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.broadinstitute.consent.http.models.SearchCaller;
@@ -49,6 +50,22 @@ public interface RuleContext {
    * @param scope The bound {@code scope} of the typed request
    */
   boolean isNonPublicWithoutGrant(SearchCaller c, String view, String projection, JsonNode scope);
+
+  /**
+   * Of the datasets, those with a value of the dataset key that holds one of the values only as
+   * words inside a longer value, and no value equal to it, without regard to case.
+   */
+  Set<Integer> datasetsMatchingOnlyAsWords(
+      String key, List<String> values, Collection<Integer> datasetIds);
+
+  /**
+   * Of the datasets, those whose study has an asset value for the filter key that holds a filter
+   * value as part of a longer value, and no value equal to it, without regard to case. Only a key
+   * whose filter matches part of a value takes part.
+   *
+   * @param filter A typed filter: {@code key} and {@code values}
+   */
+  Set<Integer> datasetsMatchingAssetValuePartly(JsonNode filter, Collection<Integer> datasetIds);
 
   /**
    * The part of the caller's My Data Submissions total that the datasets the caller keeps only as a
