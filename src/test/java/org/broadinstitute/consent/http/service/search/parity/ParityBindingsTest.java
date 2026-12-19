@@ -43,7 +43,7 @@ class ParityBindingsTest {
         (Bound)
             ParityBindings.apply(
                 pair("search-identifier"),
-                bindings(null, null, Map.of("DUOS-000101", "DUOS-900003")));
+                bindings(null, null, Map.of("DUOS-000102", "DUOS-900003")));
 
     assertEquals("DUOS-900003", bound.typed().path("search").asText());
     assertEquals("DUOS-900003", bound.esBody().findValue("multi_match").path("query").asText());
@@ -55,9 +55,9 @@ class ParityBindingsTest {
         (Bound)
             ParityBindings.apply(
                 pair("search-identifier"),
-                bindings(null, null, Map.of("DUOS-000102", "DUOS-900004")));
+                bindings(null, null, Map.of("DUOS-000101", "DUOS-900004")));
 
-    assertEquals("DUOS-000101", bound.typed().path("search").asText());
+    assertEquals("DUOS-000102", bound.typed().path("search").asText());
   }
 
   @Test
