@@ -40,6 +40,14 @@ public class TypedSearchConfiguration {
   @Min(1)
   private int timeoutSeconds = 30;
 
+  /** The time for each query that matches the search text. */
+  @Min(1)
+  private int textMatchTimeoutSeconds = 5;
+
+  /** A shorter last word of the search text matches only a whole word, not as a prefix. */
+  @Min(1)
+  private int minPrefixLength = 3;
+
   public TypedSearchLimits limits() {
     return new TypedSearchLimits(
         maxBodyBytes,
@@ -57,6 +65,22 @@ public class TypedSearchConfiguration {
 
   public void setTimeoutSeconds(int timeoutSeconds) {
     this.timeoutSeconds = timeoutSeconds;
+  }
+
+  public Duration textMatchTimeout() {
+    return Duration.ofSeconds(textMatchTimeoutSeconds);
+  }
+
+  public void setTextMatchTimeoutSeconds(int textMatchTimeoutSeconds) {
+    this.textMatchTimeoutSeconds = textMatchTimeoutSeconds;
+  }
+
+  public int minPrefixLength() {
+    return minPrefixLength;
+  }
+
+  public void setMinPrefixLength(int minPrefixLength) {
+    this.minPrefixLength = minPrefixLength;
   }
 
   public boolean isEnabled() {

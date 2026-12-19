@@ -22,6 +22,32 @@ class EsSideTest {
   private static final String DATASETS = "{\"view\":\"datasets\"}";
 
   @Test
+  void readsTheStudyIdOfAStudyPageBody() throws Exception {
+    String raw =
+        "{\"hits\":{\"total\":{\"value\":1},\"hits\":[{\"_id\":\"101\"}]},"
+            + "\"aggregations\":{\"study_details\":{\"hits\":{\"hits\":"
+            + "[{\"_source\":{\"study\":{\"studyId\":7}}}]}}}}";
+    SideResult r =
+        EsSide.read(
+            raw,
+            json("{\"view\":\"studies\",\"scope\":{\"studyId\":7}}"),
+            json("{\"aggs\":{\"study_details\":{\"top_hits\":{\"size\":1}}}}"));
+    assertEquals(List.of("7"), r.ids());
+  }
+
+  @Test
+  void readsTheDirectTotalsOfTheCountsView() throws Exception {
+    String raw =
+        "{\"hits\":{\"total\":{\"value\":5},\"hits\":[]},\"aggregations\":{"
+            + "\"total_studies\":{\"value\":3},\"datasets_count\":{\"doc_count\":5},"
+            + "\"studies\":{\"buckets\":[{\"key\":7,\"doc_count\":5}]}}}";
+    SideResult r = EsSide.read(raw, json("{\"view\":\"counts\"}"), json("{}"));
+    assertEquals(Map.of("studies", 3L, "datasets", 5L), r.counts());
+    assertTrue(r.ids().isEmpty());
+    assertTrue(r.facets().isEmpty());
+  }
+
+  @Test
   void readsIdsTotalAndFacets() throws Exception {
     String raw =
         "{\"hits\":{\"total\":{\"value\":2},\"hits\":[{\"_id\":\"7\"},{\"_id\":\"9\"}]},"

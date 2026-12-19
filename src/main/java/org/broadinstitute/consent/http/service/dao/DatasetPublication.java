@@ -60,7 +60,14 @@ public final class DatasetPublication {
 
   private DatasetPublication() {}
 
-  /** The search fields of every row class that are, or are not, in the study of the document. */
+  /**
+   * The search fields of every row class that are, or are not, in the study of the document.
+   *
+   * <p>A write of a search row stores the text of these fields. A change that adds or removes one
+   * of them, or that changes how {@code dataset_phrase_search_vector} builds the text, leaves the
+   * old text in the rows written before it. After each instance runs the change, rebuild the rows
+   * ({@code POST /api/dataset/index/search-rows}). The admin check cannot find old text.
+   */
   private static List<String> searchPaths(boolean inStudy) {
     return Arrays.stream(DatasetRowClass.values())
         .flatMap(rowClass -> rowClass.searchFields().stream())
