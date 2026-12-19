@@ -16,16 +16,29 @@ public final class SyntheticCaller {
 
   private SyntheticCaller() {}
 
-  /** The caller of the node, with user id 0 and no email when the node has none. */
+  /**
+   * The caller of the node, with user id 0 and no email when the node has none.
+   *
+   * @throws IllegalArgumentException for a DAC in {@code dacIds} that no role of the node gives: a
+   *     real user has a DAC only as a Member, or as the Chairperson of that DAC
+   */
   public static SearchCaller of(JsonNode boundUser) {
     Set<UserRoles> roles = EnumSet.noneOf(UserRoles.class);
     boundUser.path("roles").forEach(r -> roles.add(UserRoles.valueOf(r.asText())));
+    Set<Integer> dacIds = ints(boundUser.path("dacIds"));
+    Set<Integer> chairDacIds = ints(boundUser.path("chairDacIds"));
+    if (!roles.contains(UserRoles.MEMBER)
+        && !(roles.contains(UserRoles.CHAIRPERSON) && chairDacIds.containsAll(dacIds))
+        && !dacIds.isEmpty()) {
+      throw new IllegalArgumentException(
+          "A DAC in dacIds needs the Member role, or the Chairperson role for that DAC");
+    }
     return new SearchCaller(
         boundUser.path("userId").asInt(0),
         boundUser.hasNonNull("email") ? boundUser.get("email").asText() : null,
         roles,
-        ints(boundUser.path("dacIds")),
-        ints(boundUser.path("chairDacIds")),
+        dacIds,
+        chairDacIds,
         boundUser.hasNonNull("institutionId") ? boundUser.get("institutionId").asInt() : null);
   }
 

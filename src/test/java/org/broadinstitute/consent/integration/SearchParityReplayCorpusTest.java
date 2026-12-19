@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.io.InputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,9 +22,7 @@ import org.broadinstitute.consent.http.db.TestingDAO;
 import org.broadinstitute.consent.http.matching.TranslationUtil;
 import org.broadinstitute.consent.http.models.AssetDataUse;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus;
-import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DacRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.DatasetRow;
-import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.StudyRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpus.UserRow;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpusCore;
 import org.broadinstitute.consent.http.searchcorpus.SearchCorpusLoader;
@@ -41,10 +38,10 @@ import org.broadinstitute.consent.http.service.TypedDatasetService;
 import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
 import org.broadinstitute.consent.http.service.TypedSearchQueries;
 import org.broadinstitute.consent.http.service.TypedSearchService;
+import org.broadinstitute.consent.http.service.TypedSearchTextService;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
 import org.broadinstitute.consent.http.service.dao.DatasetPublication;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
-import org.broadinstitute.consent.http.service.search.parity.BoundPair.NotBound;
 import org.broadinstitute.consent.http.service.search.parity.PairResult;
 import org.broadinstitute.consent.http.service.search.parity.PairStatus;
 import org.broadinstitute.consent.http.service.search.parity.ParityBindings;
@@ -62,12 +59,10 @@ import org.junit.jupiter.api.Test;
 /**
  * Replays the search pair catalog against the synthetic search corpus, loaded into the PostgreSQL
  * test database and indexed into the Elasticsearch test cluster (design section 6 of
- * docs/plans/search-parity-replay-design.md). The fixture {@value #FIXTURE} maps each catalog value
- * to a corpus key.
+ * docs/plans/search-parity-replay-design.md). The fixture {@link SearchParityCorpusFixture} maps
+ * each catalog value to a corpus key.
  */
 class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
-
-  private static final String FIXTURE = "/fixtures/search-pairs-corpus.json";
 
   /** The bulk request of ElasticSearchService names the index {@code dataset}, as in prod. */
   private static final String INDEX = "dataset";
@@ -110,6 +105,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
           "datasets-tab.json/cross-asset-filters",
           "datasets-tab.json/signing-official",
           "datasets-tab.json/facet-metadata",
+          "datasets-tab.json/search-identifier",
           "study-page.json/grid",
           "study-page.json/header",
           "study-page.json/selectable-datasets",
@@ -127,48 +123,6 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
           "v1-callers.json/dar-review-member",
           "v1-callers.json/dar-review-chair");
 
-  /** The fixture: for each kind of binding, each catalog value and its corpus key. */
-  private record Fixture(
-      Map<String, String> userIds,
-      Map<String, String> emails,
-      Map<String, String> dacIds,
-      Map<String, String> institutionIds,
-      Map<String, Integer> datasetIds,
-      Map<String, Integer> datasetIdentifiers,
-      Map<String, String> studyIds) {
-
-    static Fixture read() throws IOException {
-      try (InputStream in = SearchParityReplayCorpusTest.class.getResourceAsStream(FIXTURE)) {
-        return MAPPER.readValue(in, Fixture.class);
-      }
-    }
-
-    /** The bindings, with each corpus key replaced by the value that {@code value} gives it. */
-    ParityBindings bindings(
-        Function<String, Integer> userId,
-        Function<String, String> email,
-        Function<String, Integer> dacId,
-        Function<String, Integer> institutionId,
-        Function<Integer, Integer> datasetId,
-        Function<Integer, String> identifier,
-        Function<String, Integer> studyId) {
-      return new ParityBindings(
-          map(userIds, userId),
-          map(emails, email),
-          map(dacIds, dacId),
-          map(institutionIds, institutionId),
-          map(datasetIds, datasetId),
-          map(datasetIdentifiers, identifier),
-          map(studyIds, studyId));
-    }
-
-    private static <K, V> Map<String, V> map(Map<String, K> keys, Function<K, V> value) {
-      Map<String, V> values = new HashMap<>();
-      keys.forEach((catalogValue, corpusKey) -> values.put(catalogValue, value.apply(corpusKey)));
-      return values;
-    }
-  }
-
   /**
    * Exists only to read the static {@code jdbi} that DAOTestHelper's listener starts for the test
    * run, since this class already extends ElasticSearchContainerTests.
@@ -177,48 +131,6 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
     static Jdbi jdbi() {
       return jdbi;
     }
-  }
-
-  @Test
-  void everyCatalogValueHasACorpusKey() throws IOException {
-    Fixture fixture = Fixture.read();
-    // A distinct stand-in value for each corpus key, so that no database is needed.
-    Map<Object, Integer> standIns = new HashMap<>();
-    Function<Object, Integer> standIn = key -> standIns.computeIfAbsent(key, k -> standIns.size());
-    ParityBindings bindings =
-        fixture.bindings(
-            standIn::apply,
-            key -> "stand-in-" + standIn.apply(key),
-            standIn::apply,
-            standIn::apply,
-            standIn::apply,
-            alias -> "stand-in-" + alias,
-            standIn::apply);
-
-    List<String> notBound = new ArrayList<>();
-    for (Pair pair : SearchPairCatalog.pairs()) {
-      if (ParityBindings.apply(pair, bindings) instanceof NotBound missing) {
-        notBound.add(pair + ": " + missing.missing());
-      }
-    }
-    assertEquals(List.of(), notBound);
-
-    Set<String> users = CORPUS.users().stream().map(UserRow::key).collect(Collectors.toSet());
-    Set<String> dacs = CORPUS.dacs().stream().map(DacRow::key).collect(Collectors.toSet());
-    Set<String> studies = CORPUS.studies().stream().map(StudyRow::key).collect(Collectors.toSet());
-    Set<Integer> aliases =
-        CORPUS.datasets().stream().map(DatasetRow::alias).collect(Collectors.toSet());
-    assertTrue(users.containsAll(fixture.userIds().values()), "user keys");
-    assertTrue(users.containsAll(fixture.emails().values()), "email user keys");
-    assertTrue(dacs.containsAll(fixture.dacIds().values()), "DAC keys");
-    assertTrue(studies.containsAll(fixture.studyIds().values()), "study keys");
-    assertTrue(aliases.containsAll(fixture.datasetIds().values()), "dataset aliases");
-    assertTrue(aliases.containsAll(fixture.datasetIdentifiers().values()), "identifier aliases");
-    assertEquals(1, fixture.institutionIds().size(), "the corpus has one institution");
-    assertEquals(
-        Set.of(institutionName()),
-        Set.copyOf(fixture.institutionIds().values()),
-        "the institution key is the name of the corpus's one institution");
   }
 
   @Test
@@ -234,7 +146,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
                     .one());
     Throwable failure = null;
     try {
-      ReplayReport report = replay(jdbi, Fixture.read());
+      ReplayReport report = replay(jdbi, SearchParityCorpusFixture.read());
       print(report);
       assertReplayPasses(report);
     } catch (Throwable t) {
@@ -275,14 +187,12 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
     }
   }
 
-  /** The name of the one institution of the corpus, which the fixture names it by. */
   private static String institutionName() {
-    return CORPUS.institutionName() != null
-        ? CORPUS.institutionName()
-        : SearchCorpusLoader.INSTITUTION_NAME;
+    return SearchParityCorpusFixture.institutionName(CORPUS);
   }
 
-  private static ReplayReport replay(Jdbi jdbi, Fixture fixture) throws Exception {
+  private static ReplayReport replay(Jdbi jdbi, SearchParityCorpusFixture fixture)
+      throws Exception {
     LoadedCorpus loaded = jdbi.withHandle(h -> SearchCorpusLoader.load(h, CORPUS));
     Set<Integer> published =
         CORPUS.aliasesWithIndexedDate().stream()
@@ -302,7 +212,11 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
     TypedSearchService typed =
         new TypedSearchService(
             new TypedSearchAuthorizationService(visible),
-            new TypedDatasetService(jdbi, visible, new TypedDatasetFilterService(jdbi)),
+            new TypedDatasetService(
+                jdbi,
+                visible,
+                new TypedDatasetFilterService(jdbi),
+                new TypedSearchTextService(jdbi, new TypedSearchConfiguration())),
             new TypedSearchQueries(jdbi, Duration.ofSeconds(30)),
             new TypedSearchConfiguration());
     SearchParityReplayService service =
@@ -433,7 +347,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
 
   /**
    * Whether the server does not serve the pair yet: a pair with a {@code browser} step, a view
-   * other than {@code datasets} (the studies and counts views), or search text.
+   * other than {@code datasets} (the studies and counts views).
    */
   private static boolean servedLater(Pair pair) {
     if (pair.node().has("browser")) {
@@ -443,8 +357,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
     if (typed == null) {
       return false;
     }
-    return LATER_VIEWS.contains(typed.path("view").asText())
-        || !typed.path("search").asText("").isEmpty();
+    return LATER_VIEWS.contains(typed.path("view").asText());
   }
 
   private static boolean expectsRefusal(Pair pair) {

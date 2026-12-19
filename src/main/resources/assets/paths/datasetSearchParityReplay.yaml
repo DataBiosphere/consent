@@ -31,6 +31,8 @@ post:
         The request is not readable, two catalog values of one binding map bind to the same
         value, the request has `userIds` or `emails` bindings, or no pair matches `pairs`. The
         message holds no binding value.
+    413:
+      description: The request body is larger than 65,536 bytes.
     401:
       description: Unauthorized
     403:

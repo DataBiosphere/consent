@@ -77,17 +77,11 @@ public class TypedSearchService implements ConsentLogger {
     }
   }
 
-  /**
-   * Only the {@code datasets} view has a reader. Each other view, and a search text, which no
-   * reader applies yet, fail closed with no rows returned.
-   */
+  /** Only the {@code datasets} view has a reader. Each other view fails closed with no rows. */
   TypedSearchResponse dispatch(AuthorizedSearch search, QueryBudget budget) {
     TypedSearchRequest request = search.request();
     if (request.view() != SearchView.DATASETS) {
       throw TypedSearchException.viewNotAvailable(viewName(request.view()));
-    }
-    if (request.search() != null && !request.search().isEmpty()) {
-      throw TypedSearchException.searchNotAvailable();
     }
     return typedDatasetService.search(search, budget);
   }

@@ -34,6 +34,14 @@ public record ParityBindings(
     institutionIds = checked(institutionIds);
     datasetIds = checked(datasetIds);
     datasetIdentifiers = checked(datasetIdentifiers);
+    // An identifier binds without regard to case, so two names that differ only in case clash.
+    if (datasetIdentifiers.keySet().stream()
+            .map(name -> name.toLowerCase(Locale.ROOT))
+            .distinct()
+            .count()
+        != datasetIdentifiers.size()) {
+      throw new IllegalArgumentException("Two dataset identifiers differ only in case");
+    }
     studyIds = checked(studyIds);
   }
 
@@ -66,6 +74,7 @@ public record ParityBindings(
 
     binder.bindEs(esBody);
     if (typed instanceof ObjectNode node) {
+      binder.identifierText(node, "search");
       binder.field(node, "dacIds", Kind.DAC);
       if (node.get("scope") instanceof ObjectNode scope) {
         binder.field(scope, "dacIds", Kind.DAC);
@@ -116,7 +125,7 @@ public record ParityBindings(
           "datasetIdentifier", Kind.IDENTIFIER,
           "study.studyId", Kind.STUDY);
 
-  private static final String KEYWORD = ".keyword";
+  private static final String EXACT_SUBFIELD = ".keyword";
 
   private static final class Binder {
     private final ParityBindings bindings;
@@ -145,6 +154,10 @@ public record ParityBindings(
             field(ids, "values", Kind.DATASET);
             continue;
           }
+          if ("multi_match".equals(name) && value instanceof ObjectNode match) {
+            identifierText(match, "query");
+            continue;
+          }
           Kind kind = ES_FIELDS.get(baseField(name));
           if (kind == null) {
             bindEs(value);
@@ -164,7 +177,20 @@ public record ParityBindings(
     }
 
     private static String baseField(String name) {
-      return name.endsWith(KEYWORD) ? name.substring(0, name.length() - KEYWORD.length()) : name;
+      return name.endsWith(EXACT_SUBFIELD)
+          ? name.substring(0, name.length() - EXACT_SUBFIELD.length())
+          : name;
+    }
+
+    /**
+     * Binds a search text that is a whole dataset identifier with a binding, such as the search of
+     * a pair that looks up one dataset. Other search text has no catalog value, so it stays.
+     */
+    void identifierText(ObjectNode parent, String name) {
+      JsonNode value = parent.get(name);
+      if (value != null && value.isTextual() && lookup(Kind.IDENTIFIER, value.asText()) != null) {
+        parent.set(name, replace(value, Kind.IDENTIFIER));
+      }
     }
 
     /** Replaces the value, or each value of the array, of a field. */
@@ -186,17 +212,19 @@ public record ParityBindings(
       if (!original.isValueNode()) {
         return original;
       }
-      String key = original.asText();
-      Object bound = lookup(kind, key);
+      String catalogValue = original.asText();
+      Object bound = lookup(kind, catalogValue);
       if (bound == null) {
-        missing.add(kind == Kind.EMAIL ? kind.label : kind.label + ":" + key);
+        missing.add(kind == Kind.EMAIL ? kind.label : kind.label + ":" + catalogValue);
         return original;
       }
       if (kind == Kind.IDENTIFIER) {
         String text = bound.toString();
         // The case of the catalog value stays: a lower case catalog value binds a lower case one.
         return TextNode.valueOf(
-            key.equals(key.toLowerCase(Locale.ROOT)) ? text.toLowerCase(Locale.ROOT) : text);
+            catalogValue.equals(catalogValue.toLowerCase(Locale.ROOT))
+                ? text.toLowerCase(Locale.ROOT)
+                : text);
       }
       if (bound instanceof Integer number && !original.isTextual()) {
         return IntNode.valueOf(number);
@@ -204,17 +232,17 @@ public record ParityBindings(
       return TextNode.valueOf(bound.toString());
     }
 
-    private Object lookup(Kind kind, String key) {
+    private Object lookup(Kind kind, String catalogValue) {
       return switch (kind) {
-        case USER -> bindings.userIds.get(key);
-        case EMAIL -> bindings.emails.get(key);
-        case DAC -> bindings.dacIds.get(key);
-        case INSTITUTION -> bindings.institutionIds.get(key);
-        case DATASET -> bindings.datasetIds.get(key);
-        case STUDY -> bindings.studyIds.get(key);
+        case USER -> bindings.userIds.get(catalogValue);
+        case EMAIL -> bindings.emails.get(catalogValue);
+        case DAC -> bindings.dacIds.get(catalogValue);
+        case INSTITUTION -> bindings.institutionIds.get(catalogValue);
+        case DATASET -> bindings.datasetIds.get(catalogValue);
+        case STUDY -> bindings.studyIds.get(catalogValue);
         case IDENTIFIER ->
             bindings.datasetIdentifiers.entrySet().stream()
-                .filter(e -> e.getKey().equalsIgnoreCase(key))
+                .filter(e -> e.getKey().equalsIgnoreCase(catalogValue))
                 .map(Map.Entry::getValue)
                 .findFirst()
                 .orElse(null);

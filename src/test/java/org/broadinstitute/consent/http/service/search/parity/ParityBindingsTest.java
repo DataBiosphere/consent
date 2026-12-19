@@ -38,6 +38,29 @@ class ParityBindingsTest {
   }
 
   @Test
+  void bindsASearchTextThatIsABoundIdentifier() throws IOException {
+    Bound bound =
+        (Bound)
+            ParityBindings.apply(
+                pair("search-identifier"),
+                bindings(null, null, Map.of("DUOS-000101", "DUOS-900003")));
+
+    assertEquals("DUOS-900003", bound.typed().path("search").asText());
+    assertEquals("DUOS-900003", bound.esBody().findValue("multi_match").path("query").asText());
+  }
+
+  @Test
+  void leavesOtherSearchTextAsItIs() throws IOException {
+    Bound bound =
+        (Bound)
+            ParityBindings.apply(
+                pair("search-identifier"),
+                bindings(null, null, Map.of("DUOS-000102", "DUOS-900004")));
+
+    assertEquals("DUOS-000101", bound.typed().path("search").asText());
+  }
+
+  @Test
   void bindsTheDacOfTheScopeTheUserAndTheEsBody() throws IOException {
     Pair pair = pair("manage-dac");
     BoundPair result =
@@ -112,6 +135,21 @@ class ParityBindingsTest {
           Map.of("7", 70),
           null,
           null);
+
+  @Test
+  void identifiersThatDifferOnlyInCaseAreRefused() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ParityBindings(
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of("DUOS-000101", "DUOS-009001", "duos-000101", "DUOS-009002"),
+                null));
+  }
 
   @Test
   void bindsTheValueOfATermObject() throws IOException {
