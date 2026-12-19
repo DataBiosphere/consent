@@ -49,7 +49,19 @@ jobs:
         with:
           wrapper-cache-key: ${{ needs.prepare-maven.outputs.wrapper-cache-key }}
       - name: Spotless Check
-        run: ./mvnw -q spotless:check --batch-mode
+        # Spotless resolves its formatter when it runs. The dependency cache has the formatter
+        # only after the Coverage job saved it, so a new pom.xml can still cause a download.
+        # Retry only when that download fails, for example when Maven Central limits the rate
+        # (HTTP 429). A file that is not formatted fails on the first attempt.
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3 4; do
+            ./mvnw -q spotless:check --batch-mode 2>&1 | tee "${RUNNER_TEMP}/spotless.log" && exit 0
+            grep -q 'Unable to resolve dependencies' "${RUNNER_TEMP}/spotless.log" || exit 1
+            echo "Spotless could not download its dependencies on attempt ${attempt}."
+            [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
+          done
+          exit 1
       - name: Package
         env:
           MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn -Dmaven.test.skip=true -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
@@ -79,9 +91,18 @@ jobs:
           java-version: 25
           cache-jdk: 'true'
       - name: Set up Maven
+        id: maven
         uses: ./.github/actions/setup-maven
         with:
           wrapper-cache-key: ${{ needs.prepare-maven.outputs.wrapper-cache-key }}
+      # This job saves the dependency cache that each pull request restores, and its Maven
+      # goals do not include Spotless. Without this step the cache does not have the Spotless
+      # formatter, and the Package job of each pull request downloads it from Maven Central.
+      # The Package job does the check, so a failure here must not stop this job.
+      - name: Put the Spotless dependencies in the cache
+        if: steps.maven.outputs.dependency-cache-hit != 'true'
+        continue-on-error: true
+        run: ./mvnw -q spotless:check --batch-mode
       - name: Test Only
         env:
           MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
