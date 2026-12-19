@@ -13,8 +13,12 @@ public interface DatasetPhraseSearchDAO {
    * A group of datasets already checked for live visibility and classified for the caller and
    * projection. The server supplies the class and IDs. The request supplies only the text. Resolve
    * visibility and the row class in the same database snapshot as the match.
+   *
+   * @param minPrefixLength The characters the last word needs to match as a prefix; a shorter last
+   *     word matches only a whole word
    */
-  record PhraseSearch(List<Integer> visibleDatasetIds, DatasetRowClass rowClass, String text) {
+  record PhraseSearch(
+      List<Integer> visibleDatasetIds, DatasetRowClass rowClass, String text, int minPrefixLength) {
 
     public PhraseSearch {
       // PostgreSQL text cannot hold NUL. Treat it as a word boundary like other punctuation.
@@ -31,27 +35,38 @@ public interface DatasetPhraseSearchDAO {
    * fields, array values, or asset entries. A query without searchable text, or with a word too
    * long for PostgreSQL to index, matches no IDs. Only the start of a very long field value is
    * searched.
+   *
+   * <p>It reads the text that was indexed with the search row. The text of the study fields is
+   * stored once for the study, so a match on it gives each visible dataset of the study.
+   *
+   * <p>The visible IDs are intersected with the matches, not joined to the text. PostgreSQL reuses
+   * one plan after some calls and does not know how many IDs a call has, so with a join it chose a
+   * plan that was about ten times slower for a long list.
    */
   @SqlQuery(
       """
       WITH query AS MATERIALIZED (
-        SELECT dataset_phrase_prefix_query(:text) AS phrase
+        SELECT dataset_phrase_query(:text, :minPrefixLength) AS phrase
       )
-      SELECT sd.dataset_id
-      FROM dataset_search_document sd
-      CROSS JOIN query
-      WHERE sd.dataset_id = ANY(CAST(:visibleDatasetIds AS int[]))
-        AND query.phrase IS NOT NULL
-        AND EXISTS (
-          SELECT 1
-          FROM unnest(CAST(:fieldPaths AS text[])) AS paths(field_path)
-          CROSS JOIN LATERAL jsonb_path_query(
-              sd.document, CAST('$.' || paths.field_path || '[*]' AS jsonpath)
-          ) AS field(value)
-          WHERE jsonb_typeof(field.value) IN ('string', 'number')
-            AND dataset_phrase_search_vector(field.value #>> '{}') @@ query.phrase
-        )
-      ORDER BY sd.dataset_id
+      (
+        SELECT t.dataset_id
+        FROM query
+        JOIN dataset_search_text t ON t.search_vector @@ query.phrase
+        WHERE t.field_path = ANY(CAST(:fieldPaths AS text[]))
+        UNION
+        SELECT d.dataset_id
+        FROM (
+          SELECT DISTINCT t.study_id
+          FROM query
+          JOIN study_search_text t ON t.search_vector @@ query.phrase
+          WHERE t.field_path = ANY(CAST(:fieldPaths AS text[]))
+        ) AS matched
+        JOIN dataset d ON d.study_id = matched.study_id
+        JOIN dataset_search_document sd ON sd.dataset_id = d.dataset_id
+      )
+      INTERSECT
+      SELECT unnest(CAST(:visibleDatasetIds AS int[]))
+      ORDER BY dataset_id
       """)
   List<Integer> findMatchingDatasetIds(@BindMethods PhraseSearch search);
 }

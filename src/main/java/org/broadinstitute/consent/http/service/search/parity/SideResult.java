@@ -13,13 +13,26 @@ import java.util.Map;
  * @param facets Bucket counts by facet key and value
  * @param counts Named totals of the {@code counts} view or of a dashboard
  * @param refused True for a typed side that the service refused
+ * @param totalIsLowerBound True when the total is a lower bound: ES reports {@code relation: gte}
+ *     after it stops at its hit cap. An ES total of exactly 10,000 has {@code relation: eq}.
  */
 public record SideResult(
     List<String> ids,
     Long total,
     Map<String, Map<String, Long>> facets,
     Map<String, Long> counts,
-    boolean refused) {
+    boolean refused,
+    boolean totalIsLowerBound) {
+
+  /** A side whose total, if any, is exact. */
+  public SideResult(
+      List<String> ids,
+      Long total,
+      Map<String, Map<String, Long>> facets,
+      Map<String, Long> counts,
+      boolean refused) {
+    this(ids, total, facets, counts, refused, false);
+  }
 
   /** A typed side that the service refused. */
   public static SideResult ofRefused() {

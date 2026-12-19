@@ -24,6 +24,9 @@ import java.util.Set;
  * the personal fields below, and this list keeps that. Product has not confirmed it (DT-4503, point
  * O4). To end the match, remove the field here.
  *
+ * <p>A change to the search fields can need a rebuild of the stored search text: see {@code
+ * DatasetPublication}.
+ *
  * @param field The name of the field in the entry. A dot names a field of an object.
  */
 public record AssetSearchField(SearchAssetType assetType, String field, boolean personal)
