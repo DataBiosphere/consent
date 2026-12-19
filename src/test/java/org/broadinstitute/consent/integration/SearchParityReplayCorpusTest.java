@@ -38,6 +38,7 @@ import org.broadinstitute.consent.http.service.TypedDatasetService;
 import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
 import org.broadinstitute.consent.http.service.TypedSearchQueries;
 import org.broadinstitute.consent.http.service.TypedSearchService;
+import org.broadinstitute.consent.http.service.TypedSearchTextService;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
 import org.broadinstitute.consent.http.service.dao.DatasetPublication;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
@@ -210,7 +211,11 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
     TypedSearchService typed =
         new TypedSearchService(
             new TypedSearchAuthorizationService(visible),
-            new TypedDatasetService(jdbi, visible, new TypedDatasetFilterService(jdbi)),
+            new TypedDatasetService(
+                jdbi,
+                visible,
+                new TypedDatasetFilterService(jdbi),
+                new TypedSearchTextService(jdbi, new TypedSearchConfiguration())),
             new TypedSearchQueries(jdbi, Duration.ofSeconds(30)),
             new TypedSearchConfiguration());
     SearchParityReplayService service =
@@ -341,7 +346,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
 
   /**
    * Whether the server does not serve the pair yet: a pair with a {@code browser} step, a view
-   * other than {@code datasets} (the studies and counts views), or search text.
+   * other than {@code datasets} (the studies and counts views).
    */
   private static boolean servedLater(Pair pair) {
     if (pair.node().has("browser")) {
@@ -351,8 +356,7 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
     if (typed == null) {
       return false;
     }
-    return LATER_VIEWS.contains(typed.path("view").asText())
-        || !typed.path("search").asText("").isEmpty();
+    return LATER_VIEWS.contains(typed.path("view").asText());
   }
 
   private static boolean expectsRefusal(Pair pair) {
