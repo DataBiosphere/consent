@@ -42,6 +42,7 @@ import org.broadinstitute.consent.http.service.TypedSearchTextService;
 import org.broadinstitute.consent.http.service.VisibleDatasetService;
 import org.broadinstitute.consent.http.service.dao.DatasetPublication;
 import org.broadinstitute.consent.http.service.dao.DatasetServiceDAO;
+import org.broadinstitute.consent.http.service.search.parity.Difference;
 import org.broadinstitute.consent.http.service.search.parity.PairResult;
 import org.broadinstitute.consent.http.service.search.parity.PairStatus;
 import org.broadinstitute.consent.http.service.search.parity.ParityBindings;
@@ -82,6 +83,18 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
   private static final List<String> CUSTODIAN_PAIRS =
       List.of("submissions.json/datasets", "dashboards.json/data-submissions");
 
+  /**
+   * The search text pairs that show a limit of the PostgreSQL text index, with the side that alone
+   * finds the one dataset of the pair. No rule explains them yet: the field length measurement of
+   * PR #3562 decides between a fix and an accepted change. Until then each must keep this shape.
+   */
+  private static final Map<String, String> TEXT_LIMIT_PAIRS =
+      Map.of(
+          "datasets-tab.json/search-text-long-value", "es",
+          "datasets-tab.json/search-text-repeated-word", "es",
+          "datasets-tab.json/search-text-long-word", "typed",
+          "datasets-tab.json/search-text-scientific-notation", "typed");
+
   /** The views that the typed search does not serve yet, which give not-available. */
   private static final Set<String> LATER_VIEWS = Set.of("studies", "counts");
 
@@ -106,6 +119,8 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
           "datasets-tab.json/signing-official",
           "datasets-tab.json/facet-metadata",
           "datasets-tab.json/search-identifier",
+          "datasets-tab.json/search-text-accent-plain",
+          "datasets-tab.json/search-text-accent-accented",
           "study-page.json/grid",
           "study-page.json/header",
           "study-page.json/selectable-datasets",
@@ -311,6 +326,10 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
       PairResult result = report.pairs().get(i);
       assertEquals(pair.id(), result.id());
       results.put(key(pair), result);
+      if (TEXT_LIMIT_PAIRS.containsKey(key(pair))) {
+        assertTextLimit(key(pair), result);
+        continue;
+      }
       if (FAILING.contains(result.status())
           || (result.status() == PairStatus.REFUSED && !expectsRefusal(pair))) {
         failing.add(key(pair) + " " + result.status().value());
@@ -358,6 +377,16 @@ class SearchParityReplayCorpusTest extends ElasticSearchContainerTests {
       return false;
     }
     return LATER_VIEWS.contains(typed.path("view").asText());
+  }
+
+  private static void assertTextLimit(String pair, PairResult result) {
+    assertEquals(PairStatus.DIFFERENT, result.status(), pair);
+    assertEquals(1, result.differences().size(), pair);
+    Difference difference = result.differences().get(0);
+    assertEquals("ids", difference.field(), pair);
+    boolean esAlone = "es".equals(TEXT_LIMIT_PAIRS.get(pair));
+    assertEquals(1, (esAlone ? difference.onlyEs() : difference.onlyTyped()).size(), pair);
+    assertEquals(List.of(), esAlone ? difference.onlyTyped() : difference.onlyEs(), pair);
   }
 
   private static boolean expectsRefusal(Pair pair) {
