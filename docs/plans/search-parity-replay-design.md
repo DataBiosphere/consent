@@ -69,7 +69,8 @@ operation, so this ticket must give an operation that is safe to run in producti
   `src/main/resources/assets/api-docs.yaml`; synthetic test data only; no `lenient()` stubs.
 - **The catalog README is the specification of the comparison.** It fixes the tie-breaks, the
   sort that the replay adds to an ES body, the `browser` step, `changes`, `eachSort`, and how a
-  `studies` pair reads study IDs from the `study_details` aggregation.
+  `studies` pair reads study IDs: from the keys of the `studies` buckets, and on the study page
+  from the `study_details` (`top_hits`) aggregation.
 - **Current server state** (2026-12-18, `develop` at `d754f1944`):
   - `TypedSearchService.dispatch` serves only the `datasets` view and refuses a request with
     search text (`searchNotAvailable`). Later, `develop` serves search text in the `datasets`
@@ -313,6 +314,9 @@ that no rule of the pair explains is `different`.
 | `es-ignores-sort` | 5 | `ids` and `total` agree. The replay checks that the typed rows are in the order of the sort key, and does not compare `order`. |
 | `label-sort` | 2 | The two orders are the same after the replay sorts both by the stored value. |
 | `page-sort` | 1 | The typed page holds the first rows of the whole sorted set. The ES page holds the same rows as the browser sorted them. |
+| `whole-value-filter` | 5 | The typed IDs are a subset of the ES IDs. Each extra ES ID matches the filter value only as words inside a longer value. |
+| `partial-asset-filter` | 7 | The ES IDs are a subset of the typed IDs. Each extra typed row holds the filter value as part of a longer value. |
+| `biospecimen-range` | 1 | Each extra ES row has no post-mortem interval or no collection date. |
 
 **The count bound of `non-public-grant` and `custodian-owner`.** The replay first checks that the
 same rule explains each ID difference of the pair. E is the set of extra typed rows that the rule
@@ -321,9 +325,6 @@ side. For a facet key with one value for each row, the rises of all buckets must
 |E|, and no bucket can be only on the ES side. The submission count must match exactly. The
 replay does not check that each rise comes from the values of the rows in E. This bound can
 accept a rise in the wrong bucket when the totals agree (a known gap).
-| `whole-value-filter` | 5 | The typed IDs are a subset of the ES IDs. Each extra ES ID matches the filter value only as words inside a longer value. |
-| `partial-asset-filter` | 7 | The ES IDs are a subset of the typed IDs. Each extra typed row holds the filter value as part of a longer value. |
-| `biospecimen-range` | 1 | Each extra ES row has no post-mortem interval or no collection date. |
 
 The "Entries" column counts the entries in the catalog of 2026-12-18. The builder can merge or
 split rules if the condition stays as strict. A new rule needs approval in its PR.
