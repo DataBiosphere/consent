@@ -4,11 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
+import org.broadinstitute.consent.http.enumeration.UserRoles;
+import org.broadinstitute.consent.http.models.SearchCaller;
 import org.broadinstitute.consent.http.service.search.parity.BoundPair.Bound;
 import org.broadinstitute.consent.http.service.search.parity.SearchPairCatalog.Pair;
 import org.junit.jupiter.api.Test;
@@ -16,9 +21,54 @@ import org.junit.jupiter.api.Test;
 class ParityComparisonTest {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final SearchCaller CALLER =
+      new SearchCaller(
+          5, "caller@example.org", Set.of(UserRoles.RESEARCHER), Set.of(), Set.of(), null);
   private static final String DATASETS = "{\"view\":\"datasets\",\"scope\":{\"library\":null}}";
   private static final String STUDIES_BODY =
       "{\"aggs\":{\"total_studies\":{\"cardinality\":{\"field\":\"study.studyId\"}}}}";
+
+  /** A {@link RuleContext} whose answers each test sets. */
+  private static final class FakeContext implements RuleContext {
+    final Set<Integer> granted = new HashSet<>();
+    final Set<Integer> owned = new HashSet<>();
+    final Map<Integer, Set<Integer>> studies = new HashMap<>();
+    boolean hidden;
+    final List<JsonNode> grantRequests = new java.util.ArrayList<>();
+
+    @Override
+    public Set<Integer> nonPublicStudiesWithGrant(SearchCaller c, Collection<Integer> datasetIds) {
+      throw new AssertionError("The grant check must read the typed request");
+    }
+
+    @Override
+    public Set<Integer> nonPublicStudiesWithGrant(
+        SearchCaller c, JsonNode typed, Collection<Integer> datasetIds) {
+      grantRequests.add(typed);
+      return datasetIds.stream().filter(granted::contains).collect(Collectors.toSet());
+    }
+
+    @Override
+    public Set<Integer> datasetsOfCustodianOrCreator(
+        SearchCaller c, Collection<Integer> datasetIds) {
+      return datasetIds.stream().filter(owned::contains).collect(Collectors.toSet());
+    }
+
+    @Override
+    public boolean isNonPublicWithoutGrant(
+        SearchCaller c, String view, String projection, JsonNode scope) {
+      return hidden;
+    }
+
+    @Override
+    public Map<Integer, Set<Integer>> publishedDatasetsOfStudies(Collection<Integer> studyIds) {
+      Map<Integer, Set<Integer>> result = new HashMap<>();
+      studyIds.forEach(s -> result.put(s, studies.getOrDefault(s, Set.of())));
+      return result;
+    }
+  }
+
+  private final FakeContext ctx = new FakeContext();
 
   private static JsonNode json(String s) {
     try {
@@ -67,8 +117,8 @@ class ParityComparisonTest {
     return new SideResult(List.of("1"), 1L, facets, Map.of(), false);
   }
 
-  private static PairResult compare(Bound pair, SideResult es, SideResult typed) {
-    return ParityComparison.compare(pair, es, typed);
+  private PairResult compare(Bound pair, SideResult es, SideResult typed) {
+    return ParityComparison.compare(pair, CALLER, es, typed, ctx);
   }
 
   @Test
@@ -113,13 +163,90 @@ class ParityComparisonTest {
 
   @Test
   void orderComparesOnlyTheSharedIds() {
+    ctx.granted.add(2);
+
     PairResult result =
         compare(
-            pair(List.of("ids", "order"), List.of()),
+            pair(List.of("ids", "order"), List.of("non-public-grant")),
             rows(List.of("1", "3"), 2L),
             rows(List.of("1", "2", "3"), 3L));
 
     assertEquals(List.of("ids"), result.differences().stream().map(Difference::field).toList());
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+  }
+
+  @Test
+  void extraNonPublicIdsAreExpectedWithTheRule() {
+    ctx.granted.add(2);
+
+    PairResult result =
+        compare(
+            pair(List.of("ids", "total"), List.of("non-public-grant")),
+            rows(List.of("1"), 1L),
+            rows(List.of("1", "2"), 2L));
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+    assertEquals(List.of("non-public-grant"), result.rules());
+    assertEquals(
+        List.of(
+            new Difference("ids", List.of(), List.of("2"), null, null, null),
+            new Difference("total", List.of(), List.of(), 1L, 2L, null)),
+        result.differences());
+  }
+
+  @Test
+  void extraIdsWithoutAGrantStayDifferent() {
+    PairResult result =
+        compare(
+            pair(List.of("ids"), List.of("non-public-grant")),
+            rows(List.of("1"), 1L),
+            rows(List.of("1", "2"), 2L));
+
+    assertEquals(PairStatus.DIFFERENT, result.status());
+  }
+
+  @Test
+  void aTotalOfAPartialPageIsNotExplainedByAGrant() {
+    ctx.granted.add(2);
+
+    PairResult result =
+        compare(
+            pair(List.of("ids", "total"), List.of("non-public-grant")),
+            rows(List.of("1"), 30L),
+            rows(List.of("1", "2"), 31L));
+
+    assertEquals(PairStatus.DIFFERENT, result.status());
+  }
+
+  @Test
+  void custodianOwnerExplainsExtraTypedIds() {
+    ctx.owned.add(2);
+
+    PairResult result =
+        compare(
+            pair(List.of("ids"), List.of("custodian-owner")),
+            rows(List.of("1"), 1L),
+            rows(List.of("1", "2"), 2L));
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+    assertEquals(List.of("custodian-owner"), result.rules());
+  }
+
+  @Test
+  void aStudyIdIsExplainedByItsDatasets() {
+    String typed = "{\"view\":\"studies\"}";
+    ctx.studies.put(20, Set.of(200, 201));
+    ctx.granted.add(201);
+
+    PairResult result =
+        compare(
+            pair(List.of("ids"), List.of("non-public-grant"), typed, STUDIES_BODY),
+            rows(List.of("10"), 1L),
+            rows(List.of("10", "20"), 2L));
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+    // The grants depend on the view, so the check gets the typed request of the pair.
+    assertEquals("studies", ctx.grantRequests.getFirst().path("view").asText());
   }
 
   @Test
@@ -288,7 +415,34 @@ class ParityComparisonTest {
   }
 
   @Test
+  void refusedWithRuleIsRefused() {
+    ctx.hidden = true;
+
+    PairResult result =
+        compare(
+            pair(List.of("ids"), List.of("refused-404")),
+            rows(List.of("1"), 1L),
+            SideResult.ofRefused());
+
+    assertEquals(PairStatus.REFUSED, result.status());
+    assertEquals(List.of("refused-404"), result.rules());
+  }
+
+  @Test
+  void refusedWithRuleButAGrantIsDifferent() {
+    PairResult result =
+        compare(
+            pair(List.of("ids"), List.of("refused-404")),
+            rows(List.of("1"), 1L),
+            SideResult.ofRefused());
+
+    assertEquals(PairStatus.DIFFERENT, result.status());
+  }
+
+  @Test
   void refusedWithoutRuleIsDifferent() {
+    ctx.hidden = true;
+
     PairResult result =
         compare(pair(List.of("ids"), List.of()), rows(List.of("1"), 1L), SideResult.ofRefused());
 
@@ -316,6 +470,9 @@ class ParityComparisonTest {
 
   @Test
   void unbuiltRuleExplainsNothing() {
+    // Each check of the fake context would explain both ids, if a built rule asked it.
+    ctx.granted.addAll(Set.of(1, 2));
+    ctx.owned.addAll(Set.of(1, 2));
     String typed =
         "{\"view\":\"datasets\",\"filters\":[{\"key\":\"dataType\",\"values\":[\"WGS\"]}]}";
 
@@ -332,18 +489,37 @@ class ParityComparisonTest {
 
   @Test
   void anExpectedChangeIsProposedWhenAnExplainingEntryIsProposed() {
-    SideResult es = cappedRows(List.of("1"), 10_000L);
-    SideResult typed = rows(List.of("1"), 12_000L);
+    ctx.granted.add(2);
+    SideResult es = rows(List.of("1"), 1L);
+    SideResult typed = rows(List.of("1", "2"), 2L);
 
     PairResult decided =
-        compare(pair(List.of("total"), List.of("es-hit-cap=decided", "es-cardinality")), es, typed);
+        compare(pair(List.of("ids"), List.of("non-public-grant=decided", "es-hit-cap")), es, typed);
     PairResult proposed =
-        compare(pair(List.of("total"), List.of("es-hit-cap=decided", "es-hit-cap")), es, typed);
+        compare(
+            pair(List.of("ids"), List.of("non-public-grant=decided", "non-public-grant")),
+            es,
+            typed);
 
     assertEquals(PairStatus.EXPECTED_CHANGE, decided.status());
-    // The proposed es-cardinality entry explained nothing, so its status does not count.
+    // The proposed es-hit-cap entry explained nothing, so its status does not count.
     assertEquals("decided", decided.changeStatus());
     assertEquals("proposed", proposed.changeStatus());
+  }
+
+  @Test
+  void aRefusalTakesTheStatusOfItsEntry() {
+    ctx.hidden = true;
+    SideResult es = rows(List.of("1"), 1L);
+
+    assertEquals(
+        "decided",
+        compare(pair(List.of("ids"), List.of("refused-404=decided")), es, SideResult.ofRefused())
+            .changeStatus());
+    assertEquals(
+        "proposed",
+        compare(pair(List.of("ids"), List.of("refused-404")), es, SideResult.ofRefused())
+            .changeStatus());
   }
 
   @Test
