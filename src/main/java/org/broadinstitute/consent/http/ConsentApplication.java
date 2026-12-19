@@ -89,6 +89,7 @@ import org.broadinstitute.consent.http.resources.PublicFeatureFlagResource;
 import org.broadinstitute.consent.http.resources.PublicShowcaseCatalogResource;
 import org.broadinstitute.consent.http.resources.ResearcherDashboardResource;
 import org.broadinstitute.consent.http.resources.SamResource;
+import org.broadinstitute.consent.http.resources.SearchParityReplayResource;
 import org.broadinstitute.consent.http.resources.SearchRowResource;
 import org.broadinstitute.consent.http.resources.ShowcaseCatalogResource;
 import org.broadinstitute.consent.http.resources.SignedInSupportResource;
@@ -203,6 +204,7 @@ public class ConsentApplication extends Application<ConsentConfiguration> {
     env.jersey().register(injector.getInstance(DraftResource.class));
     env.jersey().register(injector.getInstance(ElasticSearchCapabilityResource.class));
     env.jersey().register(injector.getInstance(ElasticSearchRestoreResource.class));
+    env.jersey().register(injector.getInstance(SearchParityReplayResource.class));
     env.jersey().register(injector.getInstance(EmailNotifierResource.class));
     env.jersey().register(injector.getInstance(FeatureFlagResource.class));
     env.jersey().register(injector.getInstance(PublicFeatureFlagResource.class));

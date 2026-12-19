@@ -2,11 +2,16 @@ package org.broadinstitute.consent.http.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,7 +24,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.broadinstitute.consent.http.models.DashboardSummary.DataLibrary;
 import org.broadinstitute.consent.http.models.SearchCaller;
+import org.broadinstitute.consent.http.models.User;
 import org.broadinstitute.consent.http.service.search.TypedSearchException;
 import org.broadinstitute.consent.http.service.search.TypedSearchResponse;
 import org.broadinstitute.consent.http.service.search.TypedSearchResponse.Rows;
@@ -41,6 +48,8 @@ class SearchParityReplayServiceTest {
 
   private final ElasticSearchService es = mock(ElasticSearchService.class);
   private final TypedSearchService typed = mock(TypedSearchService.class);
+  private final DashboardSearchService esDashboards = mock(DashboardSearchService.class);
+  private final DashboardSearchService pgDashboards = mock(DashboardSearchService.class);
 
   /** A rule context that explains nothing. */
   private static final class NoRules implements RuleContext {
@@ -112,7 +121,9 @@ class SearchParityReplayServiceTest {
   }
 
   private void serve(Pair... pairs) {
-    service = new SearchParityReplayService(es, typed, new NoRules(), () -> List.of(pairs));
+    service =
+        new SearchParityReplayService(
+            es, typed, esDashboards, pgDashboards, new NoRules(), () -> List.of(pairs));
   }
 
   @BeforeEach
@@ -268,16 +279,43 @@ class SearchParityReplayServiceTest {
   }
 
   @Test
-  void dashboardPairIsNotAvailable() {
+  void dashboardPairCallsBothProviders() {
     serve(
         pair(
             "dash",
             "{\"id\":\"dash\",\"user\":{\"roles\":[\"RESEARCHER\"]},"
                 + "\"dashboard\":{\"method\":\"getDataSubmissionCount\"},\"compare\":[\"counts\"]}"));
+    when(pgDashboards.getDataSubmissionCount(any(User.class))).thenReturn(4L);
+    when(esDashboards.getDataSubmissionCount(any(User.class))).thenReturn(4L);
     PairResult result = service.replay(all(), false).pairs().get(0);
-    assertEquals(PairStatus.NOT_AVAILABLE, result.status());
-    assertEquals("dashboard pair", result.reason());
+    assertEquals(PairStatus.SAME, result.status());
+    verify(pgDashboards).getDataSubmissionCount(any(User.class));
+    verify(esDashboards).getDataSubmissionCount(any(User.class));
     verifyNoInteractions(es, typed);
+  }
+
+  @Test
+  void dacDashboardPassesChairFlagAndDacIds() {
+    serve(
+        pair(
+            "dac",
+            "{\"id\":\"dac\",\"user\":{\"roles\":[\"CHAIRPERSON\"],\"chairDacIds\":[3],"
+                + "\"dacIds\":[3]},\"dashboard\":{\"method\":\"getDacSearchCounts\","
+                + "\"isChair\":true,\"dacIds\":[3]},\"compare\":[\"counts\"]}"));
+    var counts = new DashboardSearchService.DacSearchCounts(new DataLibrary(1, 2, 3, 4), 5);
+    when(pgDashboards.getDacSearchCounts(any(User.class), anyBoolean(), anyList()))
+        .thenReturn(counts);
+    when(esDashboards.getDacSearchCounts(any(User.class), anyBoolean(), anyList()))
+        .thenReturn(counts);
+    ParityBindings dacs = new ParityBindings(null, null, Map.of("3", 12), null, null, null, null);
+    PairResult result = service.replay(new ReplayRequest(null, dacs), false).pairs().get(0);
+    assertEquals(PairStatus.SAME, result.status());
+    verify(pgDashboards)
+        .getDacSearchCounts(
+            any(User.class),
+            org.mockito.ArgumentMatchers.eq(true),
+            org.mockito.ArgumentMatchers.eq(List.of(12)));
+    verify(esDashboards, times(1)).getDacSearchCounts(any(User.class), anyBoolean(), anyList());
   }
 
   @Test
@@ -295,6 +333,22 @@ class SearchParityReplayServiceTest {
     assertEquals(0, report.summary().get(PairStatus.DIFFERENT));
     assertEquals(PairStatus.values().length, report.summary().size());
     assertFalse(report.catalogVersion().isEmpty());
+  }
+
+  @Test
+  void reportJsonLeavesOutNullsAndEmptyListsWithKebabKeys() throws Exception {
+    serve(datasets("a"));
+    when(typed.search(any(SearchCaller.class), any(byte[].class)))
+        .thenThrow(TypedSearchException.viewNotAvailable("studies"));
+    JsonNode json = MAPPER.valueToTree(service.replay(all(), false));
+    JsonNode pair = json.get("pairs").get(0);
+    assertEquals("not-available", pair.get("status").asText());
+    assertFalse(pair.has("differences"));
+    assertFalse(pair.has("rules"));
+    assertFalse(pair.has("changeStatus"));
+    assertTrue(json.get("summary").has("not-available"));
+    assertEquals(0, json.get("summary").get("same").asInt());
+    assertNull(json.get("nothing"));
   }
 
   @Test

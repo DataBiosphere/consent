@@ -88,6 +88,7 @@ import org.broadinstitute.consent.http.service.OidcService;
 import org.broadinstitute.consent.http.service.OntologyService;
 import org.broadinstitute.consent.http.service.PostgresDashboardSearchService;
 import org.broadinstitute.consent.http.service.ResearcherDashboardService;
+import org.broadinstitute.consent.http.service.SearchParityReplayService;
 import org.broadinstitute.consent.http.service.SearchRowService;
 import org.broadinstitute.consent.http.service.SigningOfficialDashboardService;
 import org.broadinstitute.consent.http.service.StudyAssetService;
@@ -122,6 +123,7 @@ import org.broadinstitute.consent.http.service.feature.InstitutionAndLibraryCard
 import org.broadinstitute.consent.http.service.ontology.ElasticSearchSupport;
 import org.broadinstitute.consent.http.service.ontology.OntologyIndexService;
 import org.broadinstitute.consent.http.service.sam.SamService;
+import org.broadinstitute.consent.http.service.search.parity.ParityRuleService;
 import org.broadinstitute.consent.http.util.ConsentLogger;
 import org.broadinstitute.consent.http.util.CountryValidator;
 import org.broadinstitute.consent.http.util.HttpClientUtil;
@@ -759,6 +761,25 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
         typedDatasetService,
         new TypedSearchQueries(jdbi, configuration.timeout()),
         configuration);
+  }
+
+  /**
+   * Replays the search pairs. It compares both dashboard providers, whatever the dashboard provider
+   * setting is.
+   */
+  @Provides
+  @Singleton
+  private SearchParityReplayService providesSearchParityReplayService(
+      Jdbi jdbi,
+      ElasticSearchService elasticSearchService,
+      TypedSearchService typedSearchService,
+      VisibleDatasetService visibleDatasetService) {
+    return new SearchParityReplayService(
+        elasticSearchService,
+        typedSearchService,
+        ElasticSearchDashboardSearchService.rejectingPartialResults(elasticSearchService),
+        new PostgresDashboardSearchService(jdbi, visibleDatasetService),
+        new ParityRuleService(jdbi, visibleDatasetService));
   }
 
   @Provides

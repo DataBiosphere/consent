@@ -59,10 +59,27 @@ public class ElasticSearchDashboardSearchService implements DashboardSearchServi
       """;
 
   private final ElasticSearchService elasticSearchService;
+  private final boolean rejectsPartialResults;
 
   @Inject
   public ElasticSearchDashboardSearchService(ElasticSearchService elasticSearchService) {
+    this(elasticSearchService, false);
+  }
+
+  private ElasticSearchDashboardSearchService(
+      ElasticSearchService elasticSearchService, boolean rejectsPartialResults) {
     this.elasticSearchService = elasticSearchService;
+    this.rejectsPartialResults = rejectsPartialResults;
+  }
+
+  /**
+   * The service for the parity replay: a search that timed out or lost a shard throws, so the
+   * replay reports the pair as an error instead of comparing counts of part of the data. The
+   * dashboards keep the service that returns those counts.
+   */
+  public static ElasticSearchDashboardSearchService rejectingPartialResults(
+      ElasticSearchService elasticSearchService) {
+    return new ElasticSearchDashboardSearchService(elasticSearchService, true);
   }
 
   @Override
@@ -233,7 +250,12 @@ public class ElasticSearchDashboardSearchService implements DashboardSearchServi
   private JsonObject search(String query, String failureMessage) {
     try (InputStream stream = elasticSearchService.searchDatasetsStream(query);
         InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
-      return JsonParser.parseReader(reader).getAsJsonObject();
+      JsonObject response = JsonParser.parseReader(reader).getAsJsonObject();
+      String problem = rejectsPartialResults ? ElasticSearchService.pageProblem(response) : null;
+      if (problem != null) {
+        throw new IllegalStateException(problem);
+      }
+      return response;
     } catch (Exception e) {
       throw new IllegalStateException(failureMessage, e);
     }
