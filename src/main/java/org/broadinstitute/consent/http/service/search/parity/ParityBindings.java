@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import org.broadinstitute.consent.http.service.search.parity.BoundPair.Bound;
 import org.broadinstitute.consent.http.service.search.parity.BoundPair.NotBound;
 import org.broadinstitute.consent.http.service.search.parity.SearchPairCatalog.Pair;
@@ -127,6 +128,10 @@ public record ParityBindings(
 
   private static final String EXACT_SUBFIELD = ".keyword";
 
+  /** The shape of a dataset identifier, such as DUOS-000101, in any case. */
+  private static final Pattern IDENTIFIER_TEXT =
+      Pattern.compile("duos-\\d{6,}", Pattern.CASE_INSENSITIVE);
+
   private static final class Binder {
     private final ParityBindings bindings;
     private final TreeSet<String> missing = new TreeSet<>();
@@ -183,12 +188,13 @@ public record ParityBindings(
     }
 
     /**
-     * Binds a search text that is a whole dataset identifier with a binding, such as the search of
-     * a pair that looks up one dataset. Other search text has no catalog value, so it stays.
+     * Binds a search text that is a whole dataset identifier, such as the search of a pair that
+     * looks up one dataset. As for any other identifier, a missing binding makes the pair not
+     * bound. Other search text has no catalog value, so it stays, whatever the bindings hold.
      */
     void identifierText(ObjectNode parent, String name) {
       JsonNode value = parent.get(name);
-      if (value != null && value.isTextual() && lookup(Kind.IDENTIFIER, value.asText()) != null) {
+      if (value != null && value.isTextual() && IDENTIFIER_TEXT.matcher(value.asText()).matches()) {
         parent.set(name, replace(value, Kind.IDENTIFIER));
       }
     }
