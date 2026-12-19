@@ -573,7 +573,8 @@ public class ElasticSearchService implements ConsentLogger {
     return page.has("_scroll_id") ? page.get("_scroll_id").getAsString() : previous;
   }
 
-  private static String pageProblem(JsonObject page) {
+  /** Why a search body holds only part of the result, or null for a complete body. */
+  static String pageProblem(JsonObject page) {
     if (page.has(TIMED_OUT) && page.get(TIMED_OUT).getAsBoolean()) {
       return "An Elasticsearch request timed out";
     }

@@ -777,7 +777,7 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
     return new SearchParityReplayService(
         elasticSearchService,
         typedSearchService,
-        new ElasticSearchDashboardSearchService(elasticSearchService),
+        ElasticSearchDashboardSearchService.rejectingPartialResults(elasticSearchService),
         new PostgresDashboardSearchService(jdbi, visibleDatasetService),
         new ParityRuleService(jdbi, visibleDatasetService));
   }
