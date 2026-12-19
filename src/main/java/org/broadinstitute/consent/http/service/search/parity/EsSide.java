@@ -76,6 +76,7 @@ public final class EsSide {
     boolean studies = "studies".equals(view);
     List<String> ids = new ArrayList<>();
     Long total = null;
+    boolean lowerBound = false;
     if (studies) {
       JsonNode agg = response.path("aggregations");
       if (agg.has("studies")) {
@@ -99,6 +100,7 @@ public final class EsSide {
       JsonNode t = response.path("hits").path("total");
       total =
           t.isNumber() ? Long.valueOf(t.asLong()) : t.has("value") ? t.get("value").asLong() : null;
+      lowerBound = "gte".equals(t.path("relation").asText());
     }
     Map<String, Map<String, Long>> facets = new LinkedHashMap<>();
     response
@@ -123,7 +125,7 @@ public final class EsSide {
                           b.path("doc_count").asLong()));
               facets.put(facetKey(e.getKey(), esBody), counts);
             });
-    return new SideResult(ids, total, facets, Map.of(), false);
+    return new SideResult(ids, total, facets, Map.of(), false, lowerBound);
   }
 
   /**

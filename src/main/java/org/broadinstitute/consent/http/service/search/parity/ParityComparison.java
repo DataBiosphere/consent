@@ -14,18 +14,38 @@ import java.util.function.Function;
 import org.broadinstitute.consent.http.service.search.parity.BoundPair.Bound;
 
 /**
- * Compares the two sides of a pair (design section 5.4). It checks none of the named rules of its
- * {@code changes} (section 8.1), so a pair whose sides differ is different.
+ * Compares the two sides of a pair (design section 5.4) and checks the named rules of its {@code
+ * changes} (section 8.1). A difference is an expected change only when, for each different id or
+ * count, the check of one of the pair's rules holds. A rule that has no check here explains
+ * nothing.
  */
 public final class ParityComparison {
 
+  static final long ES_HIT_CAP = 10_000;
+  static final int ES_BUCKET_CAP = 10_000;
+
+  /** The ES default precision threshold of a {@code cardinality} aggregation. */
+  static final long CARDINALITY_THRESHOLD = 3_000;
+
+  static final long CARDINALITY_PERCENT = 6;
+  private static final String STUDY_ID_FIELD = "study.studyId";
+  private static final String STUDIES = "studies";
+  private static final String PROPOSED = "proposed";
+  private static final String DECIDED = "decided";
+
   private ParityComparison() {}
 
+  /**
+   * @param pair The bound pair: its {@code typed} node and ES body hold the values of the
+   *     environment, which the rule checks read
+   */
   public static PairResult compare(Bound pair, SideResult es, SideResult typed) {
     String id = pair.pair().id();
     if (!es.refused() && !typed.refused() && es.isEmpty() && typed.isEmpty()) {
       return new PairResult(id, PairStatus.EMPTY, null, List.of(), List.of(), null);
     }
+    Set<ParityRule> rules = rules(pair.pair().node());
+    String view = pair.typed().path("view").asText("datasets");
     if (typed.refused() || es.refused()) {
       return new PairResult(
           id, PairStatus.DIFFERENT, null, List.of(Difference.marker("refused")), List.of(), null);
@@ -34,7 +54,48 @@ public final class ParityComparison {
     if (differences.isEmpty()) {
       return new PairResult(id, PairStatus.SAME, null, List.of(), List.of(), null);
     }
-    return new PairResult(id, PairStatus.DIFFERENT, null, differences, List.of(), null);
+    Explainer explainer = new Explainer(pair, es, typed, rules, view);
+    boolean explained = true;
+    for (Difference difference : differences) {
+      explained &= explainer.explains(difference);
+    }
+    List<String> used =
+        rules.stream().filter(explainer.used::contains).map(ParityRule::ruleName).toList();
+    if (!explained) {
+      return new PairResult(id, PairStatus.DIFFERENT, null, differences, used, null);
+    }
+    return new PairResult(
+        id,
+        PairStatus.EXPECTED_CHANGE,
+        null,
+        differences,
+        used,
+        changeStatus(pair.pair().node(), explainer.used));
+  }
+
+  /**
+   * {@code proposed} when one {@code changes} entry of a rule that explained a difference is
+   * proposed, else {@code decided}.
+   */
+  private static String changeStatus(JsonNode node, Set<ParityRule> explaining) {
+    for (JsonNode change : node.path("changes")) {
+      if (change.hasNonNull("rule")
+          && explaining.contains(ParityRule.fromName(change.get("rule").asText()))
+          && PROPOSED.equals(change.path("status").asText())) {
+        return PROPOSED;
+      }
+    }
+    return DECIDED;
+  }
+
+  private static Set<ParityRule> rules(JsonNode node) {
+    Set<ParityRule> rules = new LinkedHashSet<>();
+    for (JsonNode change : node.path("changes")) {
+      if (change.hasNonNull("rule")) {
+        rules.add(ParityRule.fromName(change.get("rule").asText()));
+      }
+    }
+    return rules;
   }
 
   // ---- The comparison ----
@@ -132,5 +193,158 @@ public final class ParityComparison {
                 differences.add(
                     Difference.number(
                         "facets", es.get(v), typed.get(v), key + "/" + shown.apply(v))));
+  }
+
+  // ---- The rule checks ----
+
+  /** Checks the rules of one pair against its differences, and records the rules that explained. */
+  private static final class Explainer {
+    private final Bound pair;
+    private final SideResult es;
+    private final SideResult typed;
+    private final Set<ParityRule> rules;
+    private final boolean studyIds;
+    private final Set<ParityRule> used = new HashSet<>();
+    private Set<ParityRule> idRules;
+
+    Explainer(Bound pair, SideResult es, SideResult typed, Set<ParityRule> rules, String view) {
+      this.pair = pair;
+      this.es = es;
+      this.typed = typed;
+      this.rules = rules;
+      this.studyIds = STUDIES.equals(view);
+    }
+
+    boolean explains(Difference d) {
+      return switch (d.field()) {
+        case "ids" -> explainsIds(d);
+        case "total" -> explainsTotal(d);
+        case "totals", "counts" -> explainsCount(d);
+        default -> false;
+      };
+    }
+
+    /** Each extra id must be removed by the check of a rule. */
+    private boolean explainsIds(Difference d) {
+      Set<ParityRule> explaining = explainIds(d);
+      if (explaining == null) {
+        return false;
+      }
+      used.addAll(explaining);
+      return true;
+    }
+
+    /** The rules that explain every id of the difference, or null when one id stays unexplained. */
+    private Set<ParityRule> explainIds(Difference d) {
+      Set<String> esLeft = new LinkedHashSet<>(d.onlyEs());
+      Set<String> typedLeft = new LinkedHashSet<>(d.onlyTyped());
+      Set<ParityRule> explaining = new HashSet<>();
+      for (ParityRule rule : rules) {
+        Set<String> removed =
+            switch (rule) {
+              case ES_BUCKET_CAP -> bucketCapReached() ? Set.copyOf(typedLeft) : Set.of();
+              default -> Set.of();
+            };
+        if (!removed.isEmpty()) {
+          explaining.add(rule);
+          esLeft.removeAll(removed);
+          typedLeft.removeAll(removed);
+        }
+      }
+      return esLeft.isEmpty() && typedLeft.isEmpty() ? explaining : null;
+    }
+
+    /**
+     * The hit cap or the cardinality of ES, or an ids difference that the rules explain on pages
+     * that hold every row of both sides: then the totals differ by the explained ids alone.
+     */
+    private boolean explainsTotal(Difference d) {
+      if (d.es() == null || d.typed() == null) {
+        return false;
+      }
+      if (rules.contains(ParityRule.ES_HIT_CAP)
+          && es.totalIsLowerBound()
+          && d.es() == ES_HIT_CAP
+          && d.typed() >= ES_HIT_CAP) {
+        used.add(ParityRule.ES_HIT_CAP);
+        return true;
+      }
+      if (rules.contains(ParityRule.ES_CARDINALITY)
+          && studyIds
+          && countsStudiesWithCardinality()
+          && withinCardinalityPrecision(d.es(), d.typed())) {
+        used.add(ParityRule.ES_CARDINALITY);
+        return true;
+      }
+      if (es.ids().size() != es.total() || typed.ids().size() != typed.total()) {
+        return false;
+      }
+      if (idRules == null) {
+        Difference ids = idsDifference(es, typed);
+        idRules = ids == null ? Set.of() : explainIds(ids);
+      }
+      if (idRules == null || idRules.isEmpty()) {
+        return false;
+      }
+      used.addAll(idRules);
+      return true;
+    }
+
+    /**
+     * A total of the {@code counts} view, or a dashboard count. The cardinality of ES explains a
+     * study count. No other rule explains a count: the data cannot tie it to the rows that another
+     * rule names.
+     */
+    private boolean explainsCount(Difference d) {
+      if (d.es() == null || d.typed() == null) {
+        return false;
+      }
+      String name = d.key().substring(d.key().lastIndexOf('.') + 1);
+      if (rules.contains(ParityRule.ES_CARDINALITY)
+          && STUDIES.equals(name)
+          && countsStudiesWithCardinality()
+          && withinCardinalityPrecision(d.es(), d.typed())) {
+        used.add(ParityRule.ES_CARDINALITY);
+        return true;
+      }
+      return false;
+    }
+
+    /**
+     * Whether ES read 10,000 study buckets, in the studies view, where each bucket is a row. ES
+     * returns no study after the 10,000th, so then each study that only the typed side has is one.
+     */
+    private boolean bucketCapReached() {
+      return studyIds && es.ids().size() == ES_BUCKET_CAP;
+    }
+
+    /** Whether the ES body counts studies with a {@code cardinality} aggregation. */
+    private boolean countsStudiesWithCardinality() {
+      return hasStudyCardinality(pair.esBody());
+    }
+
+    private static boolean hasStudyCardinality(JsonNode node) {
+      if (node.has("cardinality")
+          && STUDY_ID_FIELD.equals(node.get("cardinality").path("field").asText())) {
+        return true;
+      }
+      for (JsonNode child : node) {
+        if (child.isContainerNode() && hasStudyCardinality(child)) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  /**
+   * At or below the precision threshold, a cardinality count is exact, so the counts must be equal.
+   * Above it, the difference must be at most 6% of the typed count.
+   */
+  static boolean withinCardinalityPrecision(long es, long typed) {
+    if (typed <= CARDINALITY_THRESHOLD) {
+      return es == typed;
+    }
+    return Math.abs(es - typed) * 100 <= CARDINALITY_PERCENT * typed;
   }
 }

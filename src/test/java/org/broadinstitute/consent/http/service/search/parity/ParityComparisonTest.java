@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,8 @@ class ParityComparisonTest {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final String DATASETS = "{\"view\":\"datasets\",\"scope\":{\"library\":null}}";
+  private static final String STUDIES_BODY =
+      "{\"aggs\":{\"total_studies\":{\"cardinality\":{\"field\":\"study.studyId\"}}}}";
 
   private static JsonNode json(String s) {
     try {
@@ -30,9 +33,13 @@ class ParityComparisonTest {
     String changes =
         rules.stream()
             .map(
-                r ->
-                    "{\"source\":\"s\",\"expect\":\"e\",\"status\":\"proposed\",\"rule\":\"%s\"}"
-                        .formatted(r))
+                r -> {
+                  // A rule is proposed unless it is written as "rule=decided".
+                  String[] parts = r.split("=");
+                  String status = parts.length > 1 ? parts[1] : "proposed";
+                  return "{\"source\":\"s\",\"expect\":\"e\",\"status\":\"%s\",\"rule\":\"%s\"}"
+                      .formatted(status, parts[0]);
+                })
             .collect(Collectors.joining(","));
     String fields = compare.stream().map(f -> "\"" + f + "\"").collect(Collectors.joining(","));
     JsonNode node =
@@ -49,6 +56,11 @@ class ParityComparisonTest {
 
   private static SideResult rows(List<String> ids, Long total) {
     return new SideResult(ids, total, Map.of(), Map.of(), false);
+  }
+
+  /** An ES side that stopped at its hit cap: its total has {@code relation: gte}. */
+  private static SideResult cappedRows(List<String> ids, Long total) {
+    return new SideResult(ids, total, Map.of(), Map.of(), false, true);
   }
 
   private static SideResult facets(Map<String, Map<String, Long>> facets) {
@@ -108,6 +120,127 @@ class ParityComparisonTest {
             rows(List.of("1", "2", "3"), 3L));
 
     assertEquals(List.of("ids"), result.differences().stream().map(Difference::field).toList());
+  }
+
+  @Test
+  void hitCapExplainsTotal10000VersusMore() {
+    PairResult result =
+        compare(
+            pair(List.of("total"), List.of("es-hit-cap")),
+            cappedRows(List.of("1"), 10_000L),
+            rows(List.of("1"), 12_000L));
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
+    assertEquals(List.of("es-hit-cap"), result.rules());
+  }
+
+  @Test
+  void hitCapDoesNotExplainAnExactTotalOf10000() {
+    PairResult result =
+        compare(
+            pair(List.of("total"), List.of("es-hit-cap")),
+            rows(List.of("1"), 10_000L),
+            rows(List.of("1"), 10_001L));
+
+    assertEquals(PairStatus.DIFFERENT, result.status());
+  }
+
+  @Test
+  void hitCapDoesNotExplainTotal9000Versus9001() {
+    PairResult result =
+        compare(
+            pair(List.of("total"), List.of("es-hit-cap")),
+            rows(List.of("1"), 9_000L),
+            rows(List.of("1"), 9_001L));
+
+    assertEquals(PairStatus.DIFFERENT, result.status());
+  }
+
+  @Test
+  void cardinalityMustBeEqualBelowThreshold() {
+    Bound studies =
+        pair(List.of("total"), List.of("es-cardinality"), "{\"view\":\"studies\"}", STUDIES_BODY);
+
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(studies, rows(List.of("1"), 2_999L), rows(List.of("1"), 3_000L)).status());
+    assertEquals(
+        PairStatus.EXPECTED_CHANGE,
+        compare(studies, rows(List.of("1"), 9_400L), rows(List.of("1"), 10_000L)).status());
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(studies, rows(List.of("1"), 9_399L), rows(List.of("1"), 10_000L)).status());
+  }
+
+  @Test
+  void cardinalityNeedsACardinalityAggregation() {
+    Bound noCardinality =
+        pair(List.of("total"), List.of("es-cardinality"), "{\"view\":\"studies\"}", "{}");
+
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(noCardinality, rows(List.of("1"), 9_500L), rows(List.of("1"), 10_000L)).status());
+  }
+
+  @Test
+  void cardinalityExplainsAStudyCount() {
+    Bound dashboard =
+        pair(List.of("counts"), List.of("es-cardinality"), "{\"method\":\"m\"}", STUDIES_BODY);
+    SideResult es =
+        new SideResult(List.of(), null, Map.of(), Map.of("dataLibrary.studies", 9_500L), false);
+    SideResult typed =
+        new SideResult(List.of(), null, Map.of(), Map.of("dataLibrary.studies", 10_000L), false);
+    SideResult typedDatasets =
+        new SideResult(List.of(), null, Map.of(), Map.of("dataLibrary.datasets", 10_000L), false);
+    SideResult esDatasets =
+        new SideResult(List.of(), null, Map.of(), Map.of("dataLibrary.datasets", 9_500L), false);
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, compare(dashboard, es, typed).status());
+    assertEquals(
+        List.of(
+            new Difference("counts", List.of(), List.of(), 9_500L, 10_000L, "dataLibrary.studies")),
+        compare(dashboard, es, typed).differences());
+    assertEquals(PairStatus.DIFFERENT, compare(dashboard, esDatasets, typedDatasets).status());
+  }
+
+  @Test
+  void bucketCapExplainsExtraTypedStudies() {
+    List<String> tenThousand = new java.util.ArrayList<>();
+    for (int i = 1; i <= 10_000; i++) {
+      tenThousand.add(String.valueOf(i));
+    }
+    List<String> more = new java.util.ArrayList<>(tenThousand);
+    more.add("10001");
+    Bound studies =
+        pair(List.of("ids"), List.of("es-bucket-cap"), "{\"view\":\"studies\"}", STUDIES_BODY);
+
+    assertEquals(
+        PairStatus.EXPECTED_CHANGE,
+        compare(studies, rows(tenThousand, 10_000L), rows(more, 10_001L)).status());
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(studies, rows(tenThousand.subList(0, 9_999), 9_999L), rows(more, 10_001L))
+            .status());
+    // ES stops at exactly 10,000 buckets, so a side with more did not stop at the cap.
+    List<String> moreStill = new java.util.ArrayList<>(more);
+    moreStill.add("10002");
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(studies, rows(more, 10_001L), rows(moreStill, 10_002L)).status());
+  }
+
+  @Test
+  void bucketCapExplainsNoCount() {
+    Bound counts = pair(List.of("totals"), List.of("es-bucket-cap"), "{\"view\":\"counts\"}", "{}");
+    Map<String, Long> buckets = new HashMap<>();
+    for (int i = 1; i <= 10_000; i++) {
+      buckets.put(String.valueOf(i), 1L);
+    }
+    SideResult es =
+        new SideResult(List.of(), null, Map.of("studies", buckets), Map.of("models", 5L), false);
+    SideResult typed = new SideResult(List.of(), null, Map.of(), Map.of("models", 9L), false);
+
+    assertEquals(PairStatus.DIFFERENT, compare(counts, es, typed).status());
   }
 
   @Test
@@ -194,6 +327,34 @@ class ParityComparisonTest {
 
     assertEquals(PairStatus.DIFFERENT, result.status());
     assertEquals(List.of(), result.rules());
+    assertEquals(null, result.changeStatus());
+  }
+
+  @Test
+  void anExpectedChangeIsProposedWhenAnExplainingEntryIsProposed() {
+    SideResult es = cappedRows(List.of("1"), 10_000L);
+    SideResult typed = rows(List.of("1"), 12_000L);
+
+    PairResult decided =
+        compare(pair(List.of("total"), List.of("es-hit-cap=decided", "es-cardinality")), es, typed);
+    PairResult proposed =
+        compare(pair(List.of("total"), List.of("es-hit-cap=decided", "es-hit-cap")), es, typed);
+
+    assertEquals(PairStatus.EXPECTED_CHANGE, decided.status());
+    // The proposed es-cardinality entry explained nothing, so its status does not count.
+    assertEquals("decided", decided.changeStatus());
+    assertEquals("proposed", proposed.changeStatus());
+  }
+
+  @Test
+  void aDifferentPairHasNoChangeStatus() {
+    PairResult result =
+        compare(
+            pair(List.of("ids"), List.of("non-public-grant")),
+            rows(List.of("1"), 1L),
+            rows(List.of("1", "2"), 2L));
+
+    assertEquals(PairStatus.DIFFERENT, result.status());
     assertEquals(null, result.changeStatus());
   }
 
