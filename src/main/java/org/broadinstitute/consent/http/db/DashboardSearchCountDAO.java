@@ -11,7 +11,8 @@ public interface DashboardSearchCountDAO {
 
   /**
    * Counts the datasets, and the studies and assets of the datasets whose study is visible. Each
-   * study's assets come from one of its search documents, as the index aggregation reads.
+   * study's assets come from one of its search documents, as the index aggregation reads, and only
+   * from a document whose study is still the dataset's study.
    */
   @RegisterConstructorMapper(DashboardSearchCounts.class)
   @SqlQuery(
@@ -29,6 +30,7 @@ public interface DashboardSearchCountDAO {
           SELECT DISTINCT ON (ds.study_id) sd.document -> 'study' -> 'assets' AS assets
           FROM study_datasets ds
           JOIN dataset_search_document sd ON sd.dataset_id = ds.dataset_id
+          WHERE sd.document -> 'study' -> 'studyId' = to_jsonb(ds.study_id)
           ORDER BY ds.study_id, ds.dataset_id
       )
       SELECT
