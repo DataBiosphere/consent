@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.broadinstitute.consent.http.enumeration.PropertyType;
 import org.broadinstitute.consent.http.models.DataUseBuilder;
+import org.broadinstitute.consent.http.models.Dataset;
 import org.broadinstitute.consent.http.models.ShowcaseDatasetSummary;
 import org.broadinstitute.consent.http.models.ShowcasePageResponse;
 import org.broadinstitute.consent.http.models.User;
@@ -157,9 +158,18 @@ class ShowcaseRankingLookupDAOTest extends DAOTestHelper {
 
   @Test
   void testMaximumRankingIsThreeQueries() {
-    IntStream.range(0, 60).forEach(i -> dataset("open", "2026-10-01T12:00:00Z", dacX));
-    List<String> pins = numbered(5000, ShowcaseLookupLimits.MAX_PINS);
-    List<String> exclusions = numbered(1000, ShowcaseLookupLimits.MAX_EXCLUSIONS);
+    List<String> created =
+        IntStream.range(0, 60)
+            .mapToObj(i -> dataset("open", "2026-10-01T12:00:00Z", dacX))
+            .toList();
+    // Aliases come from a sequence that the whole suite shares, so fixed numbers can name these
+    // datasets. Numbers above the newest alias name no dataset.
+    int unused =
+        Math.addExact(
+            created.stream().mapToInt(Dataset::parseIdentifierToAlias).max().orElseThrow(), 1);
+    List<String> pins = numbered(unused, ShowcaseLookupLimits.MAX_PINS);
+    List<String> exclusions =
+        numbered(unused + ShowcaseLookupLimits.MAX_PINS, ShowcaseLookupLimits.MAX_EXCLUSIONS);
 
     int statements =
         countStatements(
@@ -287,7 +297,9 @@ class ShowcaseRankingLookupDAOTest extends DAOTestHelper {
   }
 
   private static List<String> numbered(int first, int count) {
-    return IntStream.range(first, first + count).mapToObj("DUOS-%06d"::formatted).toList();
+    return IntStream.range(first, Math.addExact(first, count))
+        .mapToObj("DUOS-%06d"::formatted)
+        .toList();
   }
 
   private String dataset(String access, String created, Integer dacId) {
