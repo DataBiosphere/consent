@@ -100,6 +100,7 @@ import org.broadinstitute.consent.http.service.TypedDatasetService;
 import org.broadinstitute.consent.http.service.TypedSearchAuthorizationService;
 import org.broadinstitute.consent.http.service.TypedSearchQueries;
 import org.broadinstitute.consent.http.service.TypedSearchService;
+import org.broadinstitute.consent.http.service.TypedSearchTextService;
 import org.broadinstitute.consent.http.service.TypedStudyService;
 import org.broadinstitute.consent.http.service.UseRestrictionConverter;
 import org.broadinstitute.consent.http.service.UserService;
@@ -783,11 +784,19 @@ public class ConsentModule extends AbstractModule implements ConsentLogger {
 
   @Provides
   @Singleton
+  private TypedSearchTextService providesTypedSearchTextService(Jdbi jdbi) {
+    return new TypedSearchTextService(jdbi, config.getTypedSearchConfiguration());
+  }
+
+  @Provides
+  @Singleton
   private TypedDatasetService providesTypedDatasetService(
       Jdbi jdbi,
       VisibleDatasetService visibleDatasetService,
-      TypedDatasetFilterService typedDatasetFilterService) {
-    return new TypedDatasetService(jdbi, visibleDatasetService, typedDatasetFilterService);
+      TypedDatasetFilterService typedDatasetFilterService,
+      TypedSearchTextService typedSearchTextService) {
+    return new TypedDatasetService(
+        jdbi, visibleDatasetService, typedDatasetFilterService, typedSearchTextService);
   }
 
   @Provides

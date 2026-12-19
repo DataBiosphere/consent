@@ -100,7 +100,9 @@ The server adds these rules to each `datasets` query. The caller cannot remove t
     facet or sort key reads them. The search also does not match the row on the search fields of
     the asset types (`DatasetRowClass.searchFields`). An asset filter still reads the row. The
     limit takes only the six personal fields: each key of section 1 and each other search field
-    of section 2 still reads the row, also for a field that `dacTable` does not return.
+    of section 2 still reads the row, also for a field that `dacTable` does not return. The limit
+    applies only with `dacTable`. With another projection, such as `dataUse`, the search matches
+    the row as a full row, on the personal fields too, as the `library` search does (section 5).
   - A row of a study that is not public and that the user sees only through the dataset creator
     grant returns each field of the projection. The assets of the study stay hidden from that user
     (contract section 3), so no asset filter reads the row and the search does not match it on the

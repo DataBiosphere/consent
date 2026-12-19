@@ -160,8 +160,8 @@ public class SearchParityReplayService implements ConsentLogger {
                 callDashboard(esDashboards, b.typed(), SyntheticCaller.user(userNode)));
       } else {
         ObjectNode body = EsSide.withTieBreak(b.esBody(), b.typed());
-        esSide =
-            EsSide.read(es.searchDatasetsRaw(MAPPER.writeValueAsString(body)), b.typed(), body);
+        String raw = requireComplete(es.searchDatasetsRaw(MAPPER.writeValueAsString(body)));
+        esSide = EsSide.read(raw, b.typed(), body);
       }
       return ParityComparison.compare(b, caller, esSide, typedSide, rules);
     } catch (Exception e) {
@@ -189,6 +189,26 @@ public class SearchParityReplayService implements ConsentLogger {
   }
 
   /** The exception class only: a message can hold search text. */
+  /**
+   * An ES search can return HTTP 200 with only part of its result: it timed out, or a shard failed.
+   * Such a side is not compared; the pair is an {@code error}.
+   */
+  static String requireComplete(String raw) throws IOException {
+    JsonNode response = MAPPER.readTree(raw);
+    if (response.path("timed_out").asBoolean(false)
+        || response.path("_shards").path("failed").asInt(0) > 0) {
+      throw new PartialEsResponseException();
+    }
+    return raw;
+  }
+
+  /** ES returned only part of its result. The class name is the reason of the {@code error}. */
+  static final class PartialEsResponseException extends RuntimeException {
+    PartialEsResponseException() {
+      super("Elasticsearch returned a partial result");
+    }
+  }
+
   private static PairResult error(String id, Exception e) {
     return outcome(id, PairStatus.ERROR, e.getClass().getSimpleName());
   }
