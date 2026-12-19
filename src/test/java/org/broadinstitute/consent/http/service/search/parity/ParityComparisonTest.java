@@ -128,6 +128,11 @@ class ParityComparisonTest {
     return new SideResult(ids, total, Map.of(), Map.of(), false);
   }
 
+  /** An ES side that stopped at its hit cap: its total has {@code relation: gte}. */
+  private static SideResult cappedRows(List<String> ids, Long total) {
+    return new SideResult(ids, total, Map.of(), Map.of(), false, true);
+  }
+
   private static SideResult facets(Map<String, Map<String, Long>> facets) {
     return new SideResult(List.of("1"), 1L, facets, Map.of(), false);
   }
@@ -304,11 +309,22 @@ class ParityComparisonTest {
     PairResult result =
         compare(
             pair(List.of("total"), List.of("es-hit-cap")),
-            rows(List.of("1"), 10_000L),
+            cappedRows(List.of("1"), 10_000L),
             rows(List.of("1"), 12_000L));
 
     assertEquals(PairStatus.EXPECTED_CHANGE, result.status());
     assertEquals(List.of("es-hit-cap"), result.rules());
+  }
+
+  @Test
+  void hitCapDoesNotExplainAnExactTotalOf10000() {
+    PairResult result =
+        compare(
+            pair(List.of("total"), List.of("es-hit-cap")),
+            rows(List.of("1"), 10_000L),
+            rows(List.of("1"), 10_001L));
+
+    assertEquals(PairStatus.DIFFERENT, result.status());
   }
 
   @Test
@@ -387,6 +403,12 @@ class ParityComparisonTest {
         PairStatus.DIFFERENT,
         compare(studies, rows(tenThousand.subList(0, 9_999), 9_999L), rows(more, 10_001L))
             .status());
+    // ES stops at exactly 10,000 buckets, so a side with more did not stop at the cap.
+    List<String> moreStill = new java.util.ArrayList<>(more);
+    moreStill.add("10002");
+    assertEquals(
+        PairStatus.DIFFERENT,
+        compare(studies, rows(more, 10_001L), rows(moreStill, 10_002L)).status());
   }
 
   @Test

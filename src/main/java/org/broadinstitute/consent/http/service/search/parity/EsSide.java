@@ -17,7 +17,7 @@ import org.broadinstitute.consent.http.service.search.SearchValueType;
 public final class EsSide {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
-  private static final String KEYWORD = ".keyword";
+  private static final String EXACT_SUBFIELD = ".keyword";
 
   private EsSide() {}
 
@@ -43,7 +43,8 @@ public final class EsSide {
           .findFirst()
           .ifPresent(
               k -> {
-                String path = k.paths().get(0) + (k.type() == SearchValueType.TEXT ? KEYWORD : "");
+                String path =
+                    k.paths().get(0) + (k.type() == SearchValueType.TEXT ? EXACT_SUBFIELD : "");
                 sort.addObject()
                     .putObject(path)
                     .put("order", typedSort.path("order").asText("asc"));
@@ -68,14 +69,26 @@ public final class EsSide {
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("The ES response is not JSON");
     }
-    boolean studies = "studies".equals(typed.path("view").asText());
+    String view = typed.path("view").asText();
+    if ("counts".equals(view)) {
+      return new SideResult(List.of(), null, Map.of(), counts(response), false);
+    }
+    boolean studies = "studies".equals(view);
     List<String> ids = new ArrayList<>();
     Long total = null;
+    boolean lowerBound = false;
     if (studies) {
       JsonNode agg = response.path("aggregations");
-      for (JsonNode b : agg.path("studies").path("buckets")) {
-        JsonNode key = b.path("key");
-        ids.add(normalise(key.isObject() ? key.path("study_id") : key));
+      if (agg.has("studies")) {
+        for (JsonNode b : agg.path("studies").path("buckets")) {
+          JsonNode bucketKey = b.path("key");
+          ids.add(normalise(bucketKey.isObject() ? bucketKey.path("study_id") : bucketKey));
+        }
+      } else {
+        // The study page body names its study in a top_hits aggregation, not in buckets.
+        for (JsonNode hit : agg.path("study_details").path("hits").path("hits")) {
+          ids.add(normalise(hit.path("_source").path("study").path("studyId")));
+        }
       }
       if (agg.path("total_studies").has("value")) {
         total = agg.path("total_studies").get("value").asLong();
@@ -87,6 +100,7 @@ public final class EsSide {
       JsonNode t = response.path("hits").path("total");
       total =
           t.isNumber() ? Long.valueOf(t.asLong()) : t.has("value") ? t.get("value").asLong() : null;
+      lowerBound = "gte".equals(t.path("relation").asText());
     }
     Map<String, Map<String, Long>> facets = new LinkedHashMap<>();
     response
@@ -111,7 +125,24 @@ public final class EsSide {
                           b.path("doc_count").asLong()));
               facets.put(facetKey(e.getKey(), esBody), counts);
             });
-    return new SideResult(ids, total, facets, Map.of(), false);
+    return new SideResult(ids, total, facets, Map.of(), false, lowerBound);
+  }
+
+  /**
+   * The totals that the ES response gives directly: {@code studies} from the {@code total_studies}
+   * cardinality and {@code datasets} from the {@code datasets_count} filter. The browser builds the
+   * asset totals from the study documents, which this reader does not do yet, so they are absent.
+   */
+  private static Map<String, Long> counts(JsonNode response) {
+    JsonNode agg = response.path("aggregations");
+    Map<String, Long> totals = new LinkedHashMap<>();
+    if (agg.path("total_studies").has("value")) {
+      totals.put("studies", agg.path("total_studies").get("value").asLong());
+    }
+    if (agg.path("datasets_count").has("doc_count")) {
+      totals.put("datasets", agg.path("datasets_count").get("doc_count").asLong());
+    }
+    return totals;
   }
 
   private static String normalise(JsonNode id) {
@@ -125,7 +156,9 @@ public final class EsSide {
   private static String facetKey(String aggName, JsonNode esBody) {
     String field = esBody.path("aggs").path(aggName).path("terms").path("field").asText("");
     String path =
-        field.endsWith(KEYWORD) ? field.substring(0, field.length() - KEYWORD.length()) : field;
+        field.endsWith(EXACT_SUBFIELD)
+            ? field.substring(0, field.length() - EXACT_SUBFIELD.length())
+            : field;
     return Arrays.stream(DatasetSearchKey.values())
         .filter(k -> k.paths().contains(path))
         .map(DatasetSearchKey::key)
