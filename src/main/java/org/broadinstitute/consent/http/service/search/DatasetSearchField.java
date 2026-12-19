@@ -10,6 +10,9 @@ package org.broadinstitute.consent.http.service.search;
  * Today the search matches the two personal fields in each scope, and this list keeps that. Product
  * has not confirmed it (DT-4503, point O4). To end the match, remove the field here or limit it in
  * {@link DatasetRowClass#searchFields}.
+ *
+ * <p>A change to the search fields can need a rebuild of the stored search text: see {@code
+ * DatasetPublication}.
  */
 public enum DatasetSearchField implements SearchTextField {
   DATASET_NAME("datasetName", false),

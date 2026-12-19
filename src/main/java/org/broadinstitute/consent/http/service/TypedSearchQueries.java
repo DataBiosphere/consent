@@ -57,13 +57,22 @@ public class TypedSearchQueries {
      * @throws Exhausted when no time is left
      */
     public void next() {
+      next(null);
+    }
+
+    /**
+     * @param limit The most time the next query may take, or null for all the time left
+     * @throws Exhausted when no time is left
+     */
+    public void next(Duration limit) {
       long left = Duration.ofNanos(deadline - System.nanoTime()).toMillis();
       if (left < 1) {
         throw new Exhausted();
       }
+      long timeout = limit == null ? left : Math.min(left, Math.max(1, limit.toMillis()));
       handle
           .createQuery("SELECT set_config('statement_timeout', :timeout, true)")
-          .bind("timeout", Long.toString(left))
+          .bind("timeout", Long.toString(timeout))
           .mapTo(String.class)
           .one();
     }

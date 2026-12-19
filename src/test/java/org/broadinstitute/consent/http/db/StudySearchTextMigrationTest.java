@@ -12,7 +12,9 @@ class StudySearchTextMigrationTest extends MigrationTestHelper {
   }
 
   @Override
-  protected void createPreMigrationSchema() {}
+  protected void createPreMigrationSchema() {
+    // The migration needs no table that exists before it.
+  }
 
   @Test
   void addsTheIndexedTablesAndTheRollbackDropsThem() throws Exception {
