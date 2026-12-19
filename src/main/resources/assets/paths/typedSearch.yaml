@@ -8,9 +8,13 @@ post:
 
     The server checks the request in this order, before it runs the search: the view and the scope
     (400), the roles that can use the scope (403), the rest of the request (400), then the targets
-    of the scope (404). Only the `datasets` view has a reader, and none applies `search` yet, so
-    another view or a search text gets 501. A message names the field or the limit, never the
-    search text or a filter value.
+    of the scope (404). Only the `datasets` view has a reader, so another view gets 501. A message
+    names the field or the limit, never the search text or a filter value.
+
+    `search` matches a phrase within one searchable field value; its last word also matches as a
+    prefix when its last part, as PostgreSQL splits it, has at least 3 characters. Text with no
+    letters or digits matches nothing. The character and time limits here are configurable server
+    defaults.
   tags:
     - Dataset
   requestBody:
@@ -82,7 +86,7 @@ post:
           schema:
             $ref: '../schemas/ErrorResponse.yaml'
     501:
-      description: The view has no reader yet, or the request has a search text
+      description: The view has no reader yet
       content:
         application/json:
           schema:
@@ -91,7 +95,9 @@ post:
             message: 'View not available: studies'
             code: 501
     504:
-      description: The queries of the request took longer than the configured limit (30 seconds)
+      description: >-
+        The queries of the request took longer than the configured limit (30 seconds), or one
+        text query of the search took longer than its own limit (5 seconds)
       content:
         application/json:
           schema:

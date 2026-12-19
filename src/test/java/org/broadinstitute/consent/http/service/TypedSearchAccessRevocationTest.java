@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test;
  * Negative cases of the access contract (docs/plans/es-access-contract.md, decision 1, and section
  * A) for the typed search views: a dataset that the caller may not read is absent from the rows,
  * the total, the facets, the filters and the order, and a change of access has effect on the next
- * request after it commits. The search text is not covered: no reader applies it yet.
+ * request after it commits.
  */
 class TypedSearchAccessRevocationTest extends VisibleDatasetTestHelper {
 
@@ -57,7 +57,10 @@ class TypedSearchAccessRevocationTest extends VisibleDatasetTestHelper {
         new TypedSearchService(
             new TypedSearchAuthorizationService(visibleDatasetService),
             new TypedDatasetService(
-                jdbi, visibleDatasetService, new TypedDatasetFilterService(jdbi)),
+                jdbi,
+                visibleDatasetService,
+                new TypedDatasetFilterService(jdbi),
+                new TypedSearchTextService(jdbi, new TypedSearchConfiguration())),
             new TypedSearchQueries(jdbi, Duration.ofSeconds(30)),
             new TypedSearchConfiguration());
     researcher = createUserWithRole(UserRoles.RESEARCHER.getRoleId());
@@ -78,6 +81,7 @@ class TypedSearchAccessRevocationTest extends VisibleDatasetTestHelper {
         WHERE dataset_id = %d
         """
             .formatted(datasetId, name, studyId, access, dacId, datasetId));
+    indexText(datasetId);
     return datasetId;
   }
 
@@ -128,6 +132,22 @@ class TypedSearchAccessRevocationTest extends VisibleDatasetTestHelper {
     JsonObject withHidden = search(researcher, LIBRARY_PAGE);
     executeSql("DELETE FROM dataset WHERE dataset_id = " + hidden);
     JsonObject withoutHidden = search(researcher, LIBRARY_PAGE);
+
+    assertEquals(withoutHidden, withHidden);
+    assertEquals(2, withHidden.get("total").getAsInt());
+  }
+
+  @Test
+  void aHiddenDatasetChangesNoPartOfATextSearch() {
+    Integer dacId = dac();
+    indexed(study(true), dacId, "renal a", "open");
+    indexed(study(true), null, "renal b", "external");
+    Integer hidden = indexed(study(false), dacId, "renal z", "open");
+    String textPage = LIBRARY_PAGE.replace("\"filters\"", "\"search\": \"renal\", \"filters\"");
+
+    JsonObject withHidden = search(researcher, textPage);
+    executeSql("DELETE FROM dataset WHERE dataset_id = " + hidden);
+    JsonObject withoutHidden = search(researcher, textPage);
 
     assertEquals(withoutHidden, withHidden);
     assertEquals(2, withHidden.get("total").getAsInt());

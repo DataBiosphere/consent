@@ -2,6 +2,7 @@ package org.broadinstitute.consent.http.service.search.parity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,6 +31,23 @@ class SyntheticCallerTest {
     assertNull(caller.email());
     assertEquals(Set.of(UserRoles.RESEARCHER), caller.roles());
     assertNull(caller.institutionId());
+  }
+
+  @Test
+  void aDacThatNoRoleGivesIsRefused() throws IOException {
+    // user() could not give DAC 8 back: a Chairperson has only the DACs that they chair.
+    JsonNode chair =
+        json("{\"roles\":[\"CHAIRPERSON\"],\"userId\":1,\"dacIds\":[3,8],\"chairDacIds\":[3]}");
+    JsonNode researcher = json("{\"roles\":[\"RESEARCHER\"],\"userId\":1,\"dacIds\":[3]}");
+
+    assertThrows(IllegalArgumentException.class, () -> SyntheticCaller.of(chair));
+    assertThrows(IllegalArgumentException.class, () -> SyntheticCaller.of(researcher));
+    assertEquals(
+        Set.of(3),
+        SyntheticCaller.of(
+                json(
+                    "{\"roles\":[\"CHAIRPERSON\"],\"userId\":1,\"dacIds\":[3],\"chairDacIds\":[3]}"))
+            .dacIds());
   }
 
   @Test

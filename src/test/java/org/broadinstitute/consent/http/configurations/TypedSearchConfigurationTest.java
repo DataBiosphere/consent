@@ -9,6 +9,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.dropwizard.jackson.Jackson;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import java.time.Duration;
 import org.broadinstitute.consent.http.service.search.TypedSearchLimits;
 import org.junit.jupiter.api.Test;
 
@@ -54,6 +55,30 @@ class TypedSearchConfigurationTest {
     assertEquals(
         new TypedSearchLimits(2048, 50, 20, 8, 30, 40, 60),
         config.getTypedSearchConfiguration().limits());
+  }
+
+  @Test
+  void theTextMatchSettingsDefaultAndCanBeSet() throws Exception {
+    TypedSearchConfiguration defaults = new TypedSearchConfiguration();
+    ConsentConfiguration config =
+        mapper.readValue(
+            "typedSearch:\n  textMatchTimeoutSeconds: 2\n  minPrefixLength: 4\n",
+            ConsentConfiguration.class);
+
+    assertEquals(Duration.ofSeconds(5), defaults.textMatchTimeout());
+    assertEquals(3, defaults.minPrefixLength());
+    assertEquals(Duration.ofSeconds(2), config.getTypedSearchConfiguration().textMatchTimeout());
+    assertEquals(4, config.getTypedSearchConfiguration().minPrefixLength());
+  }
+
+  @Test
+  void aTextMatchSettingBelowOneIsInvalid() {
+    TypedSearchConfiguration configuration = new TypedSearchConfiguration();
+    configuration.setTextMatchTimeoutSeconds(0);
+    configuration.setMinPrefixLength(0);
+    Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+
+    assertEquals(2, validator.validate(configuration).size());
   }
 
   @Test
