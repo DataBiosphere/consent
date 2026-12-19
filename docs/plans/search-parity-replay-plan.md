@@ -432,8 +432,9 @@ Mockito (strict stubs), Testcontainers (PostgreSQL, Elasticsearch).
 - Modify: `src/test/resources/fixtures/search-pairs-corpus.json`
 
 **Values:** a value with 16,400 words; a value where `kidney` occurs 300 times, with the phrase
-`kidney cortex` after the 256th time; a word of 2,047 bytes in the search text and one in a
-value between two words of a phrase; the value `1e3cell count` searched with `1e3 cells`; the
+`kidney cortex` after the 256th time; a word of 2,100 bytes in the search text and one in a
+value between two words of a phrase (PostgreSQL skips a word over 2,047 bytes, 2,046 on 18.6);
+the value `1e3cell count` searched with `1e3 cell`; the
 values `Jose` and `José`, each searched with both spellings.
 
 - [ ] **Step 1:** Add the rows and the pairs. The ES body uses the `multi_match` of the Datasets
