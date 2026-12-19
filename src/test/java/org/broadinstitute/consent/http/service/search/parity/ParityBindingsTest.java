@@ -50,14 +50,27 @@ class ParityBindingsTest {
   }
 
   @Test
-  void leavesOtherSearchTextAsItIs() throws IOException {
-    Bound bound =
-        (Bound)
+  void anIdentifierSearchWithoutABindingIsNotBound() throws IOException {
+    NotBound notBound =
+        (NotBound)
             ParityBindings.apply(
                 pair("search-identifier"),
                 bindings(null, null, Map.of("DUOS-000101", "DUOS-900004")));
 
-    assertEquals("DUOS-000102", bound.typed().path("search").asText());
+    assertTrue(notBound.missing().contains("datasetIdentifiers:DUOS-000102"));
+  }
+
+  @Test
+  void aSearchTextThatIsNotAnIdentifierStays() throws IOException {
+    // A binding whose key equals the text does not rewrite text that is not an identifier.
+    Bound bound =
+        (Bound)
+            ParityBindings.apply(
+                pair("search-email"),
+                bindings(null, null, Map.of("pi@example.org", "DUOS-009001")));
+
+    assertEquals("pi@example.org", bound.typed().path("search").asText());
+    assertEquals("pi@example.org", bound.esBody().findValue("multi_match").path("query").asText());
   }
 
   @Test
