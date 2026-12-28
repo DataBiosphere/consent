@@ -51,9 +51,11 @@ jobs:
       - name: Spotless Check
         # Spotless resolves its formatter when it runs. The dependency cache has the formatter
         # only after the Coverage job saved it, so a new pom.xml can still cause a download.
-        # A file that is not formatted fails on the first attempt. Any other failure is a
-        # download that failed: the formatter, the plugin or an import BOM, for example when
-        # Maven Central limits the rate (HTTP 429). Try again after those.
+        # Three failures stop the step on the first attempt, because a new attempt cannot fix
+        # them: a file that is not formatted, a Java file that the formatter cannot parse, and
+        # a pom.xml that Maven cannot parse. Any other failure is usually a download that
+        # failed: the formatter, the plugin or an import BOM, for example when Maven Central
+        # limits the rate (HTTP 429). Try again after those.
         # Maven records an artifact that was not found, and does not ask for it again. Thus
         # each attempt after the first uses "-U", which makes Maven ask again.
         run: |
@@ -61,8 +63,8 @@ jobs:
           update=''
           for attempt in 1 2 3 4; do
             ./mvnw -q spotless:check --batch-mode ${update} 2>&1 | tee "${RUNNER_TEMP}/spotless.log" && exit 0
-            grep -q 'format violations' "${RUNNER_TEMP}/spotless.log" && exit 1
-            echo "Spotless could not download its dependencies on attempt ${attempt}."
+            grep -qE 'format violations|Unable to format file|Non-parseable POM' "${RUNNER_TEMP}/spotless.log" && exit 1
+            echo "Spotless Check failed on attempt ${attempt}, possibly because a download failed."
             update='-U'
             [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
           done
