@@ -51,14 +51,19 @@ jobs:
       - name: Spotless Check
         # Spotless resolves its formatter when it runs. The dependency cache has the formatter
         # only after the Coverage job saved it, so a new pom.xml can still cause a download.
-        # Retry only when that download fails, for example when Maven Central limits the rate
-        # (HTTP 429). A file that is not formatted fails on the first attempt.
+        # A file that is not formatted fails on the first attempt. Any other failure is a
+        # download that failed: the formatter, the plugin or an import BOM, for example when
+        # Maven Central limits the rate (HTTP 429). Try again after those.
+        # Maven records an artifact that was not found, and does not ask for it again. Thus
+        # each attempt after the first uses "-U", which makes Maven ask again.
         run: |
           set -o pipefail
+          update=''
           for attempt in 1 2 3 4; do
-            ./mvnw -q spotless:check --batch-mode 2>&1 | tee "${RUNNER_TEMP}/spotless.log" && exit 0
-            grep -q 'Unable to resolve dependencies' "${RUNNER_TEMP}/spotless.log" || exit 1
+            ./mvnw -q spotless:check --batch-mode ${update} 2>&1 | tee "${RUNNER_TEMP}/spotless.log" && exit 0
+            grep -q 'format violations' "${RUNNER_TEMP}/spotless.log" && exit 1
             echo "Spotless could not download its dependencies on attempt ${attempt}."
+            update='-U'
             [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
           done
           exit 1
@@ -102,17 +107,20 @@ jobs:
       # formatter, and the Package job of each pull request downloads it from Maven Central.
       # The Package job does the check, so a failure here must not stop this job.
       # The step succeeds when Spotless resolved its dependencies: the check passed, or it
-      # found files that are not formatted. After any other failure it tries again.
+      # found files that are not formatted. After any other failure it tries again, with "-U"
+      # for the same reason as the Spotless Check of the Package job.
       - name: Resolve the Spotless dependencies
         id: spotless
         if: steps.maven.outputs.dependency-cache-hit != 'true'
         continue-on-error: true
         run: |
           set -o pipefail
+          update=''
           for attempt in 1 2 3 4; do
-            ./mvnw -q spotless:check --batch-mode 2>&1 | tee "${RUNNER_TEMP}/spotless.log" && exit 0
+            ./mvnw -q spotless:check --batch-mode ${update} 2>&1 | tee "${RUNNER_TEMP}/spotless.log" && exit 0
             grep -q 'format violations' "${RUNNER_TEMP}/spotless.log" && exit 0
             echo "Spotless did not resolve its dependencies on attempt ${attempt}."
+            update='-U'
             [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
           done
           exit 1
