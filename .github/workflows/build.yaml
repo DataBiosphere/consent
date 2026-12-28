@@ -49,7 +49,26 @@ jobs:
         with:
           wrapper-cache-key: ${{ needs.prepare-maven.outputs.wrapper-cache-key }}
       - name: Spotless Check
-        run: ./mvnw -q spotless:check --batch-mode
+        # Spotless resolves its formatter when it runs. The dependency cache has the formatter
+        # only after the Coverage job saved it, so a new pom.xml can still cause a download.
+        # Three failures stop the step on the first attempt, because a new attempt cannot fix
+        # them: a file that is not formatted, a Java file that the formatter cannot parse, and
+        # a pom.xml that Maven cannot parse. Any other failure is usually a download that
+        # failed: the formatter, the plugin or an import BOM, for example when Maven Central
+        # limits the rate (HTTP 429). Try again after those.
+        # Maven records an artifact that was not found, and does not ask for it again. Thus
+        # each attempt after the first uses "-U", which makes Maven ask again.
+        run: |
+          set -o pipefail
+          update=''
+          for attempt in 1 2 3 4; do
+            ./mvnw -q spotless:check --batch-mode ${update} 2>&1 | tee "${RUNNER_TEMP}/spotless.log" && exit 0
+            grep -qE 'format violations|Unable to format file|Non-parseable POM' "${RUNNER_TEMP}/spotless.log" && exit 1
+            echo "Spotless Check failed on attempt ${attempt}, possibly because a download failed."
+            update='-U'
+            [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
+          done
+          exit 1
       - name: Package
         env:
           MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn -Dmaven.test.skip=true -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
@@ -79,9 +98,34 @@ jobs:
           java-version: 25
           cache-jdk: 'true'
       - name: Set up Maven
+        id: maven
         uses: ./.github/actions/setup-maven
         with:
           wrapper-cache-key: ${{ needs.prepare-maven.outputs.wrapper-cache-key }}
+          # The last step of this job saves the dependencies, and only when they are complete.
+          dependency-cache-read-only: 'true'
+      # This job saves the dependency cache that each pull request restores, and its Maven
+      # goals do not include Spotless. Without this step the cache does not have the Spotless
+      # formatter, and the Package job of each pull request downloads it from Maven Central.
+      # The Package job does the check, so a failure here must not stop this job.
+      # The step succeeds when Spotless resolved its dependencies: the check passed, or it
+      # found files that are not formatted. After any other failure it tries again, with "-U"
+      # for the same reason as the Spotless Check of the Package job.
+      - name: Resolve the Spotless dependencies
+        id: spotless
+        if: steps.maven.outputs.dependency-cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          update=''
+          for attempt in 1 2 3 4; do
+            ./mvnw -q spotless:check --batch-mode ${update} 2>&1 | tee "${RUNNER_TEMP}/spotless.log" && exit 0
+            grep -q 'format violations' "${RUNNER_TEMP}/spotless.log" && exit 0
+            echo "Spotless did not resolve its dependencies on attempt ${attempt}."
+            update='-U'
+            [ "${attempt}" -eq 4 ] || sleep $((attempt * 15))
+          done
+          exit 1
       - name: Test Only
         env:
           MAVEN_OPTS: -Dorg.slf4j.simpleLogger.defaultLogLevel=warn -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
@@ -116,6 +160,15 @@ jobs:
         run: |
           ./mvnw -v
           ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar --batch-mode
+      # An exact cache key is never saved again. Thus do not save a cache that does not have the
+      # Spotless formatter: each later run would get an exact hit, skip the step that resolves
+      # it, and download it from Maven Central. The next run of this job tries again.
+      - name: Save Maven dependencies
+        if: success() && steps.maven.outputs.dependency-cache-hit != 'true' && steps.spotless.outcome == 'success'
+        uses: actions/cache/save@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+        with:
+          path: ${{ steps.maven.outputs.dependency-cache-path }}
+          key: ${{ steps.maven.outputs.dependency-cache-key }}
   # Build the jar here, not in "docker build": this job has the Maven repository cache, and
   # Maven Central limits the download rate for each runner address (HTTP 429).
   # This job has no "id-token" permission, so Maven and its plugins cannot get the token
